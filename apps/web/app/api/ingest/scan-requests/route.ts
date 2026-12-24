@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
+import { tiktokApiReady } from "@/lib/tiktok-adlib";
 
 export const dynamic = "force-dynamic";
 const STALE_CLAIM_MIN = 10;
@@ -33,7 +34,10 @@ export async function GET(req: Request) {
   }
   // A claim that was never finished (Chrome closed mid-scan) goes back in the queue.
   await admin.from("scan_request").update({ status: "pending", claimed_at: null }).eq("workspace_id", ws).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
-  const { data: queue } = await admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at").eq("workspace_id", ws).eq("status", "pending").order("created_at").limit(60);
+  // With the TikTok API configured, TikTok scans are done on the server, so Chrome never gets them.
+  let q = admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at").eq("workspace_id", ws).eq("status", "pending");
+  if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
+  const { data: queue } = await q.order("created_at").limit(60);
   const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
   const ids = picked.map((r) => r.id);
   if (ids.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", ids);

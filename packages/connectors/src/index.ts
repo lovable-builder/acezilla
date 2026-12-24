@@ -14,3 +14,4 @@ export * from "./ga4";
 export * from "./merchant";
 export * from "./searchconsole";
 export * from "./tiktok";
+export * from "./tiktok-adlib";

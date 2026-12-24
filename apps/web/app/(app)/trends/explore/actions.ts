@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { buildVerdictPrompt, demandStats, keywordPotential, parseVerdict, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,6 +9,10 @@ import { fetchDemand, likeExact, loadKeywordMarket, normKeyword } from "@/lib/ex
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
+import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
+
+/** With TikTok API keys set, TikTok scans are answered on the server right after the response instead of waiting for Chrome. */
+const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
 
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
 const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "tiktok_ads"] as const;
@@ -30,7 +35,7 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
       const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
       const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
       const rows = pick.filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: workspace.id, category_id: null, keyword, marketplace }));
-      if (rows.length && (waiting ?? []).length < 40) await admin.from("scan_request").insert(rows);
+      if (rows.length && (waiting ?? []).length < 40) { await admin.from("scan_request").insert(rows); tiktokNow(workspace.id, rows); }
     }
     revalidatePath("/trends/explore");
     return { ok: true, id: data.id as string };
@@ -133,7 +138,7 @@ export async function rescanKeyword(rawKeyword: string, markets: string[]): Prom
     if ((waiting ?? []).length >= 40) return { ok: false, message: "40 scans are already waiting. Let the scanner catch up first." };
     const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
     const rows = pick.filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: workspace.id, category_id: null, keyword, marketplace }));
-    if (rows.length) await admin.from("scan_request").insert(rows);
+    if (rows.length) { await admin.from("scan_request").insert(rows); tiktokNow(workspace.id, rows); }
     revalidatePath("/trends/explore");
     return { ok: true, message: rows.length ? "Queued" : "Already in the queue" };
   } catch (e) { return fail(e, "Could not queue the scan"); }
