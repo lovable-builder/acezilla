@@ -1,6 +1,6 @@
 import { renderMediaMarkdown } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { buildPlanContext, clampBudget, computePlan, loadMediaPlan, parseScope } from "@/lib/media-plan";
+import { buildPlanContext, clampBudget, computePlan, loadMediaPlan, parseScope, readEconomics } from "@/lib/media-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -13,10 +13,11 @@ export async function GET(req: Request) {
   if (!scope) return new Response("Not found", { status: 404 });
   const ctx = await buildPlanContext(supabase, current, scope);
   if (!ctx) return new Response("Not found", { status: 404 });
-  const { scores, budget } = computePlan(ctx, clampBudget(Number(q.get("b") ?? 3000)), q.get("p") === "scale" ? "scale" : "launch");
+  const input = readEconomics(Object.fromEntries(q), ctx);
+  const { scores, budget, forecast } = computePlan(ctx, clampBudget(Number(q.get("b") ?? 3000)), q.get("p") === "scale" ? "scale" : "launch", input);
   const saved = await loadMediaPlan(supabase, current.id, scope);
   const now = new Date().toISOString();
-  const md = renderMediaMarkdown(ctx.signals, scores, budget, saved?.plan ?? null, now);
+  const md = renderMediaMarkdown(ctx.signals, scores, budget, saved?.plan ?? null, now, forecast ? { econ: input.econ, f: forecast } : undefined);
   const name = `media-plan-${ctx.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}-${now.slice(0, 10)}.md`;
   return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
 }

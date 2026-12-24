@@ -3,10 +3,10 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
-import { buildPlanContext, clampBudget, computePlan, parseScope, scopeKey, writeCampaigns, type Phase } from "@/lib/media-plan";
+import { buildPlanContext, clampBudget, computePlan, parseScope, readEconomics, scopeKey, writeCampaigns, type Phase } from "@/lib/media-plan";
 
 /** Writes the AI campaign plan for a niche or checked keyword. Advisory only: nothing is sent to any ad platform. */
-export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phaseRaw: string): Promise<{ ok: boolean; message: string }> {
+export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phaseRaw: string, econ: Record<string, string> = {}): Promise<{ ok: boolean; message: string }> {
   try {
     const { workspace } = await requireWriter();
     const { supabase, current } = await getWorkspaceContext();
@@ -17,11 +17,12 @@ export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phase
     if (!ctx) return { ok: false, message: "That niche or keyword no longer exists." };
     const monthly = clampBudget(monthlyRaw);
     const phase: Phase = phaseRaw === "scale" ? "scale" : "launch";
-    const { scores, budget } = computePlan(ctx, monthly, phase);
+    const input = readEconomics(econ, ctx);
+    const { scores, budget, forecast } = computePlan(ctx, monthly, phase, input);
     if (!budget.lines.length) return { ok: false, message: "The budget is too small for any platform's minimum. Raise it first." };
     if (!(await takeAiQuota(workspace.id, "media"))) return { ok: false, message: "Today's limit of AI media plans is reached. Try again tomorrow." };
     try {
-      const plan = await writeCampaigns(ctx, scores, budget);
+      const plan = await writeCampaigns(ctx, scores, budget, input.econ, forecast);
       await createAdminClient().from("ai_summary").upsert({ workspace_id: workspace.id, kind: `media:${scopeKey(scope)}`, day: new Date().toISOString().slice(0, 10), content: { plan, monthly, phase }, created_at: new Date().toISOString() }, { onConflict: "workspace_id,kind,day" });
     } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
     revalidatePath("/plan");

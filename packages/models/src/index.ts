@@ -23,3 +23,4 @@ export * from "./market-brief";
 export * from "./seo-brief";
 export * from "./explorer";
 export * from "./media-plan";
+export * from "./ad-economics";
