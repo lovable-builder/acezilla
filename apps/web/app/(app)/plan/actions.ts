@@ -1,0 +1,30 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
+import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
+import { buildPlanContext, clampBudget, computePlan, parseScope, scopeKey, writeCampaigns, type Phase } from "@/lib/media-plan";
+
+/** Writes the AI campaign plan for a niche or checked keyword. Advisory only: nothing is sent to any ad platform. */
+export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phaseRaw: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { workspace } = await requireWriter();
+    const { supabase, current } = await getWorkspaceContext();
+    if (!current || current.id !== workspace.id) return { ok: false, message: "No workspace" };
+    const scope = parseScope(scopeRaw);
+    if (!scope) return { ok: false, message: "Pick a niche or keyword first." };
+    const ctx = await buildPlanContext(supabase, { id: workspace.id, currency: current.currency ?? "PLN" }, scope);
+    if (!ctx) return { ok: false, message: "That niche or keyword no longer exists." };
+    const monthly = clampBudget(monthlyRaw);
+    const phase: Phase = phaseRaw === "scale" ? "scale" : "launch";
+    const { scores, budget } = computePlan(ctx, monthly, phase);
+    if (!budget.lines.length) return { ok: false, message: "The budget is too small for any platform's minimum. Raise it first." };
+    if (!(await takeAiQuota(workspace.id, "media"))) return { ok: false, message: "Today's limit of AI media plans is reached. Try again tomorrow." };
+    try {
+      const plan = await writeCampaigns(ctx, scores, budget);
+      await createAdminClient().from("ai_summary").upsert({ workspace_id: workspace.id, kind: `media:${scopeKey(scope)}`, day: new Date().toISOString().slice(0, 10), content: { plan, monthly, phase }, created_at: new Date().toISOString() }, { onConflict: "workspace_id,kind,day" });
+    } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
+    revalidatePath("/plan");
+    return { ok: true, message: "Plan written." };
+  } catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not write the plan" }; }
+}

@@ -46,7 +46,10 @@ export default async function Category({ params }: { params: Promise<{ slug: str
           <h1 className="page">{c.name}</h1>
           <p className="sub">{latest ? `Trend score ${latest.score}/100 from ${latest.sources_used} source${latest.sources_used === 1 ? "" : "s"}.` : "Market evidence from the scanner."}{c.launch_date ? ` Launching ${c.launch_date}.` : ""}</p>
         </div>
-        <BriefButton categoryId={c.id} label={brief ? "Rewrite the AI brief" : "Write the AI media-buying brief"} />
+        <div className="inline-actions">
+          <Link className="btn btn-sm btn-ghost" href={`/plan?s=niche:${c.id}`}>Media plan & budget</Link>
+          <BriefButton categoryId={c.id} label={brief ? "Rewrite the AI brief" : "Write the AI media-buying brief"} />
+        </div>
       </header>
 
       {latest && (

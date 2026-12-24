@@ -43,7 +43,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         <AutoRefresh active={pendingScans.length > 0} every={8000} />
         <header className="az-pagehead">
           <div><div className="eyebrow">Checked {ago(sel.checked_at as string)}</div><h2 className="az-kw">{keyword}</h2></div>
-          <div className="inline-actions"><TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} /><DeleteCheckButton id={sel.id as string} keyword={keyword} /></div>
+          <div className="inline-actions"><Link className="btn btn-sm" href={`/plan?s=keyword:${sel.id as string}`}>Media plan</Link><TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} /><DeleteCheckButton id={sel.id as string} keyword={keyword} /></div>
         </header>
         {pendingScans.length > 0 && <div className="note-bar">Scanning {pendingScans.join(", ")} in your Chrome… results appear here by themselves (keep Chrome open with the acezilla scanner).</div>}
 

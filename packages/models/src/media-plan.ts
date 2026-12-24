@@ -1,0 +1,298 @@
+/**
+ * Media plan: which ad platforms matter for a niche or keyword, how to split a monthly budget across them, and (with AI) which
+ * campaigns to run. Follows the Claude Ads planning method: allocation starts from business economics and evidence, not a fixed
+ * platform mix; proven spend is separated from bounded tests; every campaign has a scale rule and a stop rule.
+ * Suggest-only: nothing here or downstream writes to an ad platform.
+ */
+import { DATA_RULES, cleanLine, dataBlock } from "./ai";
+
+export type AdChannel = "google_search" | "google_shopping" | "meta" | "allegro_ads" | "tiktok" | "youtube";
+export const CHANNEL_NAME: Record<AdChannel, string> = {
+  google_search: "Google Search", google_shopping: "Google Shopping / PMax", meta: "Meta (Facebook + Instagram)",
+  allegro_ads: "Allegro Ads", tiktok: "TikTok", youtube: "YouTube",
+};
+/** Smallest daily budget (PLN) that lets the platform learn anything in a few weeks. TikTok's ad-group minimum is about 20 USD/day. */
+export const MIN_DAILY: Record<AdChannel, number> = { google_search: 30, google_shopping: 25, meta: 30, allegro_ads: 10, tiktok: 80, youtube: 30 };
+
+export interface ShopRead { topPieces: number | null; sponsoredShare: number | null; medianPrice: number | null; offers: number | null }
+export interface PlanSignals {
+  subject: string; keywords: string[];
+  demand: { recent: number | null; growthPct: number | null; peakMonth: number | null; seasonality: number | null; autocomplete: number; youtube: { recent: number; before: number } | null; trendScore: number | null };
+  allegro: ShopRead | null; aliexpress: ShopRead | null; amazon: ShopRead | null;
+  meta: { activeAds: number | null; longRunning: number } | null;
+  googleAdvertisers: number | null;
+  tiktokViews: number | null;
+  /** Own ad results, last 90 days, per platform as stored (google, meta, tiktok, allegro). */
+  own: { platform: string; spend: number; revenue: number; conversions: number }[];
+  money: { aov: number | null; breakEvenRoas: number | null; targetRoas: number | null; maxCpa: number | null; currency: string };
+  hasShop: boolean; sellsOnAllegro: boolean;
+}
+
+export interface ChannelScore { channel: AdChannel; score: number; role: "core" | "test" | "later"; reasons: string[] }
+
+const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n));
+const lg = (n: number | null, top: number) => (n && n > 0 ? clamp(Math.log10(n + 1) / Math.log10(top + 1), 0, 1) : 0);
+const ownFor = (s: PlanSignals, p: string) => s.own.find((o) => o.platform === p);
+const price = (s: PlanSignals) => s.allegro?.medianPrice ?? s.aliexpress?.medianPrice ?? s.amazon?.medianPrice ?? s.money.aov ?? null;
+
+/** Own results move a channel only when they are big enough to mean something; ROAS against break-even, never in isolation. */
+function ownEffect(s: PlanSignals, p: string, reasons: string[]): number {
+  const o = ownFor(s, p);
+  if (!o || o.spend < 300) return 0;
+  const roas = o.spend > 0 ? o.revenue / o.spend : 0;
+  const be = s.money.breakEvenRoas;
+  if (o.revenue === 0) { reasons.push(`You spent ${Math.round(o.spend)} ${s.money.currency} here in 90 days with no tracked revenue: fix tracking or the offer before adding budget`); return -12; }
+  if (be && roas >= be) { reasons.push(`Your own ROAS ${roas.toFixed(1)} beats break-even ${be}`); return 15; }
+  if (be) { reasons.push(`Your own ROAS ${roas.toFixed(1)} is below break-even ${be}`); return -10; }
+  return 0;
+}
+
+export function scoreChannels(s: PlanSignals): ChannelScore[] {
+  const d = s.demand, p = price(s);
+  const proven = Math.max(s.allegro?.topPieces ?? 0, s.aliexpress?.topPieces ?? 0);
+  const out: ChannelScore[] = [];
+  const add = (channel: AdChannel, score: number, reasons: string[]) => out.push({ channel, score: Math.round(clamp(score)), role: "later", reasons });
+
+  { // Google Search: people already looking for it.
+    const r: string[] = []; let sc = 35;
+    if (d.recent !== null) { sc += clamp(d.recent / 60, 0, 1) * 25; r.push(`Google interest ${d.recent}/100 of its 5-year peak`); }
+    if (d.growthPct !== null) { sc += clamp(d.growthPct / 4, -10, 15); r.push(`${d.growthPct >= 0 ? "+" : ""}${d.growthPct}% searches vs a year ago`); }
+    if (d.autocomplete) { sc += clamp(d.autocomplete / 3, 0, 10); r.push(`${d.autocomplete} autocomplete phrases: many long-tail keywords`); }
+    if (s.googleAdvertisers !== null) { if (s.googleAdvertisers > 0 && s.googleAdvertisers <= 20) { sc += 5; r.push("Competitors bid on Google: buyers are there"); } else if (s.googleAdvertisers > 50) { sc -= 5; r.push("Crowded auction"); } }
+    sc += ownEffect(s, "google", r);
+    add("google_search", sc, r);
+  }
+  { // Google Shopping / PMax: product + price shown to people searching.
+    const r: string[] = []; let sc = 30;
+    if (!s.hasShop) { r.push("Needs your own shop and a Merchant Center feed"); add("google_shopping", 10, r); }
+    else {
+      if (d.recent !== null) sc += clamp(d.recent / 60, 0, 1) * 20;
+      if (p !== null && p >= 80) { sc += 12; r.push(`Price around ${Math.round(p)} PLN suits Shopping`); }
+      if (proven > 0) { sc += clamp(lg(proven, 2000) * 15, 0, 15); r.push(`Proven product: top sellers moved ${proven} pieces`); }
+      sc += ownEffect(s, "google", []) / 2;
+      add("google_shopping", sc, r);
+    }
+  }
+  { // Meta: demand creation; long-running competitor ads are the best proof it pays.
+    const r: string[] = []; let sc = 30;
+    if (s.meta) {
+      if (s.meta.longRunning >= 3) { sc += 20; r.push(`${s.meta.longRunning} competitor ads running 30+ days: Meta pays for them`); }
+      else if ((s.meta.activeAds ?? 0) > 0) { sc += 8; r.push(`${s.meta.activeAds} active Meta ads in Poland`); }
+      if ((s.meta.activeAds ?? 0) > 1000) { sc -= 5; r.push("Very crowded on Meta"); }
+    } else r.push("Meta Ad Library not scanned yet");
+    if (p !== null && p <= 400) { sc += 10; r.push("Impulse-friendly price for social ads"); }
+    if ((d.seasonality ?? 0) >= 0.3) { sc += 5; r.push("Seasonal: Meta can create demand before the peak"); }
+    sc += ownEffect(s, "meta", r);
+    add("meta", sc, r);
+  }
+  { // Allegro Ads: where Polish buyers already shop.
+    const r: string[] = [];
+    if (!s.sellsOnAllegro) { r.push("Only if you list it on Allegro"); add("allegro_ads", 10, r); }
+    else {
+      let sc = 40;
+      if (s.allegro?.topPieces) { sc += lg(s.allegro.topPieces, 3000) * 30; r.push(`Top Allegro offers sold ${s.allegro.topPieces} pieces`); }
+      if ((s.allegro?.sponsoredShare ?? 0) >= 0.25) { sc += 8; r.push(`${Math.round((s.allegro!.sponsoredShare ?? 0) * 100)}% of results are sponsored: sellers find it worth paying`); }
+      sc += ownEffect(s, "allegro", r);
+      add("allegro_ads", sc, r);
+    }
+  }
+  { // TikTok: young audience, video-first, demand creation.
+    const r: string[] = []; let sc = 20;
+    if (s.tiktokViews) { sc += lg(s.tiktokViews, 1e9) * 30; r.push(`Matching TikTok hashtags have ${s.tiktokViews.toLocaleString("en-US")} views`); }
+    if (p !== null && p <= 250) { sc += 10; r.push("Price low enough for TikTok impulse buys"); }
+    if (d.youtube && d.youtube.before > 0 && d.youtube.recent > d.youtube.before * 1.2) { sc += 5; r.push("Video interest rising"); }
+    sc += ownEffect(s, "tiktok", r);
+    add("tiktok", sc, r);
+  }
+  { // YouTube: reviews and demos for considered purchases.
+    const r: string[] = []; let sc = 15;
+    if (d.youtube) { sc += lg(d.youtube.recent, 2000) * 25; r.push(`${d.youtube.recent} Polish videos in 90 days`); }
+    if (p !== null && p >= 200) { sc += 10; r.push("Considered purchase: buyers watch reviews"); }
+    add("youtube", sc, r);
+  }
+  for (const c of out) c.role = c.score >= 60 ? "core" : c.score >= 40 ? "test" : "later";
+  return out.sort((a, b) => b.score - a.score);
+}
+
+export interface MediaAllocation { channel: AdChannel; role: ChannelScore["role"]; share: number; monthly: number; daily: number }
+export interface BudgetPlan { monthly: number; lines: MediaAllocation[]; reserve: number; notes: string[]; breakEvenCpa: number | null }
+
+/**
+ * Splits a monthly budget. Core channels get weight score², tests are capped at 20% each, every funded channel gets at least its
+ * learning minimum; if the budget cannot cover a channel's minimum, the weakest channels are dropped (and the note says so).
+ * At launch 10% is held back to move to the winner after two weeks.
+ */
+export function allocateMediaBudget(scores: ChannelScore[], monthly: number, phase: "launch" | "scale", money: PlanSignals["money"]): BudgetPlan {
+  const notes: string[] = [];
+  const reserve = phase === "launch" ? Math.round(monthly * 0.1) : 0;
+  if (reserve) notes.push(`${reserve} held back for 2 weeks, then moved to the channel with the best cost per sale.`);
+  let pool = monthly - reserve;
+  let funded = scores.filter((s) => s.role !== "later");
+  if (!funded.length) funded = scores.slice(0, 1);
+  const days = 30;
+  for (;;) {
+    const need = funded.reduce((s, c) => s + MIN_DAILY[c.channel] * days, 0);
+    if (need <= pool || funded.length === 1) break;
+    const dropped = funded.pop()!;
+    notes.push(`${CHANNEL_NAME[dropped.channel]} left out: the budget cannot cover its minimum of ${MIN_DAILY[dropped.channel]} PLN/day yet.`);
+  }
+  const split = (list: ChannelScore[]) => {
+    const total = list.reduce((a, c) => a + c.score ** 2, 0) || 1;
+    let ls = list.map((c) => ({ c, amt: (c.score ** 2 / total) * pool }));
+    // Tests capped at 20% of the pool each; the excess goes back to core channels.
+    const cap = pool * 0.2;
+    const excess = ls.filter((l) => l.c.role === "test" && l.amt > cap).reduce((a, l) => a + (l.amt - cap), 0);
+    ls = ls.map((l) => (l.c.role === "test" && l.amt > cap ? { ...l, amt: cap } : l));
+    const coreSum = ls.filter((l) => l.c.role === "core").reduce((a, l) => a + l.amt, 0);
+    if (excess && coreSum) ls = ls.map((l) => (l.c.role === "core" ? { ...l, amt: l.amt + excess * (l.amt / coreSum) } : l));
+    return ls;
+  };
+  // A test whose learning minimum alone is more than the 20% test cap would crowd out proven channels: leave it for later.
+  for (const t of funded.filter((c) => c.role === "test" && MIN_DAILY[c.channel] * days > pool * 0.2)) {
+    if (funded.length === 1) break;
+    notes.push(`${CHANNEL_NAME[t.channel]} left out: its minimum of ${MIN_DAILY[t.channel]} PLN/day is more than a test should take from this budget.`);
+    funded = funded.filter((c) => c !== t);
+  }
+  let lines = split(funded);
+  // A channel whose share is below its learning minimum is dropped (weakest first) and the budget is split again.
+  for (;;) {
+    // First try to top short channels up from the lines that have room above their own minimum.
+    for (const l of [...lines].sort((a, b) => b.c.score - a.c.score)) {
+      const gap = MIN_DAILY[l.c.channel] * days - l.amt;
+      if (gap <= 0) continue;
+      const donors = lines.filter((x) => x !== l).map((x) => ({ x, room: x.amt - MIN_DAILY[x.c.channel] * days })).filter((d) => d.room > 0);
+      const room = donors.reduce((a, d) => a + d.room, 0);
+      if (room < gap) continue;
+      for (const d of donors) d.x.amt -= gap * (d.room / room);
+      l.amt += gap;
+    }
+    const short = lines.filter((l) => l.amt < MIN_DAILY[l.c.channel] * days - 0.5);
+    if (!short.length || lines.length === 1) break;
+    const drop = short.reduce((a, b) => (b.c.score < a.c.score ? b : a));
+    notes.push(`${CHANNEL_NAME[drop.c.channel]} left out: its share would be below its minimum of ${MIN_DAILY[drop.c.channel]} PLN/day.`);
+    funded = funded.filter((c) => c !== drop.c);
+    lines = split(funded);
+  }
+  if (funded.length === 1 && funded[0] && pool < MIN_DAILY[funded[0].channel] * days) notes.push(`The budget is below ${CHANNEL_NAME[funded[0].channel]}'s learning minimum; results will be slow and noisy.`);
+  pool = Math.round(pool);
+  const out = lines.map((l) => { const m = Math.round(l.amt); return { channel: l.c.channel, role: l.c.role, share: pool ? Math.round((m / monthly) * 100) : 0, monthly: m, daily: Math.round(m / days) }; });
+  const breakEvenCpa = money.aov && money.breakEvenRoas ? Math.round(money.aov / money.breakEvenRoas) : null;
+  if (breakEvenCpa) notes.push(`Break-even cost per sale ≈ ${breakEvenCpa} ${money.currency} (average order ${Math.round(money.aov!)} ÷ break-even ROAS ${money.breakEvenRoas}).`);
+  else notes.push("Set your margin and average order in Money to get break-even cost per sale; without it the plan is provisional.");
+  return { monthly, lines: out, reserve, notes, breakEvenCpa };
+}
+
+/* ---------------- AI campaign plan ---------------- */
+
+export interface PlannedCampaign {
+  channel: AdChannel; name: string; objective: string; structure: string; targeting: string[]; creative: string[];
+  bidding: string; dailyBudget: number; kpi: string; scaleRule: string; stopRule: string;
+}
+export interface MediaPlan {
+  summary: string;
+  campaigns: PlannedCampaign[];
+  phases: { name: string; when: string; actions: string[] }[];
+  measurement: string[];
+  risks: string[];
+}
+
+export const MEDIA_MAX_TOKENS = 5000;
+export const MEDIA_SYSTEM = `You are a senior performance-marketing planner for a small Polish e-commerce seller (own WooCommerce shops plus Allegro). You turn evidence into a media-buying plan for Poland.
+${DATA_RULES}
+Method (follow it):
+- The channel ranking and the budget split are already computed from the evidence. Use them as given: plan campaigns only for funded channels, and split each channel's daily budget across its campaigns so they add up to the channel's daily amount.
+- Separate proven spend from tests. Every campaign needs an objective, structure (campaigns > ad groups / ad sets), targeting (keywords in Polish with match type for Search; audiences/interests/lookalikes for Meta/TikTok; product groups for Shopping; Allegro categories/phrases), creative angles, bidding, KPI, a scale rule and a stop rule tied to the break-even cost per sale when it is known.
+- New or cold accounts: start with Maximise conversions / clicks with caps or manual CPC, move to tROAS/tCPA only after about 30 conversions a month. Do not promise learning-phase exits or ROAS figures that the data does not support; say what to measure instead.
+- Phases: setup & tracking check, weeks 1–2 learn, weeks 3–4 optimise and move the reserve, month 2 scale what beats break-even.
+- Measurement: what must work before spending (pixel/CAPI, Google conversion tag, GA4, Allegro Ads reporting), consent in the EU.
+- Seasonality: if a peak month is given, time the scale-up 4–6 weeks before it.
+- Short, concrete items (max ~25 words). Polish for keywords and ad text, English for explanations. Return only JSON.`;
+
+const S = (max: number) => ({ type: "string" as const, description: `At most ${max} characters` });
+const CH = { type: "string" as const, enum: ["google_search", "google_shopping", "meta", "allegro_ads", "tiktok", "youtube"] };
+export const MEDIA_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: S(700),
+    campaigns: { type: "array", maxItems: 12, items: { type: "object", properties: {
+      channel: CH, name: S(80), objective: S(120), structure: S(300), targeting: { type: "array", maxItems: 15, items: S(120) }, creative: { type: "array", maxItems: 5, items: S(200) },
+      bidding: S(200), dailyBudget: { type: "number" }, kpi: S(160), scaleRule: S(200), stopRule: S(200),
+    }, required: ["channel", "name", "objective", "structure", "targeting", "creative", "bidding", "dailyBudget", "kpi", "scaleRule", "stopRule"] } },
+    phases: { type: "array", maxItems: 5, items: { type: "object", properties: { name: S(60), when: S(60), actions: { type: "array", maxItems: 6, items: S(200) } }, required: ["name", "when", "actions"] } },
+    measurement: { type: "array", maxItems: 8, items: S(200) },
+    risks: { type: "array", maxItems: 6, items: S(200) },
+  },
+  required: ["summary", "campaigns", "phases", "measurement", "risks"],
+} as const;
+
+const strs = (v: unknown, max: number, len: number) => (Array.isArray(v) ? v.slice(0, max).map((x) => cleanLine(x, len)).filter(Boolean) : []);
+const CHANNELS = Object.keys(CHANNEL_NAME) as AdChannel[];
+
+/**
+ * Strict check of the model's answer, then the budgets are forced to the computed split: campaigns on unfunded channels are
+ * dropped and each funded channel's daily amount is shared across its campaigns in the proportions the model proposed.
+ */
+export function parseMediaPlan(raw: unknown, budget?: BudgetPlan): MediaPlan | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const summary = cleanLine(r.summary, 700);
+  if (!summary) return null;
+  let campaigns: PlannedCampaign[] = (Array.isArray(r.campaigns) ? r.campaigns.slice(0, 12) : []).flatMap((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const channel = CHANNELS.includes(o.channel as AdChannel) ? (o.channel as AdChannel) : null;
+    const name = cleanLine(o.name, 80);
+    if (!channel || !name) return [];
+    const daily = typeof o.dailyBudget === "number" && Number.isFinite(o.dailyBudget) && o.dailyBudget > 0 ? o.dailyBudget : 1;
+    return [{ channel, name, objective: cleanLine(o.objective, 120), structure: cleanLine(o.structure, 300), targeting: strs(o.targeting, 15, 120), creative: strs(o.creative, 5, 200), bidding: cleanLine(o.bidding, 200), dailyBudget: daily, kpi: cleanLine(o.kpi, 160), scaleRule: cleanLine(o.scaleRule, 200), stopRule: cleanLine(o.stopRule, 200) }];
+  });
+  if (budget) {
+    const daily = new Map(budget.lines.map((l) => [l.channel, l.daily]));
+    campaigns = campaigns.filter((c) => (daily.get(c.channel) ?? 0) > 0);
+    for (const ch of new Set(campaigns.map((c) => c.channel))) {
+      const mine = campaigns.filter((c) => c.channel === ch);
+      const sum = mine.reduce((s, c) => s + c.dailyBudget, 0) || 1;
+      for (const c of mine) c.dailyBudget = Math.round((c.dailyBudget / sum) * daily.get(ch)!);
+    }
+  }
+  return {
+    summary, campaigns,
+    phases: (Array.isArray(r.phases) ? r.phases.slice(0, 5) : []).flatMap((x) => { const o = (x ?? {}) as Record<string, unknown>; const name = cleanLine(o.name, 60); return name ? [{ name, when: cleanLine(o.when, 60), actions: strs(o.actions, 6, 200) }] : []; }),
+    measurement: strs(r.measurement, 8, 200),
+    risks: strs(r.risks, 6, 200),
+  };
+}
+
+export function buildMediaPrompt(s: PlanSignals, scores: ChannelScore[], budget: BudgetPlan, extra: { topSellers: unknown[]; autocomplete: string[]; competitors: unknown[] }): string {
+  return [
+    `Subject: ${cleanLine(s.subject, 120)}`,
+    dataBlock("signals", { ...s, keywords: s.keywords.map((k) => cleanLine(k, 80)) }),
+    dataBlock("channel_ranking", scores),
+    dataBlock("budget_split_pln", budget),
+    dataBlock("top_sellers", extra.topSellers),
+    dataBlock("autocomplete_phrases", extra.autocomplete.map((k) => cleanLine(k, 80))),
+    dataBlock("competitors", extra.competitors),
+    "Write the media plan.",
+  ].join("\n\n");
+}
+
+/** The plan as Markdown, for a media buyer or another AI agent. */
+export function renderMediaMarkdown(s: PlanSignals, scores: ChannelScore[], budget: BudgetPlan, plan: MediaPlan | null, at: string): string {
+  const o: string[] = [`# Media plan: ${s.subject}`, "", `Generated by acezilla on ${at.slice(0, 10)}. Market: Poland. Currency: ${s.money.currency}. Suggest-only: nothing has been changed in any ad account.`, ""];
+  o.push("## Platform ranking", "", "| # | Platform | Score | Role | Why |", "|---|---|---:|---|---|", ...scores.map((c, i) => `| ${i + 1} | ${CHANNEL_NAME[c.channel]} | ${c.score} | ${c.role} | ${c.reasons.join("; ").replace(/\|/g, "/")} |`), "");
+  o.push(`## Budget: ${budget.monthly} ${s.money.currency} / month`, "", "| Platform | Role | Share | Monthly | Daily |", "|---|---|---:|---:|---:|", ...budget.lines.map((l) => `| ${CHANNEL_NAME[l.channel]} | ${l.role} | ${l.share}% | ${l.monthly} | ${l.daily} |`));
+  if (budget.reserve) o.push(`| Reserve for the winner | | ${Math.round((budget.reserve / budget.monthly) * 100)}% | ${budget.reserve} | |`);
+  o.push("", ...budget.notes.map((n) => `- ${n}`), "");
+  if (plan) {
+    o.push("## Summary", "", plan.summary, "", "## Campaigns", "");
+    for (const c of plan.campaigns) {
+      o.push(`### ${CHANNEL_NAME[c.channel]} · ${c.name}`, "", `- Objective: ${c.objective}`, `- Daily budget: ${c.dailyBudget} ${s.money.currency}`, `- Structure: ${c.structure}`, `- Bidding: ${c.bidding}`, `- KPI: ${c.kpi}`, `- Scale when: ${c.scaleRule}`, `- Stop when: ${c.stopRule}`);
+      if (c.targeting.length) o.push("- Targeting:", ...c.targeting.map((t) => `  - ${t}`));
+      if (c.creative.length) o.push("- Creative:", ...c.creative.map((t) => `  - ${t}`));
+      o.push("");
+    }
+    if (plan.phases.length) { o.push("## Timeline", ""); for (const p of plan.phases) o.push(`### ${p.name} (${p.when})`, ...p.actions.map((a) => `- ${a}`), ""); }
+    if (plan.measurement.length) o.push("## Before spending: measurement", ...plan.measurement.map((m) => `- ${m}`), "");
+    if (plan.risks.length) o.push("## Risks", ...plan.risks.map((m) => `- ${m}`), "");
+  }
+  return o.join("\n");
+}

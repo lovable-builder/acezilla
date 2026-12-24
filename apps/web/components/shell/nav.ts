@@ -13,6 +13,7 @@ export const NAV: NavGroup[] = [
   ] },
   { label: "Growth", items: [
     { href: "/seo", name: "SEO & AI search", icon: "globe", needsData: true },
+    { href: "/plan", name: "Media plan", icon: "coins" },
     { href: "/decisions", name: "Budget drafts", icon: "check", needsData: true, match: ["/decisions/history"] },
     { href: "/sales", name: "Sales", icon: "chart", needsData: true, match: ["/sales/hit-rate"] },
     { href: "/attribution", name: "Ads vs real sales", icon: "target", needsData: true },
