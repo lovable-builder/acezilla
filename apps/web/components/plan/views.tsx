@@ -73,7 +73,7 @@ export function BudgetAdviceBar({ advice, monthly, currency, href }: { advice: B
     <div className={`ms-advice${low ? " low" : high ? " high" : ""}`}>
       <div className="ms-advice-head tabnum">
         <span>Fair budget for this niche</span>
-        <b>{m(advice.minimum)} – {m(advice.maxUseful)} / month</b>
+        <b>{advice.maxUseful - advice.minimum < 100 ? <>about {m(advice.maxUseful)}</> : <>{m(advice.minimum)} – {m(advice.maxUseful)}</>} / month</b>
         <span>Suggested <b>{m(advice.recommended)}</b></span>
       </div>
       <div className="ms-range" aria-hidden>

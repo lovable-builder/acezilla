@@ -155,7 +155,7 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
           {F({ k: "b", label: `Ad budget / month (${currency})`, placeholder: defaults.budget })}
           {defaults.advice && (
             <div className="wz-advice tabnum">
-              Fair for this niche: <b>{money(defaults.advice.minimum)} – {money(defaults.advice.maxUseful)}</b>. Suggested <b>{money(defaults.advice.recommended)}</b>, the most that still pays.{" "}
+              Fair for this niche: <b>{defaults.advice.maxUseful - defaults.advice.minimum < 100 ? `about ${money(defaults.advice.maxUseful)}` : `${money(defaults.advice.minimum)} – ${money(defaults.advice.maxUseful)}`}</b>. Suggested <b>{money(defaults.advice.recommended)}</b>, the most that still pays.{" "}
               {budget < defaults.advice.minimum ? "Yours is too low for the paying platforms to learn." : budget > defaults.advice.maxUseful ? "Above the range, the extra stays unspent." : "Yours is inside the range."}{" "}
               {Math.abs(budget - defaults.advice.recommended) >= 100 && <button type="button" className="link" onClick={() => set("b", String(defaults.advice!.recommended))}>Use {money(defaults.advice.recommended)}</button>}
             </div>
