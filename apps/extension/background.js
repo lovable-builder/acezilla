@@ -130,7 +130,10 @@ async function scan(keyword, marketplace) {
     for (let attempt = 0; ; attempt++) {
       const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [keyword] : [], world: ali ? 'MAIN' : 'ISOLATED' })
       const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
-      if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) return r
+      if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) {
+        if (marketplace === 'google_ads' && !r.blocked) await googleDates(tab.id, r.offers)
+        return r
+      }
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollBy({ top: window.innerHeight * 1.5, behavior: 'smooth' }) })
       await sleep(3500 + Math.random() * 2500)
     }
@@ -139,6 +142,42 @@ async function scan(keyword, marketplace) {
   } finally {
     try { await chrome.tabs.remove(tab.id) } catch (_e) { /* already closed */ }
   }
+}
+
+// The Google list shows no dates: each ad's own page does ("First shown" / "Last shown"). Open up to 16 of them in the same
+// tab, one after another at a reading pace, and copy the dates onto the ads. Stops at the first check page.
+async function googleDates(tabId, offers) {
+  for (const o of offers.slice(0, 16)) {
+    if (!o.url) continue
+    try {
+      await chrome.tabs.update(tabId, { url: o.url })
+      if (!(await waitForLoad(tabId))) continue
+      await sleep(3500 + Math.random() * 2500)
+      const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readGoogleCreative })
+      const d = res && res.result
+      if (!d || d.blocked) break
+      if (d.first) {
+        o.started = d.first; o.ended = d.last
+        o.sold = Math.max(0, Math.round(((d.last ? Date.parse(d.last) : Date.now()) - Date.parse(d.first)) / 86400000))
+        o.soldKind = 'days'
+      }
+    } catch (_e) { /* skip this ad */ }
+  }
+}
+
+// Runs inside one Google ad page. Self-contained. English: "First shown: Oct 29, 2026"; Polish: "Pierwsze wyświetlenie: 29 paź 2026".
+function readGoogleCreative() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true }
+  const MONTHS = { sty: 0, lut: 1, mar: 2, kwi: 3, maj: 4, cze: 5, lip: 6, sie: 7, wrz: 8, paź: 9, paz: 9, lis: 10, gru: 11, jan: 0, feb: 1, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
+  const at = (label) => {
+    const m = text.match(new RegExp(label + '\\s*:?\\s*(?:(\\d{1,2})\\s+([A-Za-ząćęłńóśźż]{3,})\\.?\\s+(\\d{4})|([A-Za-z]{3,})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4}))', 'i'))
+    if (!m) return null
+    const [y, mon, d] = m[1] ? [m[3], m[2], m[1]] : [m[6], m[4], m[5]]
+    const mo = MONTHS[mon.toLowerCase().slice(0, 3)]
+    return mo === undefined ? null : `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  }
+  return { blocked: false, first: at('(?:First shown|Pierwsze wyświetlenie|Po raz pierwszy wyświetlon\\w*)'), last: at('(?:Last shown|Ostatnie wyświetlenie|Ostatnio wyświetlon\\w*)') }
 }
 
 // Runs inside the Allegro page. Self-contained: it can use nothing from this file.
@@ -333,14 +372,22 @@ async function readMeta() {
   const marks = [...text.matchAll(/(?:Identyfikator biblioteki|Library ID):\s*(\d{6,})/g)]
   for (let i = 0; i < marks.length && offers.length < 60; i++) {
     const seg = text.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : text.length)
-    let started = null
-    const d = seg.match(/(?:Rozpoczęcie wyświetlania|Started running on)\s+(\d{1,2})\s+([A-Za-ząćęłńóśźż]+)\.?\s+(\d{4})/i)
-    if (d) { const mo = MONTHS[d[2].toLowerCase().slice(0, 3)]; if (mo !== undefined) started = `${d[3]}-${String(mo + 1).padStart(2, '0')}-${String(d[1]).padStart(2, '0')}` }
+    // The first date after the Library ID is when the ad started. Meta writes it "29 lis 2026" in Polish and "Nov 29, 2026" in
+    // English, and a finished ad shows a range ("Nov 1, 2026 - Dec 20, 2026"): the second date is when it stopped.
+    const iso = (y, mon, d) => { const mo = MONTHS[String(mon).toLowerCase().slice(0, 3)]; return mo === undefined ? null : `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}` }
+    const dates = []
+    for (const m of seg.matchAll(/(\d{1,2})\s+([A-Za-ząćęłńóśźż]{3,})\.?\s+(\d{4})|([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{4})/g)) {
+      const v = m[1] ? iso(m[3], m[2], m[1]) : iso(m[6], m[4], m[5])
+      if (v) dates.push({ v, at: m.index, end: m.index + m[0].length })
+      if (dates.length >= 2) break
+    }
+    const started = dates[0] ? dates[0].v : null
+    const ended = dates[1] && /^\s*[-–—]\s*$/.test(seg.slice(dates[0].end, dates[1].at)) ? dates[1].v : null
     const lines = seg.split('\n').map((l) => l.trim()).filter(Boolean)
     const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored)$/i.test(l))
     const name = sp > 0 ? lines[sp - 1] : ''
-    const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
-    offers.push({ url: `https://www.facebook.com/ads/library/?id=${marks[i][1]}`, id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+    const days = started ? Math.max(0, Math.round(((ended ? Date.parse(ended) : Date.now()) - Date.parse(started)) / 86400000)) : null
+    offers.push({ url: `https://www.facebook.com/ads/library/?id=${marks[i][1]}`, id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started, ended })
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
 }

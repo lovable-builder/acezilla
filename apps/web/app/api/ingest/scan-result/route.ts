@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     const r = o as Record<string, unknown>;
     const id = typeof r.id === "string" && /^[\p{L}\p{N}_#.-]{2,60}$/u.test(r.id) ? r.id : null;
     if (!id) return [];
-    return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true, views: int(r.views, 1e13), url: link(r.url), image: link(r.image), rating: typeof r.rating === "number" && r.rating >= 1 && r.rating <= 5 ? Math.round(r.rating * 100) / 100 : null, started: typeof r.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.started) ? r.started : null }];
+    return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true, views: int(r.views, 1e13), url: link(r.url), image: link(r.image), rating: typeof r.rating === "number" && r.rating >= 1 && r.rating <= 5 ? Math.round(r.rating * 100) / 100 : null, started: typeof r.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.started) ? r.started : null, ended: typeof r.ended === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.ended) ? r.ended : null }];
   });
   // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
   const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "PLN";

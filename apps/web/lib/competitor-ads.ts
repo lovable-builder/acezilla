@@ -8,13 +8,13 @@ export const PLATFORM_NAME: Record<AdPlatform, string> = { meta_ads: "Meta", tik
 export const AD_MARKETS = [{ code: "PL", name: "Poland" }] as const;
 
 export interface CompetitorAd {
-  platform: AdPlatform; id: string; advertiser: string; url: string | null; started: string | null; daysRunning: number | null;
+  platform: AdPlatform; id: string; advertiser: string; url: string | null; started: string | null; ended: string | null; daysRunning: number | null;
   reach: string | null; keywords: string[]; categoryIds: string[]; lastSeen: string;
 }
 /** What the ad library itself said for one keyword at the latest scan: how many ads it has, and how many acezilla read. */
 export interface LibraryCount { platform: AdPlatform; keyword: string; total: number | null; read: number; scannedAt: string }
 
-type RawAd = { id: string; name?: string; url?: string | null; sold?: number | null; started?: string | null; reach?: string | null };
+type RawAd = { id: string; name?: string; url?: string | null; sold?: number | null; started?: string | null; ended?: string | null; reach?: string | null };
 
 function link(p: AdPlatform, o: RawAd): string | null {
   if (o.url) return o.url;
@@ -42,9 +42,11 @@ export async function loadCompetitorAds(supabase: SupabaseClient, workspaceId: s
       const kws = new Set([...(prev?.keywords ?? []), keyword]);
       const cats = new Set([...(prev?.categoryIds ?? []), ...(s.category_id ? [s.category_id as string] : [])]);
       const started = o.started ?? prev?.started ?? null;
-      // Google rows count ads per advertiser, not days; for the others "sold" is days running at the time of the scan.
-      const days = platform === "google_ads" ? null : started ? Math.max(0, Math.round((Date.now() - Date.parse(`${started}T00:00:00Z`)) / 86400e3)) : o.sold ?? null;
-      ads.set(key, { platform, id: o.id, advertiser: (o.name ?? "").trim() || "Unknown advertiser", url: link(platform, o), started, daysRunning: days, reach: o.reach ?? prev?.reach ?? null, keywords: [...kws], categoryIds: [...cats], lastSeen: at });
+      // Days running: from the first day shown to the last (Google, finished Meta ads) or to today while it still runs.
+      const ended = o.ended ?? prev?.ended ?? null;
+      const until = ended ? Date.parse(`${ended}T00:00:00Z`) : Date.now();
+      const days = started ? Math.max(0, Math.round((until - Date.parse(`${started}T00:00:00Z`)) / 86400e3)) : o.sold ?? null;
+      ads.set(key, { platform, id: o.id, advertiser: (o.name ?? "").trim() || "Unknown advertiser", url: link(platform, o), started, daysRunning: days, ended, reach: o.reach ?? prev?.reach ?? null, keywords: [...kws], categoryIds: [...cats], lastSeen: at });
     }
   }
   return { ads: [...ads.values()], counts: [...counts.values()] };
