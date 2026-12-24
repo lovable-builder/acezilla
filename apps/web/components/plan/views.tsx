@@ -38,13 +38,13 @@ export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: Ad
       const cps = fl.orders > 0 ? fl.spend / fl.orders : fl.cpc / Math.max(fl.cr, 0.0001);
       const left = keep - cps;
       out.set(c.channel, { kind: "spend", short: "Spend", amount: fl.spend, daily: fl.spend / 30,
-        text: `About ${m(fl.spend / 30)} a day. Expect about ${Math.round(fl.orders)} orders worth ${m(fl.sales)}. Each sale costs about ${m(cps)} in ads and you keep ${m(keep)} per order ${where}, so each sale ${left >= 0 ? `leaves you ${m(left)}` : `loses ${m(-left)}`}.${fl.moved > 0 ? ` Includes ${m(fl.moved)} moved from skipped platforms: the extra buys dearer clicks, so it stops where one more sale would cost more than your ${m(limit)} limit.` : ""}${fl.limitedBy === "stock" ? " Lowered so you don't sell more than your stock." : fl.limitedBy === "depth" ? ` It stops at ${m(fl.maxSpend)}: past that the clicks get so dear that one more sale would cost more than your ${m(limit)} limit.` : ""}${budget.website === c.channel ? ` This is your website's learning line: in the first month it may spend up to break-even (${m(limit)} per sale) to learn which searches and products sell in your own shop.` : ""}` });
+        text: `About ${m(fl.spend / 30)} a day. Expect about ${Math.round(fl.orders)} orders worth ${m(fl.sales)}. Each sale costs about ${m(cps)} in ads and you keep ${m(keep)} per order ${where}, so each sale ${left >= 0 ? `leaves you ${m(left)}` : `loses ${m(-left)}`}.${fl.moved > 0 ? ` Includes ${m(fl.moved)} moved from skipped platforms: the extra buys dearer clicks, so it stops where one more sale would cost more than your ${m(limit)} limit.` : ""}${fl.limitedBy === "stock" ? " Lowered so you don't sell more than your stock." : fl.limitedBy === "depth" ? ` It stops at ${m(fl.maxSpend)}: past that each extra sale would cost more than your ${m(limit)} limit, even though the average sale stays at about ${m(cps)}.` : ""}${budget.website === c.channel ? ` This is your website's learning line: in the first month it may spend up to break-even (${m(limit)} per sale) to learn which searches and products sell in your own shop.` : ""}` });
     } else if (planned && !f) {
       out.set(c.channel, { kind: "spend", short: "Spend", amount: planned.monthly, daily: planned.daily, text: `About ${m(planned.daily)} a day.` });
     } else if (drop?.reason === "uneconomic" && assume) {
       const a = assume[c.channel], cr = a.cr * (INCREMENTAL[c.channel] ?? 1), cps = cr > 0 ? a.cpc / cr : Infinity;
-      out.set(c.channel, { kind: "expensive", short: "Skipped: too expensive", amount: 0, daily: 0,
-        text: `One sale on ${name} would cost about ${m(cps)} in ads (${a.cpc.toFixed(2)} ${currency} per click, about ${(cr * 100).toFixed(1)}% of clicks buy). Buyers pay ${where}, where your limit is ${m(limit)} per sale, so it gets no money. It starts to pay at ${(limit * cr).toFixed(2)} ${currency} per click or less.` });
+      out.set(c.channel, { kind: "expensive", short: cps <= limit * 1.1 ? "Skipped: just over your limit" : "Skipped: too expensive", amount: 0, daily: 0,
+        text: `${cps <= limit * 1.1 ? `Close: ${m(cps)} against your ${m(limit)} limit. Exact-match keywords on your best products could bring it under. ` : ""}One sale on ${name} would cost about ${m(cps)} in ads (${a.cpc.toFixed(2)} ${currency} per click, about ${(cr * 100).toFixed(1)}% of clicks buy). Buyers pay ${where}, where your limit is ${m(limit)} per sale, so it gets no money. It starts to pay at ${(limit * cr).toFixed(2)} ${currency} per click or less.` });
     } else if (!planned && drop) {
       out.set(c.channel, { kind: "small", short: "Skipped: budget too small", amount: 0, daily: 0,
         text: `${name} needs at least ${m(MIN_DAILY[c.channel])} a day (${m(MIN_DAILY[c.channel] * 30)} a month) before its results mean anything. The budget goes to the stronger platforms first; raise it to add ${name}.` });
@@ -80,15 +80,15 @@ export function BudgetAdviceBar({ advice, monthly, currency, href }: { advice: B
         {low ? <>Your {m(monthly)} is <b>too low</b>: {names} need at least {m(advice.minimum)} a month between them to learn anything in a few weeks. Below that, results stay slow and noisy. </>
           : high ? <>Your {m(monthly)} is <b>more than this niche can use</b>: past about {m(advice.maxUseful)} the clicks get so dear on {names} that one more sale costs more than your limit, so the rest stays unspent. </>
           : <>Your {m(monthly)} is <b>inside the fair range</b> for {names}. </>}
-        The suggestion {advice.recommended >= advice.catalogBudget ? <>gives every product enough clicks to judge it ({m(advice.catalogBudget)} for the whole catalog).</> : <>is where the market stops paying; testing your whole catalog would need {m(advice.catalogBudget)}, so start with your best sellers.</>}
-        {monthly !== advice.recommended && <> <a className="link" href={href(advice.recommended)}>Use {m(advice.recommended)}</a></>}
+        The suggestion is the most that still pays: above it, each extra sale would cost more than your limit. {advice.catalogBudget <= advice.recommended ? <>Testing all your products needs at least {m(advice.catalogBudget)}.</> : <>Testing your whole catalog would need {m(advice.catalogBudget)}, more than the market pays for, so start with your best sellers.</>}
+        {Math.abs(monthly - advice.recommended) >= 100 && <> <a className="link" href={href(advice.recommended)}>Use {m(advice.recommended)}</a></>}
       </p>
     </div>
   );
 }
 
 /** "Media buying for dummies": what happens to the budget you typed, in sentences, with every platform's answer and its reason. */
-export function MoneyStory({ scores, budget, f, econ, currency, status }: { scores: ChannelScore[]; budget: BudgetPlan; f: AdForecast | null; econ: ProductEconomics; currency: string; status: Map<AdChannel, PlatformStatus> }) {
+export function MoneyStory({ scores, budget, f, econ, currency, status, chosen }: { scores: ChannelScore[]; budget: BudgetPlan; f: AdForecast | null; econ: ProductEconomics; currency: string; status: Map<AdChannel, PlatformStatus>; chosen?: AdChannel[] | null }) {
   const m = (n: number) => `${int(n)} ${currency}`;
   const total = budget.monthly;
   const spending = scores.filter((c) => status.get(c.channel)?.kind === "spend");
@@ -116,7 +116,9 @@ export function MoneyStory({ scores, budget, f, econ, currency, status }: { scor
       </div>
       <p className="ms-lead">
         {spending.length === 0
-          ? <>None of the platforms pays for itself at your numbers, so the plan spends nothing. Spending anyway would cost more per sale than you earn. Try a higher price, a better margin, or the "break even" aim.</>
+          ? chosen && chosen.length < scores.length
+            ? <>None of the platforms you ticked ({chosen.map((c) => CHANNEL_NAME[c]).join(", ")}) pays for itself at your numbers, so the plan spends nothing. Tick more platforms, or try a higher price, a better margin, or the "break even" aim.</>
+            : <>None of the platforms pays for itself at your numbers, so the plan spends nothing. Spending anyway would cost more per sale than you earn. Try a higher price, a better margin, or the "break even" aim.</>
           : <>Put <b>{m(spend)}</b> on {spending.map((c) => CHANNEL_NAME[c.channel]).join(" and ")}.{moved > 0 ? <> That includes <b>{m(moved)}</b> taken from platforms that are too expensive and given to the ones that pay.</> : null}{kept > 0 ? <> Keep <b>{m(kept)}</b>: {reasonKept}. Unspent money is not a loss.</> : <> That is the whole budget.</>}</>}
       </p>
       <ul className="ms-list">
@@ -127,7 +129,7 @@ export function MoneyStory({ scores, budget, f, econ, currency, status }: { scor
               <span className={`ms-tag ms-tag-${st.kind}`}>{st.short}</span>
               <b className="ms-amt tabnum">{st.kind === "spend" ? `${m(st.amount)} / month` : "0"}</b>
             </div>
-            <p className="tabnum">{st.text}{best && best.channel === c.channel && budget.reserve > 0 ? ` Includes ${m(budget.reserve)} of reserve: hold it for the first 2 weeks, then give it to whichever platform brings the cheapest sales.` : ""}</p>
+            <p className="tabnum">{st.text}{best && best.channel === c.channel && budget.reserve > 0 ? ` Includes ${m(budget.reserve)} of reserve, placed on the platform that earns you most per złoty: hold it for the first 2 weeks, then give it to whichever platform actually brings the cheapest sales.` : ""}</p>
           </li>
         ); })}
       </ul>
@@ -148,7 +150,7 @@ export function Glossary({ econ, currency, places }: { econ: ProductEconomics; c
       ? `Price minus product, shipping and the fees of the place the buyer pays: ${int(places.website.keep)} ${currency} on your website (${places.website.fee}% fees), ${int(places.allegro.keep)} on Allegro (${places.allegro.fee}%), ${int(places.tiktok.keep)} on TikTok (${places.tiktok.fee}%). Google and Meta send buyers to your website, Allegro Ads to Allegro.`
       : `Price minus product, shipping and fees: ${int(keep)} ${currency} for you. A sale may never cost more than this in ads.`],
     ["Your limit", econ.targetAcosBy
-      ? `The most you allow one sale to cost, set by your aim and what you keep there: ${int(econ.price * (econ.targetAcosBy.google_shopping ?? econ.targetAcos ?? econ.margin))} ${currency} on your website, ${int(econ.price * (econ.targetAcosBy.allegro_ads ?? econ.targetAcos ?? econ.margin))} on Allegro, ${int(econ.price * (econ.targetAcosBy.tiktok ?? econ.targetAcos ?? econ.margin))} on TikTok. Platforms above it are skipped.`
+      ? `The most you allow one sale to cost, set by your aim and what you keep there: ${int(econ.price * (econ.targetAcos ?? econ.margin))} ${currency} on your website, ${int(econ.price * (econ.targetAcosBy.allegro_ads ?? econ.targetAcos ?? econ.margin))} on Allegro, ${int(econ.price * (econ.targetAcosBy.tiktok ?? econ.targetAcos ?? econ.margin))} on TikTok. Platforms above it are skipped. Only the website test line may go up to break-even in the first month, to learn what sells in your shop.`
       : `The most you allow one sale to cost, set by your aim: ${int(limit)} ${currency}. Platforms above it are skipped.`],
     ["ROAS", `Ad sales ÷ ad spend. 4x = 4 ${currency} of sales for every 1 ${currency} of ads.`],
     ["Platform ROAS", "What the platform's own dashboard will show. It counts sales that would have come anyway (brand searches, returning buyers), so it is higher than the ROAS this plan is built on."],

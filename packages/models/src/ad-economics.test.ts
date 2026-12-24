@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adviseBudget, channelAssumptions, forecastAds, TYPICAL, type ChannelForecast, type ProductEconomics } from "./ad-economics";
+import { adviseBudget, clicksAt, maxSpendAt, channelAssumptions, forecastAds, TYPICAL, type ChannelForecast, type ProductEconomics } from "./ad-economics";
 import type { BudgetPlan } from "./media-plan";
 
 const budget: BudgetPlan = { monthly: 3000, reserve: 0, notes: [], breakEvenCpa: null, lines: [
@@ -9,9 +9,11 @@ const budget: BudgetPlan = { monthly: 3000, reserve: 0, notes: [], breakEvenCpa:
 ] };
 const econ: ProductEconomics = { products: 20, price: 200, margin: 0.4, organicMonthly: 10000, goalMonthly: null };
 const typical = channelAssumptions([]);
+/** The same rates with an unlimited market: every złoty buys clicks at the CPC, so the arithmetic can be checked by hand. */
+const flat = Object.fromEntries(Object.entries(typical).map(([k, a]) => [k, { ...a, depth: 1e12 }])) as typeof typical;
 
 test("one line: clicks = spend ÷ CPC, orders = clicks × CR, ROAS, ACOS and profit follow", () => {
-  const f = forecastAds(budget, econ, typical);
+  const f = forecastAds(budget, econ, flat);
   const g = f.lines.find((l) => l.channel === "google_search")!;
   assert.equal(g.clicks, 1500);            // 1500 / 1.00
   assert.equal(g.orders, 30);              // 1500 × 2%
@@ -24,7 +26,7 @@ test("one line: clicks = spend ÷ CPC, orders = clicks × CR, ROAS, ACOS and pro
 });
 
 test("totals: ACOS on ad sales, TACOS on all sales, break-even ACOS = margin", () => {
-  const f = forecastAds(budget, econ, typical);
+  const f = forecastAds(budget, econ, flat);
   const a = f.lines.find((l) => l.channel === "allegro_ads")!; // 3000 clicks, 60 orders, 12000 sales
   assert.equal(a.clicks, 3000);
   assert.equal(f.total.spend, 3000);
@@ -63,7 +65,7 @@ test("a click price above break-even is not funded at break-even, and is a loss 
 });
 
 test("sales goal: spend needed at the blended CPC and conversion rate", () => {
-  const f = forecastAds({ ...budget, lines: [budget.lines[0]!] }, { ...econ, goalMonthly: 20000 }, typical);
+  const f = forecastAds({ ...budget, lines: [budget.lines[0]!] }, { ...econ, goalMonthly: 20000 }, flat);
   assert.equal(f.goal!.orders, 100);
   assert.equal(f.goal!.clicks, 5000);
   assert.equal(f.goal!.spend, 5000);
@@ -107,7 +109,7 @@ test("niche estimate: a dear, crowded niche gets dearer clicks and fewer sales p
 });
 
 test("target ACOS and stock: a strict target cuts platforms, and stock caps the orders", () => {
-  const f = forecastAds(budget, { ...econ, targetAcos: 0.15, stockMonthly: 20 }, typical);
+  const f = forecastAds(budget, { ...econ, targetAcos: 0.15, stockMonthly: 20 }, flat);
   assert.deepEqual(f.target, { acos: 0.15, roas: 6.67, cpa: 30 });
   // Google 25% and Allegro 12.5% ACOS: only Allegro meets 15%.
   assert.equal(f.lines.find((l) => l.channel === "google_search")!.verdict, "cut");
@@ -125,10 +127,12 @@ const split3: BudgetPlan = { monthly: 3000, reserve: 300, notes: [], breakEvenCp
   { channel: "meta", role: "test", share: 20, monthly: 540, daily: 18 },
 ] };
 const fans: ProductEconomics = { products: 50, price: 279, margin: 0.35, organicMonthly: 10000, goalMonthly: null, targetAcos: 0.35 };
-const run = (e: Partial<ProductEconomics> = {}, b: BudgetPlan = split3) => forecastAds(b, { ...fans, ...e }, typical);
+const run = (e: Partial<ProductEconomics> = {}, b: BudgetPlan = split3) => forecastAds(b, { ...fans, ...e }, flat);
+/** With each platform's real market depth: the next click gets dearer as spend grows. */
+const runDeep = (e: Partial<ProductEconomics> = {}, b: BudgetPlan = split3) => forecastAds(b, { ...fans, ...e }, typical);
 const scaled = (k: number): BudgetPlan => ({ ...split3, monthly: split3.monthly * k, reserve: split3.reserve * k, lines: split3.lines.map((l) => ({ ...l, monthly: l.monthly * k })) });
 
-test("scenario, worked by hand: ceiling fans at 279 PLN, 35% margin, 3000 PLN split three ways", () => {
+test("scenario, worked by hand (unlimited market): ceiling fans at 279 PLN, 35% margin, 3000 PLN split three ways", () => {
   const f = run();
   // ACOS from rates: Google 1.00 ÷ (2% × 279) = 17.9%; Allegro 0.50 ÷ (2% × 279) = 9.0%; Meta 0.70 ÷ (1% × 279) = 25.1%. All ≤ 35%.
   const [g, a, m] = f.lines as [ChannelForecast, ChannelForecast, ChannelForecast];
@@ -145,20 +149,26 @@ test("scenario, worked by hand: ceiling fans at 279 PLN, 35% margin, 3000 PLN sp
   assert.equal(f.total.tacos, Math.round((3000 / 33579) * 1000) / 1000);
 });
 
-test("scenario: more money earns more, but each extra złoty less: ROAS falls once a platform passes its market depth", () => {
-  const a = run(), b = run({}, scaled(2));
-  // 3,000 PLN stays under every platform's depth (Allegro 1,500, Google 2,500, Meta 3,000): a straight line.
-  assert.equal(a.total.roas, Math.round((a.total.sales / a.total.spend) * 100) / 100);
-  // Doubled, Allegro gets 2,760 > its 1,500 depth: clicks grow with the log of the spend, so sales grow less than double.
+test("scenario: more money earns more, but each extra złoty less: ROAS falls from the first złoty", () => {
+  const a = runDeep(), b = runDeep({}, scaled(2)), c = runDeep({}, scaled(1.05));
   assert.equal(b.total.spend, a.total.spend * 2);
   assert.ok(b.total.profit > a.total.profit, "still more profit");
   assert.ok(b.total.sales < 2 * a.total.sales, "but less than double the sales");
   assert.ok(b.total.roas! < a.total.roas!, "so ROAS falls");
-  // Allegro by hand: depth 1,500 at 0.50 per click → 3,000 clicks; 2,760 → 3,000 × (1 + ln(2,760 ÷ 1,500)) ≈ 4,829 clicks.
-  assert.ok(Math.abs(b.lines.find((l) => l.channel === "allegro_ads")!.clicks - 4829) <= 3);
-  // Within the depth a bigger budget is linear: 1.05× (Allegro 1,449) stays under every depth.
-  const c = run({}, scaled(1.05));
-  assert.ok(Math.abs(c.total.sales - 1.05 * a.total.sales) <= 3, `${c.total.sales} vs ${1.05 * a.total.sales}`);
+  // Even 5% more money, still under every depth, buys a little less per złoty.
+  assert.ok(c.total.sales < 1.05 * a.total.sales && c.total.sales > a.total.sales);
+  // Allegro by hand: depth 1,500, 0.50 per click, 2,760 PLN:
+  // 1,500 ÷ (0.15 × 0.5) × ln(1.15) = 2,795 clicks up to the depth, + 1,500 ÷ (1.15 × 0.5) × ln(2,760 ÷ 1,500) = 1,591 above: 4,386.
+  assert.ok(Math.abs(b.lines.find((l) => l.channel === "allegro_ads")!.clicks - 4386) <= 3);
+});
+
+test("click curve: ROAS strictly falls at a quarter, half, the depth and twice the depth", () => {
+  const d = 2000, c = 1;
+  const roas = [0.25, 0.5, 1, 2].map((k) => clicksAt(k * d, c, d) / (k * d));
+  for (let i = 1; i < roas.length; i++) assert.ok(roas[i]! < roas[i - 1]!, `${roas}`);
+  // The next sale at the most-worth-spending point costs exactly the limit: ACOS 20%, target 23% → r = 1.15 → spend = depth.
+  assert.ok(Math.abs(maxSpendAt(d, 0.23, 0.2) - d) < 1e-6);
+  assert.equal(maxSpendAt(d, 0.19, 0.2), 0);
 });
 
 test("scenario: a higher price raises profit; a higher margin raises profit; costs that leave less margin lower it", () => {
@@ -282,7 +292,7 @@ test("invariants over 500 random scenarios", () => {
 test("margin per platform: Allegro judged on the Allegro margin, Google on the website margin", () => {
   // Price 200: website keeps 40%, Allegro (its fee taken) 30%. Google 1.00/2% → ACOS 25%; Allegro 0.50/2% → ACOS 12.5%.
   const e: ProductEconomics = { ...econ, margin: 0.4, marginBy: { google_search: 0.4, allegro_ads: 0.3 } };
-  const f = forecastAds(budget, e, typical);
+  const f = forecastAds(budget, e, flat);
   const g = f.lines.find((l) => l.channel === "google_search")!, a = f.lines.find((l) => l.channel === "allegro_ads")!;
   assert.equal(g.margin, 0.4); assert.equal(a.margin, 0.3);
   assert.equal(g.profit, 6000 * 0.4 - 1500);
@@ -308,11 +318,11 @@ test("a typed target per platform wins (the website's break-even learning line)"
 
 test("incremental: modelled sales are the platform's × the share ads really cause; platform ROAS shown next to it", () => {
   const e: ProductEconomics = { ...econ, incremental: { google_search: 0.9 } };
-  const g = forecastAds(budget, e, typical).lines.find((l) => l.channel === "google_search")!;
+  const g = forecastAds(budget, e, flat).lines.find((l) => l.channel === "google_search")!;
   assert.equal(g.orders, 27);              // 1500 clicks × 2% × 0.9
   assert.equal(g.roas, 3.6);               // 5400 ÷ 1500
   assert.equal(g.platformRoas, 4);         // what Google Ads will report
-  const plain = forecastAds(budget, econ, typical).lines.find((l) => l.channel === "google_search")!;
+  const plain = forecastAds(budget, econ, flat).lines.find((l) => l.channel === "google_search")!;
   assert.equal(plain.platformRoas, plain.roas); // no factor: the same
 });
 
@@ -325,8 +335,10 @@ test("budget advice: minimum covers the paying platforms' learning minimums, max
   assert.deepEqual(adv.paying, ["google_search", "allegro_ads"]);
   assert.equal(adv.minimum, 900);           // (450 + 300) ÷ 0.9 = 833, rounded up to 900
   assert.ok(adv.minimum <= adv.recommended && adv.recommended <= adv.maxUseful);
-  // maxUseful: Google 2000 × 0.30 ÷ 0.25 = 2400, Allegro 1000 × 0.30 ÷ 0.125 = 2400 → 4800 ÷ 0.9 = 5333 → 5300
-  assert.equal(adv.maxUseful, 5300);
+  // maxUseful: Google r = 0.30 ÷ 0.25 = 1.2 > 1.15 → 2000 × 1.2 ÷ 1.15 = 2,087; Allegro r = 2.4 → 1000 × 2.4 ÷ 1.15 = 2,087.
+  // 4,174 → 4,200 (the reserve is spent too, so no gross-up). The suggestion is the top: the most that still pays.
+  assert.equal(adv.maxUseful, 4200);
+  assert.equal(adv.recommended, 4200);
 });
 
 test("budget advice: nothing pays, nothing suggested", () => {

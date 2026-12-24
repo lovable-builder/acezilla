@@ -79,14 +79,15 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
       <div id="results" className="az-kpis">
         <div className="az-kpi"><span>Search demand (Google, 12 wk)</span><b className="tabnum">{s.demand.recent === null ? "—" : int(s.demand.recent)}</b><small className="muted">{s.demand.growthPct === null ? "Check the keyword for 5-year data" : `${s.demand.growthPct >= 0 ? "+" : ""}${s.demand.growthPct}% vs a year ago`}</small></div>
         <div className="az-kpi"><span>You keep per order</span><b className="tabnum">{int(input.places.website.keep)} {cur} <small className="muted">website</small></b><small className="muted tabnum">Allegro {int(input.places.allegro.keep)} · TikTok {int(input.places.tiktok.keep)} {cur} · after each place's fees</small></div>
-        <div className="az-kpi"><span>Most to pay per sale</span><b className="tabnum">{int(e.price * (e.targetAcosBy?.google_shopping ?? e.targetAcos ?? e.margin))} {cur}</b><small className="muted tabnum">on your website{e.targetAcosBy?.allegro_ads ? ` · Allegro ${int(e.price * e.targetAcosBy.allegro_ads)} ${cur}` : ""} · target ROAS {x(1 / (e.targetAcosBy?.google_shopping ?? e.targetAcos ?? e.margin))}</small></div>
+        <div className="az-kpi"><span>Most to pay per sale</span><b className="tabnum">{int(e.price * (e.targetAcos ?? e.margin))} {cur}</b><small className="muted tabnum">on your website (your aim){e.targetAcosBy?.allegro_ads ? ` · Allegro ${int(e.price * e.targetAcosBy.allegro_ads)} ${cur}` : ""}{budget.website && phase === "launch" ? ` · website test may go to break-even ${int(e.price * (e.marginBy?.[budget.website] ?? e.margin))} ${cur} in month one` : ""}</small></div>
         <div className="az-kpi"><span>Competitors advertising</span><b className="tabnum">{s.meta?.activeAds ?? s.googleAdvertisers ?? "—"}</b><small className="muted">{s.meta ? `${s.meta.longRunning} Meta ads running 30+ days` : "Scan Meta Ad Library for this"}</small></div>
       </div>
 
       <section className="card">
         <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">Each platform: spend on it, or why not</small></div>
         {advice && <BudgetAdviceBar advice={advice} monthly={monthly} currency={cur} href={(b) => `/plan?${new URLSearchParams({ s: key, ...eq, b: String(b), p: phase }).toString()}#results`} />}
-        <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} />
+        {input.pickInvalid && <div className="note-bar">The platform choice in this link could not be read, so all platforms are used. Open “Change answers” and tick the ones you want.</div>}
+        <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} chosen={input.channels} />
       </section>
 
       <div className="az-grid-main">

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allocateMediaBudget, parseMediaPlan, renderMediaMarkdown, scoreChannels, MIN_DAILY, type PlanSignals } from "./media-plan";
+import { allocateMediaBudget, parseChannelPick, parseMediaPlan, renderMediaMarkdown, scoreChannels, MIN_DAILY, type PlanSignals } from "./media-plan";
 
 const base: PlanSignals = {
   subject: "Ceiling fans", keywords: ["wentylator sufitowy"],
@@ -104,7 +104,7 @@ const fans = () => [
   { channel: "youtube" as const, score: 25, role: "later" as const, reasons: [] },
 ];
 
-test("website: with your own shop a Google platform is funded from 1,000 PLN, at least 35% of the pool", () => {
+test("website: with your own shop a Google platform is funded from 1,000 PLN, at least 25% of the pool", () => {
   for (const monthly of [1000, 2000, 3000, 6000, 15000]) {
     for (const phase of ["launch", "scale"] as const) {
       const b = allocateMediaBudget(fans(), monthly, phase, base.money, { website: true });
@@ -112,9 +112,9 @@ test("website: with your own shop a Google platform is funded from 1,000 PLN, at
       const web = b.lines.find((l) => l.channel === "google_search" || l.channel === "google_shopping");
       assert.ok(web, `${monthly} ${phase}: no website line`);
       assert.equal(b.website, web!.channel);
-      assert.ok(web!.monthly >= Math.round(pool * 0.35) - 1, `${monthly} ${phase}: website ${web!.monthly} of ${pool}`);
+      assert.ok(web!.monthly >= Math.round(pool * 0.25) - 1, `${monthly} ${phase}: website ${web!.monthly} of ${pool}`);
       const total = b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve;
-      assert.ok(Math.abs(total - monthly) <= b.lines.length, `${monthly} ${phase}: planned ${total}`);
+      assert.equal(total, monthly, `${monthly} ${phase}: planned ${total}`);
     }
   }
 });
@@ -148,4 +148,30 @@ test("scores: Google demand not checked yet scores the middle, not as if nobody 
   const search = sc.find((c) => c.channel === "google_search")!;
   assert.ok(search.reasons.some((r) => r.includes("not checked yet")));
   assert.ok(search.score >= 40, `search ${search.score}`);
+});
+
+test("split rounding: lines plus reserve are exactly the budget", () => {
+  const chans = ["google_search", "google_shopping", "meta", "allegro_ads", "tiktok", "youtube"] as const;
+  let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 300; i++) {
+    const scores = chans.map((channel) => { const score = Math.round(rnd() * 100); return { channel, score, role: (score >= 60 ? "core" : score >= 40 ? "test" : "later") as "core" | "test" | "later", reasons: [] }; }).sort((a, b) => b.score - a.score);
+    const monthly = 300 + Math.round(rnd() * 20000);
+    const b = allocateMediaBudget(scores, monthly, rnd() < 0.5 ? "launch" : "scale", base.money, { website: rnd() < 0.5 });
+    assert.equal(b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve, monthly, `case ${i}`);
+  }
+});
+
+test("platform pick: exactly the ticked platforms, in any combination, and old dotted links are repaired", () => {
+  const all = ["google_search", "google_shopping", "meta", "allegro_ads", "tiktok", "youtube"] as const;
+  // Every subset of the six platforms survives the round trip through the link.
+  for (let mask = 1; mask < 64; mask++) {
+    const ticked = all.filter((_, i) => mask & (1 << i));
+    const back = parseChannelPick(new URLSearchParams({ ch: ticked.join(",") }).get("ch"));
+    assert.deepEqual([...back.channels!].sort(), [...ticked].sort(), `mask ${mask}`);
+  }
+  // A link made while the first comma was turned into a dot still means the same platforms.
+  assert.deepEqual(parseChannelPick("allegro_ads.google_shopping,meta").channels, ["google_shopping", "meta", "allegro_ads"]);
+  // Nothing chosen: every platform; nothing readable: every platform, but flagged so the page can say so.
+  assert.deepEqual(parseChannelPick(""), { channels: null, invalid: false });
+  assert.deepEqual(parseChannelPick("bogus"), { channels: null, invalid: true });
 });

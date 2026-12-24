@@ -17,6 +17,19 @@ export const MIN_DAILY: Record<AdChannel, number> = { google_search: 15, google_
 export type Destination = "allegro" | "website" | "tiktok";
 export const DESTINATION: Record<AdChannel, Destination> = { google_search: "website", google_shopping: "website", meta: "website", youtube: "website", allegro_ads: "allegro", tiktok: "tiktok" };
 
+/**
+ * The platforms you ticked, from the "ch" link value. Accepts commas and (for links made before a bug was fixed) dots between
+ * names. Returns null when nothing was chosen or nothing in it is a platform: then every platform takes part, and `invalid`
+ * says the value was not understood.
+ */
+export function parseChannelPick(v: string | null | undefined): { channels: AdChannel[] | null; invalid: boolean } {
+  const raw = String(v ?? "").trim();
+  if (!raw) return { channels: null, invalid: false };
+  const all = Object.keys(CHANNEL_NAME) as AdChannel[];
+  const picked = [...new Set(raw.split(/[,.\s]+/).filter((c): c is AdChannel => (all as string[]).includes(c)))];
+  return picked.length ? { channels: all.filter((c) => picked.includes(c)), invalid: false } : { channels: null, invalid: true };
+}
+
 export interface ShopRead { topPieces: number | null; sponsoredShare: number | null; medianPrice: number | null; offers: number | null }
 export interface PlanSignals {
   subject: string; keywords: string[];
@@ -130,15 +143,17 @@ export interface BudgetPlan {
 export interface SplitOptions {
   /** Whether a platform's expected cost per sale is within your limit there. Platforms that don't pay are left out first. */
   pays?: (ch: AdChannel) => boolean;
-  /** You have your own shop: the best paying Google platform gets a learning line (at least 35% of the pool) from 900 PLN up. */
+  /** Whether a platform pays within the website test's learning allowance (break-even in month one). Defaults to pays. */
+  learns?: (ch: AdChannel) => boolean;
+  /** You have your own shop: the best paying Google platform gets a learning line (at least 25% of the pool) from 900 PLN up. */
   website?: boolean;
 }
 /** Share of the pool the website's learning line gets at least. */
-export const WEBSITE_SHARE = 0.35;
+export const WEBSITE_SHARE = 0.25;
 
 /**
  * Splits a monthly budget. Platforms that don't pay at your margin are left out first. With your own shop the best paying Google
- * platform carries a website learning line (at least 35% of the pool), so the plan never sends everything to a marketplace.
+ * platform carries a website learning line (at least 25% of the pool), so the plan never sends everything to a marketplace.
  * The rest: weight score², tests capped at 20% each while a core platform exists, every funded platform at least its learning
  * minimum; when the budget can't cover the minimums, the platform with the least score per złoty of minimum goes first.
  * At launch 10% is held back to move to the winner after two weeks.
@@ -155,7 +170,7 @@ export function allocateMediaBudget(scores: ChannelScore[], monthly: number, pha
 
   // The website's learning line: the best paying Google platform, from 900 PLN of pool.
   const web = opts.website && pool >= 900
-    ? scores.filter((c) => (c.channel === "google_shopping" || c.channel === "google_search") && pays(c.channel)).sort((a, b) => b.score - a.score)[0] ?? null
+    ? scores.filter((c) => (c.channel === "google_shopping" || c.channel === "google_search") && (opts.learns ?? pays)(c.channel)).sort((a, b) => b.score - a.score)[0] ?? null
     : null;
   const webFloor = web ? Math.max(min(web), Math.round(pool * WEBSITE_SHARE)) : 0;
 
@@ -228,6 +243,10 @@ export function allocateMediaBudget(scores: ChannelScore[], monthly: number, pha
     const m = Math.round(l.amt);
     return { channel: l.c.channel, role: l.c === web && l.c.role === "later" ? "test" as const : l.c.role, share: monthly ? Math.round((m / monthly) * 100) : 0, monthly: m, daily: Math.round(m / days) };
   });
+  // Lines are rounded one by one; the difference goes to the biggest line so lines + reserve are exactly the budget.
+  const diff = monthly - reserve - out.reduce((t, l) => t + l.monthly, 0);
+  const biggest = out.reduce<typeof out[number] | null>((a, l) => (!a || l.monthly > a.monthly ? l : a), null);
+  if (biggest && diff) { biggest.monthly += diff; biggest.daily = Math.round(biggest.monthly / days); biggest.share = monthly ? Math.round((biggest.monthly / monthly) * 100) : 0; }
   const breakEvenCpa = money.aov && money.breakEvenRoas ? Math.round(money.aov / money.breakEvenRoas) : null;
   if (breakEvenCpa) notes.push(`Break-even cost per sale ≈ ${breakEvenCpa} ${money.currency} (average order ${Math.round(money.aov!)} ÷ break-even ROAS ${money.breakEvenRoas}).`);
   else notes.push("Set your margin and average order in Money to get break-even cost per sale; without it the plan is provisional.");

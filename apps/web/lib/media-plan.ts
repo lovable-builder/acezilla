@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adviseBudget, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { adviseBudget, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
@@ -83,7 +83,8 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     // The plan is built from the market (competitors' ads, what sells, search demand), never from your own ad history.
     own: [],
     money: { aov: money.averageOrder, breakEvenRoas: money.breakEvenRoas, targetRoas: money.targetRoas, maxCpa: money.maxCpa, currency: money.currency },
-    hasShop: (conns ?? []).some((c) => c.platform === "woocommerce") || active.has("merchant"), sellsOnAllegro: active.has("allegro"),
+        // Connected at least once counts: an expired token does not mean you stopped selling there.
+    hasShop: (conns ?? []).some((c) => c.platform === "woocommerce" || c.platform === "merchant"), sellsOnAllegro: (conns ?? []).some((c) => c.platform === "allegro"),
   };
   return {
     signals, label: subject, storeMonthly: orders30.length ? Math.round(orders30.reduce((a, o) => a + o.revenue, 0)) : null,
@@ -116,6 +117,8 @@ export interface EconInput {
   places: Record<Destination, { fee: number; feeTyped: boolean; margin: number; keep: number }>;
   /** The platforms you want to advertise on (null = all). */
   channels: AdChannel[] | null;
+  /** The platform choice in the link could not be read, so all platforms are used. */
+  pickInvalid: boolean;
   /** Where a single typed margin applies: Allegro when you sell there, else your website. */
   marginBase: "allegro" | "website";
   from: { products: string; price: string; margin: string; organic: string };
@@ -151,9 +154,9 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
   // The headline margin is where most of your money is made: your website when you have one, else Allegro.
   const margin = places[s.hasShop || !s.sellsOnAllegro ? "website" : "allegro"].margin;
   const marginBy = Object.fromEntries(CHANNELS.map((ch) => [ch, places[DESTINATION[ch]].margin])) as Record<AdChannel, number>;
-  const picked = String(q.ch ?? "").split(",").filter((c): c is AdChannel => (CHANNELS as string[]).includes(c));
+  const pick = parseChannelPick(q.ch);
   return {
-    places, marginBase: base, channels: picked.length ? picked : null,
+    places, marginBase: base, channels: pick.channels, pickInvalid: pick.invalid,
     econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock, marginBy, incremental: INCREMENTAL },
     // The estimates follow the price you sell at: a dearer order converts less often per click and its clicks cost more.
     assume: channelAssumptions(s.own, typed, { ...niche, price }), aim, costsTyped,
@@ -170,7 +173,7 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
 /** The economics answers that are set, as query parameters (to keep them in links, the download and the AI plan). */
 export function econQuery(q: Q): Record<string, string> {
   const keys = ["n", "pr", "cost", "ship", "fee", "fee_a", "fee_w", "fee_t", "m", "ch", "aim", "org", "goal", "stock", ...CHANNELS.flatMap((c) => [`cpc_${c}`, `cr_${c}`])];
-  return Object.fromEntries(keys.filter((k) => q[k] !== undefined && q[k] !== "").map((k) => [k, String(q[k]).slice(0, k === "ch" ? 120 : 20)]));
+  return Object.fromEntries(keys.filter((k) => q[k] !== undefined && q[k] !== "").map((k) => [k, k === "ch" ? (parseChannelPick(q[k]).channels ?? []).join(",") : String(q[k]).slice(0, 20)]).filter(([, v]) => v !== ""));
 }
 
 /** Ranking, split and forecast are plain maths over the evidence: instant, no AI. */
@@ -184,20 +187,26 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
     signals = { ...ctx.signals, money: { ...m, aov: e.price, breakEvenRoas: be, targetRoas: Math.round(be * cushion * 100) / 100, maxCpa: Math.round(e.price * e.margin) } };
   }
   const scores = scoreChannels(signals);
-  let pays: ((ch: AdChannel) => boolean) | undefined;
+  let pays: ((ch: AdChannel) => boolean) | undefined, learns: ((ch: AdChannel) => boolean) | undefined;
+  const learning = phase === "launch" && signals.hasShop;
   if (input) {
     const e = input.econ, share = AIM_SHARE[input.aim];
-    // Each platform's limit is your aim applied to the margin where its buyers pay. While testing, the website platforms
-    // may spend up to break-even: the first month buys what your shop needs to learn (search terms, which products sell).
-    e.targetAcosBy = Object.fromEntries(CHANNELS.map((ch) => {
-      const mm = e.marginBy?.[ch] ?? e.margin;
-      return [ch, phase === "launch" && DESTINATION[ch] === "website" && signals.hasShop ? Math.max(mm * share, mm) : mm * share];
-    })) as Record<AdChannel, number>;
-    pays = (ch) => { const a = input.assume[ch], cr = a.cr * (INCREMENTAL[ch] ?? 1); return cr > 0 && a.cpc / (cr * e.price) <= (e.targetAcosBy?.[ch] ?? e.margin) + 1e-9; };
+    // Each platform's limit is your aim applied to the margin where its buyers pay.
+    const aimOf = (ch: AdChannel) => (e.marginBy?.[ch] ?? e.margin) * share;
+    const bE = (ch: AdChannel) => e.marginBy?.[ch] ?? e.margin;
+    e.targetAcosBy = Object.fromEntries(CHANNELS.map((ch) => [ch, aimOf(ch)])) as Record<AdChannel, number>;
+    const acosOf = (ch: AdChannel) => { const a = input.assume[ch], cr = a.cr * (INCREMENTAL[ch] ?? 1); return cr > 0 ? a.cpc / (cr * e.price) : Infinity; };
+    pays = (ch) => acosOf(ch) <= aimOf(ch) + 1e-9;
+    // Only the website's test line may go up to break-even in month one: it buys what your shop needs to learn.
+    learns = (ch) => acosOf(ch) <= (learning ? Math.max(aimOf(ch), bE(ch)) : aimOf(ch)) + 1e-9;
   }
   // Only the platforms you ticked take part; the others show as switched off.
   const on = (ch: AdChannel) => !input?.channels || input.channels.includes(ch);
-  const budget = allocateMediaBudget(scores.filter((c) => on(c.channel)), monthly, phase, signals.money, { pays, website: signals.hasShop });
+  const budget = allocateMediaBudget(scores.filter((c) => on(c.channel)), monthly, phase, signals.money, { pays, learns, website: signals.hasShop });
+  if (input && learning && budget.website) {
+    const e = input.econ, ch = budget.website;
+    e.targetAcosBy = { ...e.targetAcosBy, [ch]: Math.max(e.targetAcosBy?.[ch] ?? 0, e.marginBy?.[ch] ?? e.margin) };
+  }
   // The platforms the plan would consider: those with signs of buyers, plus Google for your own shop.
   const candidates = scores.filter((c) => on(c.channel)).filter((c) => c.role !== "later" || (signals.hasShop && (c.channel === "google_shopping" || c.channel === "google_search"))).map((c) => c.channel);
   const advice = input ? adviseBudget(input.econ, input.assume, candidates, phase, MIN_DAILY) : null;

@@ -69,9 +69,10 @@ const REF_PRICE = 150;
 /**
  * Adjusts the typical numbers to one niche. Dearer products convert less often per click and their clicks cost more
  * (buyers compare longer, sellers bid more for a bigger sale); a crowded platform costs more per click:
- *   CR  × (150 ÷ price)^0.4, kept within ×0.45–×1.8
- *   CPC × (price ÷ 150)^0.25, kept within ×0.7–×1.6
- *   Allegro CPC × 0.7 + 1.2 × sponsored share (25% sponsored = ×1.0), within ×0.7–×1.5
+ *   CR  × (150 ÷ price)^0.65, kept within ×0.2–×1.8
+ *   CPC × (price ÷ 150)^0.35, kept within ×0.7–×2.2
+ *   (so ACOS stays about the same at any price: a dearer product is not a better ad by itself)
+ *   Allegro CPC × 0.7 + 1.2 × sponsored share, within ×1.0–×1.5 (few sponsored results never mean cheap clicks)
  *   Meta CPC × 0.85–1.35 with the number of competitors' ads (log scale, 500 ads = top)
  *   Google CPC × 0.85–1.45 with the number of advertisers (15 = top)
  * These are estimates to plan with, not quotes; your own ad results or typed numbers replace them.
@@ -81,11 +82,11 @@ export function nicheEstimate(ch: AdChannel, n: NicheRead): { cpc: number; cr: n
   const why: string[] = [];
   let cpc = base.cpc, cr = base.cr;
   if (n.price && n.price > 0) {
-    cr *= clampN((REF_PRICE / n.price) ** 0.4, 0.45, 1.8);
-    cpc *= clampN((n.price / REF_PRICE) ** 0.25, 0.7, 1.6);
+    cr *= clampN((REF_PRICE / n.price) ** 0.65, 0.2, 1.8);
+    cpc *= clampN((n.price / REF_PRICE) ** 0.35, 0.7, 2.2);
     why.push(`price ~${Math.round(n.price)} PLN`);
   }
-  if (ch === "allegro_ads" && n.allegroSponsored !== null) { cpc *= clampN(0.7 + 1.2 * n.allegroSponsored, 0.7, 1.5); why.push(`${Math.round(n.allegroSponsored * 100)}% of results sponsored`); }
+  if (ch === "allegro_ads" && n.allegroSponsored !== null) { cpc *= clampN(0.7 + 1.2 * n.allegroSponsored, 1.0, 1.5); why.push(`${Math.round(n.allegroSponsored * 100)}% of results sponsored`); }
   if (ch === "meta" && n.metaAds !== null) { cpc *= 0.85 + 0.5 * clampN(Math.log10(n.metaAds + 1) / Math.log10(501), 0, 1); why.push(`${n.metaAds} competitor ads`); }
   if ((ch === "google_search" || ch === "google_shopping") && n.googleAdvertisers !== null) { cpc *= 0.85 + 0.6 * clampN(n.googleAdvertisers / 15, 0, 1); why.push(`${n.googleAdvertisers} Google advertisers`); }
   return { cpc, cr, why: why.join(", ") };
@@ -109,8 +110,31 @@ export const TYPICAL: Record<AdChannel, { cpc: number; cr: number }> = {
  * clicks get dearer. Deliberately cautious, so the plan never pours money into one platform on a straight line.
  */
 export const DEFAULT_DEPTH: Record<AdChannel, number> = { google_search: 2500, google_shopping: 2000, meta: 3000, allegro_ads: 1500, tiktok: 3000, youtube: 2000 };
+/**
+ * How clicks grow with spend on one platform. Every extra złoty buys a little less: the price of the next click rises 15% by the
+ * market depth d (you outbid more sellers), and above d it keeps rising in step with spend:
+ *   below d: clicks = d ÷ (0.15·CPC) × ln(1 + 0.15·S ÷ d)       next click costs CPC × (1 + 0.15·S ÷ d)
+ *   above d: clicks = clicks(d) + d ÷ (1.15·CPC) × ln(S ÷ d)    next click costs 1.15 × CPC × S ÷ d
+ * So ROAS falls from the first złoty, never stays flat.
+ */
+export const DEPTH_SLOPE = 0.15;
+export function clicksAt(spend: number, cpc: number, depth: number): number {
+  const c = Math.max(cpc, 0.01), d = Math.max(1, depth), k = DEPTH_SLOPE, S = Math.max(0, spend);
+  if (S <= d) return (d / (k * c)) * Math.log(1 + (k * S) / d);
+  return (d / (k * c)) * Math.log(1 + k) + (d / ((1 + k) * c)) * Math.log(S / d);
+}
+/** Most worth spending on a platform: where the next sale costs exactly your limit (its ACOS at that click price = target). */
+export function maxSpendAt(depth: number, target: number, acos: number): number {
+  const d = Math.max(1, depth), k = DEPTH_SLOPE, r = acos > 0 ? target / acos : Infinity;
+  if (!Number.isFinite(r)) return Infinity;
+  if (r < 1) return 0;
+  return r <= 1 + k ? (d * (r - 1)) / k : (d * r) / (1 + k);
+}
+
 /** Share of a niche's monthly marketplace sales that ads can win at the going click price. */
 export const ADS_WIN_SHARE = 0.15;
+/** Highest ROAS an estimate may promise on a new account. */
+export const MAX_COLD_ROAS = 8;
 
 /** Which stored ad platform feeds which channel's real CPC and conversion rate. */
 const OWN_PLATFORM: Record<AdChannel, string> = { google_search: "google", google_shopping: "google", meta: "meta", allegro_ads: "allegro", tiktok: "tiktok", youtube: "google" };
@@ -132,6 +156,8 @@ export function channelAssumptions(own: PlanSignals["own"], typed: Partial<Recor
     const t = typed[ch];
     if (t?.cpc && t.cpc > 0) { cpc = t.cpc; source = "you"; }
     if (t?.cr && t.cr > 0 && t.cr < 1) { cr = t.cr; source = "you"; }
+    // A cold account rarely beats 8x ROAS: an estimate (not your numbers) never promises more.
+    if ((source === "niche estimate" || source === "typical") && niche?.price && niche.price > 0) cr = Math.min(cr, (MAX_COLD_ROAS * cpc) / niche.price);
     const c2 = round(cpc, 2), r4 = round(cr, 4);
     // Depth: from the niche's Allegro sales when scanned (ads win about 15% of what the top offers sell), else a cautious default.
     const pieces = ch === "allegro_ads" ? niche?.allegroPieces ?? null : null;
@@ -216,8 +242,8 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   const planned = new Map(budget.lines.map((l) => [l.channel, l.monthly]));
   const rateAcos = (ch: AdChannel) => { const a = assume[ch]; return a.cr > 0 ? a.cpc / (a.cr * price) : Infinity; };
   const kept = budget.lines.filter((l) => rateAcos(l.channel) <= tOf(l.channel) + 1e-9).map((l) => l.channel);
-  // 3. The reserve goes to the funded platform with the most room under its limit.
-  const best = [...kept].sort((a, b) => rateAcos(a) / tOf(a) - rateAcos(b) / tOf(b))[0];
+  // 3. The reserve goes to the funded platform that earns most per złoty: what you keep there ÷ its ACOS.
+  const best = [...kept].sort((a, b) => mOf(b) / rateAcos(b) - mOf(a) / rateAcos(a))[0];
   const spendOf = (ch: AdChannel) => (kept.includes(ch) ? (planned.get(ch) ?? 0) + (ch === best ? budget.reserve : 0) : 0);
   // 3b. Market depth. Up to a platform's depth every złoty buys clicks at the estimated CPC; above it the marginal CPC rises in
   // step with the spend (1.5× the depth, 1.5× the CPC for the last click), so clicks grow with the log of the spend and ROAS
@@ -225,14 +251,14 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   // spend ≤ depth × target ACOS ÷ ACOS. Money above that, and money of cut platforms, moves to platforms with room left
   // (never more than doubling one in a month); whatever no platform can take stays unspent.
   const depthOf = (ch: AdChannel) => Math.max(1, assume[ch].depth ?? DEFAULT_DEPTH[ch]);
-  const sMax = (ch: AdChannel) => depthOf(ch) * tOf(ch) / Math.max(rateAcos(ch), 1e-9);
+  const sMax = (ch: AdChannel) => maxSpendAt(depthOf(ch), tOf(ch), Math.max(rateAcos(ch), 1e-9));
   const baseOf = (ch: AdChannel) => Math.min(spendOf(ch), sMax(ch));
   const overflow = sum(kept.map((ch) => spendOf(ch) - baseOf(ch)));
   const pool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly)) + overflow;
   const room = new Map(kept.map((ch) => { const b0 = baseOf(ch); return [ch, b0 > 0 ? Math.max(0, Math.min(b0, sMax(ch) - b0)) : 0]; }));
   const roomSum = sum([...room.values()]);
   let extraOf = (ch: AdChannel) => (roomSum > 0 && pool > 0 ? (room.get(ch) ?? 0) * Math.min(1, pool / roomSum) : 0);
-  const clicksFor = (ch: AdChannel, total: number) => { const c = Math.max(assume[ch].cpc, 0.01), d = depthOf(ch); return total <= d ? total / c : (d / c) * (1 + Math.log(total / d)); };
+  const clicksFor = (ch: AdChannel, total: number) => clicksAt(total, assume[ch].cpc, depthOf(ch));
 
   // 4. Stock: scale every funded platform down by the same share when the orders would exceed what you can ship. More orders
   // than stock make moved money pointless, so it is dropped first.
@@ -346,7 +372,7 @@ export interface BudgetAdvice {
   minimum: number;
   /** Most worth spending: past it one more sale costs more than your limit on every platform. */
   maxUseful: number;
-  /** Suggested budget: enough to test your whole catalog, kept inside the range. */
+  /** Suggested budget: the most that still pays on every platform (the top of the range). */
   recommended: number;
   /** What it would take to give every product enough clicks to judge it. */
   catalogBudget: number;
@@ -372,10 +398,12 @@ export function adviseBudget(econ: ProductEconomics, assume: Record<AdChannel, C
   const r100 = (n: number) => Math.round(n / 100) * 100;
   if (!paying.length) return { paying, minimum: 0, maxUseful: 0, recommended: 0, catalogBudget: 0 };
   const minimum = Math.ceil(sum(paying.map((ch) => minDaily[ch] * 30)) / keep / 100) * 100;
-  const maxUseful = Math.max(minimum, r100(sum(paying.map((ch) => Math.max(1, assume[ch].depth ?? DEFAULT_DEPTH[ch]) * tOf(ch) / acos(ch))) / keep));
+  // The reserve is spent too (it moves to the best platform), so the top of the range is not grossed up for it.
+  const maxUseful = Math.max(minimum, r100(sum(paying.map((ch) => maxSpendAt(assume[ch].depth ?? DEFAULT_DEPTH[ch], tOf(ch), acos(ch))))));
   // Cost to judge one product on the paying platforms: about two expected sales' worth of clicks at their average CPC.
   const cpc = sum(paying.map((ch) => assume[ch].cpc)) / paying.length, cr = sum(paying.map(crOf)) / paying.length;
   const catalogBudget = r100(Math.max(1, Math.round(econ.products)) * judgeClicks(cr) * cpc / keep);
-  const recommended = Math.min(maxUseful, Math.max(minimum, catalogBudget));
+  // Suggest the most that still pays: below it every platform could take more money at a sale cost inside your limit.
+  const recommended = maxUseful;
   return { paying, minimum, maxUseful, recommended, catalogBudget };
 }

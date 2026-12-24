@@ -25,7 +25,7 @@ const AIMS = [
   { key: "breakeven", share: 1, title: "Break even while I learn", text: "Ads may take everything you keep per order. You earn nothing on ad sales but learn what sells." },
   { key: "growth", share: 1.25, title: "Win customers, accept a loss", text: "Ads may take up to 125% of what you keep. You lose on the first order and win it back on repeat orders." },
 ] as const;
-const KEYS = ["n", "pr", "cost", "ship", "fee_a", "fee_w", "fee_t", "m", "ch", "aim", "org", "b", "p", "goal", "stock"];
+const KEYS = ["n", "pr", "cost", "ship", "fee", "fee_a", "fee_w", "fee_t", "m", "ch", "aim", "org", "b", "p", "goal", "stock"];
 
 const num = (v: string | undefined) => { if (v === undefined || v.trim() === "") return null; const n = Number(v.replace(",", ".")); return Number.isFinite(n) ? n : null; };
 
@@ -53,7 +53,9 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
   const keepA = price * marginAt("allegro"), keepT = price * marginAt("tiktok");
   const aim = AIMS.find((x) => x.key === a.aim) ?? AIMS[1];
   const budget = num(a.b) ?? defaults.budget;
-  const chosen = a.ch ? a.ch.split(",").filter(Boolean) : defaults.allChannels.map((c) => c.key);
+  // Commas between names; dots too, for links made while a bug turned the first comma into a dot.
+  const pickedRaw = (a.ch ?? "").split(/[,.\s]+/).filter((k) => defaults.allChannels.some((c) => c.key === k));
+  const chosen = pickedRaw.length ? defaults.allChannels.map((c) => c.key).filter((k) => pickedRaw.includes(k)) : defaults.allChannels.map((c) => c.key);
   const clicks = budget / Math.max(defaults.cpc, 0.01);
   const judge = Math.ceil(2 / Math.max(defaults.cr, 0.001));
   const testAll = products * judge * defaults.cpc;
@@ -153,9 +155,9 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
           {F({ k: "b", label: `Ad budget / month (${currency})`, placeholder: defaults.budget })}
           {defaults.advice && (
             <div className="wz-advice tabnum">
-              Fair for this niche: <b>{money(defaults.advice.minimum)} – {money(defaults.advice.maxUseful)}</b>. Suggested <b>{money(defaults.advice.recommended)}</b>.{" "}
+              Fair for this niche: <b>{money(defaults.advice.minimum)} – {money(defaults.advice.maxUseful)}</b>. Suggested <b>{money(defaults.advice.recommended)}</b>, the most that still pays.{" "}
               {budget < defaults.advice.minimum ? "Yours is too low for the paying platforms to learn." : budget > defaults.advice.maxUseful ? "Above the range, the extra stays unspent." : "Yours is inside the range."}{" "}
-              {budget !== defaults.advice.recommended && <button type="button" className="link" onClick={() => set("b", String(defaults.advice!.recommended))}>Use {money(defaults.advice.recommended)}</button>}
+              {Math.abs(budget - defaults.advice.recommended) >= 100 && <button type="button" className="link" onClick={() => set("b", String(defaults.advice!.recommended))}>Use {money(defaults.advice.recommended)}</button>}
             </div>
           )}
           <div className="wz-choices wz-choices-2">
@@ -218,7 +220,7 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
   function finish(): void {
     setBusy(true);
     const q = new URLSearchParams({ s: scope });
-    for (const [k, v] of Object.entries(a)) if (v !== undefined && String(v).trim() !== "" && (KEYS.includes(k) || k.startsWith("cpc_") || k.startsWith("cr_"))) q.set(k, String(v).replace(",", "."));
+    for (const [k, v] of Object.entries(a)) if (v !== undefined && String(v).trim() !== "" && (KEYS.includes(k) || k.startsWith("cpc_") || k.startsWith("cr_"))) q.set(k, k === "ch" ? String(v) : String(v).replace(",", "."));
     if (!q.has("b")) q.set("b", String(defaults.budget));
     router.push(`/plan?${q.toString()}#results`);
     setOpen(false); setBusy(false);
@@ -230,6 +232,7 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
         <div className="wz-chips">
           <span>{products.toLocaleString("pl-PL")} products</span><span>{money(price)} per order</span><span>keep {money(keep)} web · {money(keepA)} Allegro</span>
           <span>{aim.title}</span><span>{money(budget)}/month</span>
+          <span>{chosen.length === defaults.allChannels.length ? "All platforms" : defaults.allChannels.filter((c) => chosen.includes(c.key)).map((c) => c.name.split(" (")[0]).join(", ")}</span>
         </div>
         <button type="button" className="btn btn-sm" onClick={() => { setStep(0); setOpen(true); }}>Change answers</button>
       </div>
