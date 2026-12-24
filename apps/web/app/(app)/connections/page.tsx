@@ -2,14 +2,11 @@ import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Step as FlowStep, StepFlow } from "@/components/app/step-flow";
 import { BrandLogo } from "@/components/brand/logo";
 import { ago } from "@/lib/format";
 import { syncNow } from "./connection-actions";
 import { allegroEnv } from "@/lib/allegro";
 import { tiktokEnv } from "@/lib/tiktok";
-
-const CONNECTED_BG = "color-mix(in oklab, var(--pos) 7%, var(--surface))";
 
 export default async function Connections({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { error, notice } = await searchParams;
@@ -53,270 +50,176 @@ export default async function Connections({ searchParams }: { searchParams: Prom
 
   const emptyNote = adsEmpty.length ? `${list(adsEmpty)} ${adsEmpty.length === 1 ? "is" : "are"} connected but ${adsEmpty.length === 1 ? "has" : "have"} no campaigns yet, so there is no ad spend to compare.` : null;
 
+  // One health reading per connection, shown on its own card.
+  const healthOf = (id: string): Health | null => {
+    const c = conn(id);
+    if (!c) return null;
+    if (chosen[id] === 0) return { label: "Nothing chosen", tone: "warn", todo: "Choose which account to read, then press Save and sync." };
+    return health(id, c.status as string, c.last_sync_at as string | null, c.last_error as string | null);
+  };
+  const all = Object.keys(LABEL).filter((id) => conn(id));
+  const healthy = all.filter((id) => healthOf(id)?.label === "Healthy").length;
+  const attention = all.length - healthy;
+
+  const actions = (id: string, c: ReturnType<typeof conn>, pick: string, ready: boolean, label: string, daysLeft: number | null = null) =>
+    c ? (
+      <>
+        {c.status === "needs_reauth" || (daysLeft !== null && daysLeft <= 10) ? <Button asChild size="sm"><a href={`/api/connect/${id}/start`}>Reconnect</a></Button> : null}
+        <form action={syncNow}><input type="hidden" name="platform" value={id} /><Button variant="ghost" size="sm">Sync now</Button></form>
+        <Button asChild variant="outline" size="sm"><Link href={`/connections/${id}`}>{pick}</Link></Button>
+      </>
+    ) : ready ? <Button asChild size="sm"><a href={`/api/connect/${id}/start`}>Connect {label}</a></Button>
+    : <Button variant="outline" size="sm" disabled title="Not configured yet">Not configured</Button>;
+  const problemOf = (c: ReturnType<typeof conn>) => c?.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : c?.status === "error" ? `Sync failed: ${c.last_error ?? "unknown error"}` : undefined;
+
   return (
     <>
       <div>
-        <div className="eyebrow">Workspace · {current?.name ?? ""}</div>
-        <h1 className="page">Connections</h1>
-        <p className="sub">Ads tell you what you spent. Your store tells you what you earned. Connect both and acezilla shows the real return. Everything is read-only.</p>
+        <h1 className="page" style={{ margin: 0 }}>Connections</h1>
+        <p className="sub">Your ad accounts show what you spent. Your stores show what really sold. acezilla only reads them; nothing is changed without your approval.</p>
       </div>
-      {error && <Card style={{ color: "var(--neg)" }}>{error}</Card>}
-      {notice && <Card style={{ color: "var(--pos)" }}>{notice}</Card>}
+      {error && <div className="flash flash-err">{error}</div>}
+      {notice && <div className="flash flash-ok">{notice}</div>}
 
-      <Card style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12 }}>
-          <Step n="1" title="Ad platforms" sub="Where the money goes" done={adsOn.length > 0} detail={adsOn.length ? list(adsOn) : adsEmpty.length ? `${list(adsEmpty)} connected, no campaigns yet` : "Not connected"} />
-          <Step n="2" title="Store or marketplace" sub="What actually sold" done={storesOn.length > 0} detail={storesOn.length ? list(storesOn) : "Not connected"} />
+      <div className="stat-row">
+        <div className="stat"><b className="tabnum">{all.length}</b><span>Connected</span></div>
+        <div className="stat"><b className="tabnum" style={{ color: "var(--pos)" }}>{healthy}</b><span>Healthy</span></div>
+        <div className="stat"><b className="tabnum" style={{ color: attention ? "var(--warn)" : undefined }}>{attention}</b><span>Need a look</span></div>
+        <div className="stat verdict"><b style={{ fontSize: 15, lineHeight: 1.35, fontWeight: 700, color: verdict.ok ? "var(--pos)" : "var(--ink)" }}>{verdict.ok ? "Real ROAS is on" : "Real ROAS is off"}</b><span>{verdict.text}{emptyNote ? ` ${emptyNote}` : ""}</span></div>
+      </div>
+
+      {!(ga4 && merchant && searchc && conn("google")) && googleReady && (
+        <div className="panel">
+          <h3>Connect several Google services at once</h3>
+          <p className="muted" style={{ margin: 0, fontSize: 14 }}>One Google login for everything you tick. You still choose which account to read for each service afterwards.</p>
+          <form action="/api/connect/google/suite/start" method="get" className="suite-form">
+            {([["ads", "Google Ads", !conn("google")], ["ga4", "Analytics", !ga4], ["searchconsole", "Search Console", !searchc], ["merchant", "Merchant Center", !merchant]] as const).map(([id, name, missing]) => (
+              <label key={id} style={{ opacity: missing ? 1 : 0.55 }}>
+                <input type="checkbox" name="s" value={id} defaultChecked={missing} style={{ accentColor: "var(--accent)" }} />{name}{missing ? "" : " (connected)"}
+              </label>
+            ))}
+            <Button size="sm">Connect with Google</Button>
+          </form>
         </div>
-        <div style={{ fontSize: 14, color: verdict.ok ? "var(--pos)" : "var(--ink2)", fontWeight: verdict.ok ? 600 : 400 }}>{verdict.text}{emptyNote ? ` ${emptyNote}` : ""}</div>
-      </Card>
-
-      {(conns ?? []).length > 0 && (
-        <Card style={{ overflowX: "auto" }}>
-          <h2 className="h2"><span className="n">··</span>Data health</h2>
-          <table className="t">
-            <thead><tr><th style={{ textAlign: "left" }}>Source</th><th style={{ textAlign: "left" }}>Status</th><th style={{ textAlign: "left" }}>Last data</th><th style={{ textAlign: "left" }}>What to do</th></tr></thead>
-            <tbody>
-              {(conns ?? []).map((c) => {
-                // Connected but nothing chosen: no data will ever arrive, so it must not read "Healthy".
-                const h = chosen[c.platform as string] === 0
-                  ? { label: "Nothing chosen", color: "var(--warn)", todo: "Choose which account to read, then press Save and sync." }
-                  : health(c.platform as string, c.status as string, c.last_sync_at as string | null, c.last_error as string | null);
-                return (
-                  <tr key={c.platform as string}>
-                    <td style={{ textAlign: "left" }}><b style={{ fontWeight: 600 }}>{LABEL[c.platform as string] ?? c.platform}</b></td>
-                    <td style={{ textAlign: "left", color: h.color }}><span className={h.label === "Healthy" ? "pulse" : undefined} style={{ display: "inline-block", width: 7, height: 7, borderRadius: 4, background: h.color, marginRight: 6 }} />{h.label}</td>
-                    <td style={{ textAlign: "left" }}>{c.last_sync_at ? ago(c.last_sync_at as string) : "Never"}</td>
-                    <td style={{ textAlign: "left", whiteSpace: "normal" }}>{h.todo}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </Card>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", gap: 24, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
-          {!(ga4 && merchant && searchc && conn("google")) && googleReady && (
-            <Card>
-              <b>Connect several Google services at once</b>
-              <p className="sub" style={{ fontSize: 13, margin: "4px 0 10px" }}>One Google login and one consent screen for everything you tick, instead of one for each. You still choose which account to read for each service afterwards.</p>
-              <form action="/api/connect/google/suite/start" method="get" style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-                {([["ads", "Google Ads", !conn("google")], ["ga4", "Analytics", !ga4], ["searchconsole", "Search Console", !searchc], ["merchant", "Merchant Center", !merchant]] as const).map(([id, name, missing]) => (
-                  <label key={id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 14, opacity: missing ? 1 : 0.55 }}>
-                    <input type="checkbox" name="s" value={id} defaultChecked={missing} style={{ accentColor: "var(--accent)" }} />{name}{missing ? "" : " (connected)"}
-                  </label>
-                ))}
-                <Button>Connect with Google</Button>
-              </form>
-            </Card>
-          )}
-          <StepFlow id="connect">
-          <FlowStep label="Ad platforms" hint="Meta, TikTok and Google, where the money goes" badge={adsEmpty.length ? "no campaigns" : undefined}>
-          <Section n="1" title="Ad platforms" feeds="Feeds: spend, clicks, conversions and the ROAS each platform reports.">
-            {(["meta", "tiktok", "google"] as const).map((id) => {
-              const c = conn(id);
-              const ready = id === "meta" ? metaReady : id === "tiktok" ? tiktokReady : googleReady;
-              const label = id === "meta" ? "Meta" : id === "tiktok" ? "TikTok" : "Google";
-              const daysLeft = c?.token_expires_at ? Math.floor((new Date(c.token_expires_at as string).getTime() - Date.now()) / 86400000) : null;
-              const broken = c && (c.status === "error" || c.status === "needs_reauth");
-              return (
-                <Connector
-                  key={id}
-                  logo={<BrandLogo brand={id} />}
-                  name={id === "meta" ? "Meta Ads" : id === "tiktok" ? "TikTok Ads" : "Google Ads"}
-                  desc={id === "meta" ? "Facebook and Instagram campaigns" : id === "tiktok" ? "Campaigns, spend and purchases from TikTok ads" : "Search, Shopping and Performance Max"}
-                  connected={!!c} lastSync={c?.last_sync_at as string | undefined} accounts={names(id)} accountWord="ad account"
-                  problem={broken ? (c.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : `Sync failed: ${c.last_error ?? "unknown error"}`) : undefined}
-                  warning={!broken && daysLeft !== null && daysLeft <= 10 ? `Login expires in ${Math.max(daysLeft, 0)} day${daysLeft === 1 ? "" : "s"}. Reconnect to renew.` : c && !broken && (chosen[id] ?? 0) > 0 && campaignCount(id) === 0 ? "Connected and read, but this account has no campaigns yet, so there is no ad spend to compare." : undefined}
-                  action={
-                    c ? (
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        {c.status === "needs_reauth" || (daysLeft !== null && daysLeft <= 10)
-                          ? <Button asChild><a href={`/api/connect/${id}/start`}>Reconnect</a></Button> : null}
-                        <form action={syncNow}><input type="hidden" name="platform" value={id} /><Button variant="ghost">Sync now</Button></form>
-                        <Button asChild variant="outline"><Link href={`/connections/${id}`}>Choose accounts</Link></Button>
-                      </div>
-                    ) : ready ? <Button asChild><a href={`/api/connect/${id}/start`}>Connect {label}</a></Button>
-                    : <Button variant="outline" disabled title={`Add the ${label} secrets`}>Not configured</Button>
-                  }
-                />
-              );
-            })}
-          </Section>
-          </FlowStep>
-          <FlowStep label="Stores" hint="Your shop and Allegro, where the sales happen">
-          <Section n="2" title="Stores and marketplaces" feeds="Feeds: real orders and revenue. This is what makes ROAS honest, because it counts sales, not clicks.">
+      <Group title="Ad platforms" sub="Spend, clicks and the ROAS each platform reports. Also the first trend signal: your own ads.">
+        {(["meta", "tiktok", "google"] as const).map((id) => {
+          const c = conn(id);
+          const ready = id === "meta" ? metaReady : id === "tiktok" ? tiktokReady : googleReady;
+          const label = id === "meta" ? "Meta" : id === "tiktok" ? "TikTok" : "Google";
+          const daysLeft = c?.token_expires_at ? Math.floor((new Date(c.token_expires_at as string).getTime() - Date.now()) / 86400000) : null;
+          const broken = c && (c.status === "error" || c.status === "needs_reauth");
+          return (
             <Connector
-              logo={<BrandLogo brand="woocommerce" />} name="WooCommerce" desc="Your WordPress store. Install our plugin, paste a code, done."
-              connected={!!woo} lastSync={woo?.last_sync_at as string | undefined} accounts={woo?.external_user_id ? [woo.external_user_id as string] : []} accountWord="store"
-              warning={woo?.last_error ? (woo.last_error as string) : undefined}
-              action={<Button asChild variant={woo ? "outline" : "solid"}><Link href="/connections/woocommerce">{woo ? ((woo.last_error as string | null)?.startsWith("Your store sells in") ? "Fix currency" : "Manage") : "Set up"}</Link></Button>}
+              key={id} logo={<BrandLogo brand={id} />} name={id === "meta" ? "Meta Ads" : id === "tiktok" ? "TikTok Ads" : "Google Ads"}
+              desc={id === "meta" ? "Facebook and Instagram campaigns" : id === "tiktok" ? "Campaigns, spend and purchases from TikTok ads" : "Search, Shopping and Performance Max"}
+              health={healthOf(id)} lastSync={c?.last_sync_at as string | undefined} accounts={names(id)} accountWord="ad account"
+              problem={broken ? problemOf(c) : undefined}
+              warning={!broken && daysLeft !== null && daysLeft <= 10 ? `Login expires in ${Math.max(daysLeft, 0)} day${daysLeft === 1 ? "" : "s"}. Reconnect to renew.` : c && !broken && (chosen[id] ?? 0) > 0 && campaignCount(id) === 0 ? "Connected, but this account has no campaigns yet, so there is no spend to compare." : undefined}
+              action={actions(id, c, "Choose accounts", ready, label, daysLeft)}
             />
-            <Connector
-              logo={<BrandLogo brand="allegro" />} name="Allegro" desc="Orders, ad costs and fees from your seller account"
-              connected={!!allegro} lastSync={allegro?.last_sync_at as string | undefined} accounts={allegro?.external_user_id ? [allegro.external_user_id as string] : []} accountWord="seller account"
-              problem={allegro?.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : allegro?.status === "error" ? `Sync failed: ${allegro.last_error ?? "unknown error"}` : undefined}
-              warning={allegro && allegro.status === "active" && allegro.last_error ? (allegro.last_error as string) : undefined}
-              action={
-                allegro ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {allegro.status === "needs_reauth" ? <Button asChild><a href="/api/connect/allegro/start">Reconnect</a></Button> : null}
-                    <form action={syncNow}><input type="hidden" name="platform" value="allegro" /><Button variant="ghost">Sync now</Button></form>
-                    <Button asChild variant="outline"><Link href="/connections/allegro">Details</Link></Button>
-                  </div>
-                ) : allegroEnv().ready ? <Button asChild><a href="/api/connect/allegro/start">Connect Allegro</a></Button>
-                : <Button variant="outline" disabled title="Add the Allegro client ID and secret">Not configured</Button>
-              }
-            />
-            <Connector
-              logo={<BrandLogo brand="shopify" />} name="Shopify" desc="Orders and customers for real ROAS"
-              connected={false} action={<Button variant="outline" disabled>Coming soon</Button>}
-            />
-          </Section>
-          </FlowStep>
-          <FlowStep label="Analytics" hint="Website visits and search words">
-          <Section n="3" title="Analytics" feeds="Feeds: on-site sessions and conversions, and the words people searched on Google. Optional.">
-            <Connector
-              logo={<BrandLogo brand="ga4" />} name="Google Analytics 4" desc="Sessions and on-site conversions"
-              connected={!!ga4} lastSync={ga4?.last_sync_at as string | undefined} accounts={(props ?? []).map((p) => p.name as string)} accountWord="property"
-              problem={ga4?.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : ga4?.status === "error" ? `Sync failed: ${ga4.last_error ?? "unknown error"}` : undefined}
-              action={
-                ga4 ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {ga4.status === "needs_reauth" ? <Button asChild><a href="/api/connect/ga4/start">Reconnect</a></Button> : null}
-                    <form action={syncNow}><input type="hidden" name="platform" value="ga4" /><Button variant="ghost">Sync now</Button></form>
-                    <Button asChild variant="outline"><Link href="/connections/ga4">Choose properties</Link></Button>
-                  </div>
-                ) : googleReady ? <Button asChild><a href="/api/connect/ga4/start">Connect Google Analytics</a></Button>
-                : <Button variant="outline" disabled title="Add the Google secrets">Not configured</Button>
-              }
-            />
-            <Connector
-              logo={<BrandLogo brand="searchconsole" />} name="Google Search Console" desc="The words people searched on Google before reaching your website"
-              connected={!!searchc} lastSync={searchc?.last_sync_at as string | undefined} accounts={(sSites ?? []).map((a) => a.name as string)} accountWord="website"
-              problem={searchc?.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : searchc?.status === "error" ? `Sync failed: ${searchc.last_error ?? "unknown error"}` : undefined}
-              action={
-                searchc ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {searchc.status === "needs_reauth" ? <Button asChild><a href="/api/connect/searchconsole/start">Reconnect</a></Button> : null}
-                    <form action={syncNow}><input type="hidden" name="platform" value="searchconsole" /><Button variant="ghost">Sync now</Button></form>
-                    <Button asChild variant="outline"><Link href="/connections/searchconsole">Choose websites</Link></Button>
-                  </div>
-                ) : googleReady ? <Button asChild><a href="/api/connect/searchconsole/start">Connect Search Console</a></Button>
-                : <Button variant="outline" disabled title="Add the Google secrets">Not configured</Button>
-              }
-            />
-          </Section>
-          </FlowStep>
-          <FlowStep label="Product feed" hint="What Google Shopping shows or blocks">
-          <Section n="4" title="Product feed" feeds="Feeds: which products Google Shopping shows or blocks, and clicks from free listings and ads. Optional.">
-            <Connector
-              logo={<BrandLogo brand="merchant" />} name="Google Merchant Center" desc="Product approval status and Shopping traffic"
-              connected={!!merchant} lastSync={merchant?.last_sync_at as string | undefined} accounts={(mAccts ?? []).map((a) => a.name as string)} accountWord="account"
-              problem={merchant?.status === "needs_reauth" ? "Login expired. Reconnect to keep syncing." : merchant?.status === "error" ? `Sync failed: ${merchant.last_error ?? "unknown error"}` : undefined}
-              action={
-                merchant ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {merchant.status === "needs_reauth" ? <Button asChild><a href="/api/connect/merchant/start">Reconnect</a></Button> : null}
-                    <form action={syncNow}><input type="hidden" name="platform" value="merchant" /><Button variant="ghost">Sync now</Button></form>
-                    <Button asChild variant="outline"><Link href="/connections/merchant">Choose accounts</Link></Button>
-                  </div>
-                ) : googleReady ? <Button asChild><a href="/api/connect/merchant/start">Connect Merchant Center</a></Button>
-                : <Button variant="outline" disabled title="Add the Google secrets">Not configured</Button>
-              }
-            />
-          </Section>
-          </FlowStep>
-          </StepFlow>
-        </div>
+          );
+        })}
+      </Group>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <Card>
-            <b>How it fits together</b>
-            <ol className="sub" style={{ fontSize: 14, paddingLeft: 18, margin: "8px 0 0", display: "flex", flexDirection: "column", gap: 6 }}>
-              <li><b>Ad platforms</b> say how much you spent and how much they think they earned. Each one counts its own sales, so the totals are usually too high.</li>
-              <li><b>Your store</b> knows which orders really happened and where each customer came from.</li>
-              <li><b>acezilla</b> puts them side by side. That gives you Store ROAS, the return on your ad spend measured against real orders.</li>
-            </ol>
-          </Card>
-          <div style={{ background: "var(--accent-soft)", color: "var(--accent-ink)", borderRadius: 10, padding: 16, fontSize: 14 }}>
-            <b>Suggest-only.</b> acezilla only reads your data. Nothing changes in a live campaign until a person approves it.
-          </div>
-          <Button asChild variant="outline"><Link href="/dashboard">Open the command center →</Link></Button>
-        </div>
-      </div>
+      <Group title="Stores and marketplaces" sub="Real orders and revenue. This is what makes ROAS honest, because it counts sales, not clicks.">
+        <Connector
+          logo={<BrandLogo brand="woocommerce" />} name="WooCommerce" desc="Your WordPress store. Install our plugin, paste a code, done."
+          health={healthOf("woocommerce")} lastSync={woo?.last_sync_at as string | undefined} accounts={woo?.external_user_id ? [woo.external_user_id as string] : []} accountWord="store"
+          warning={woo?.last_error ? (woo.last_error as string) : undefined}
+          action={<Button asChild variant={woo ? "outline" : "solid"} size="sm"><Link href="/connections/woocommerce">{woo ? ((woo.last_error as string | null)?.startsWith("Your store sells in") ? "Fix currency" : "Manage") : "Set up"}</Link></Button>}
+        />
+        <Connector
+          logo={<BrandLogo brand="allegro" />} name="Allegro" desc="Orders, ad costs and fees from your seller account"
+          health={healthOf("allegro")} lastSync={allegro?.last_sync_at as string | undefined} accounts={allegro?.external_user_id ? [allegro.external_user_id as string] : []} accountWord="seller account"
+          problem={problemOf(allegro)}
+          warning={allegro && allegro.status === "active" && allegro.last_error ? (allegro.last_error as string) : undefined}
+          action={
+            allegro ? (
+              <>
+                {allegro.status === "needs_reauth" ? <Button asChild size="sm"><a href="/api/connect/allegro/start">Reconnect</a></Button> : null}
+                <form action={syncNow}><input type="hidden" name="platform" value="allegro" /><Button variant="ghost" size="sm">Sync now</Button></form>
+                <Button asChild variant="outline" size="sm"><Link href="/connections/allegro">Details</Link></Button>
+              </>
+            ) : allegroEnv().ready ? <Button asChild size="sm"><a href="/api/connect/allegro/start">Connect Allegro</a></Button>
+            : <Button variant="outline" size="sm" disabled>Not configured</Button>
+          }
+        />
+        <Connector logo={<BrandLogo brand="shopify" />} name="Shopify" desc="Orders and customers for real ROAS" health={null} action={<Button variant="outline" size="sm" disabled>Coming soon</Button>} />
+      </Group>
+
+      <Group title="Google data" sub="Website visits, search words and Shopping approval. Optional, and they feed the trend radar later.">
+        <Connector
+          logo={<BrandLogo brand="ga4" />} name="Google Analytics 4" desc="Sessions and on-site conversions"
+          health={healthOf("ga4")} lastSync={ga4?.last_sync_at as string | undefined} accounts={(props ?? []).map((p) => p.name as string)} accountWord="property"
+          problem={problemOf(ga4)} action={actions("ga4", ga4, "Choose properties", googleReady, "Google Analytics")}
+        />
+        <Connector
+          logo={<BrandLogo brand="searchconsole" />} name="Google Search Console" desc="The words people searched before reaching your website"
+          health={healthOf("searchconsole")} lastSync={searchc?.last_sync_at as string | undefined} accounts={(sSites ?? []).map((a) => a.name as string)} accountWord="website"
+          problem={problemOf(searchc)} action={actions("searchconsole", searchc, "Choose websites", googleReady, "Search Console")}
+        />
+        <Connector
+          logo={<BrandLogo brand="merchant" />} name="Google Merchant Center" desc="Product approval status and Shopping traffic"
+          health={healthOf("merchant")} lastSync={merchant?.last_sync_at as string | undefined} accounts={(mAccts ?? []).map((a) => a.name as string)} accountWord="account"
+          problem={problemOf(merchant)} action={actions("merchant", merchant, "Choose accounts", googleReady, "Merchant Center")}
+        />
+      </Group>
+
+      <div className="note-bar"><b>Suggest-only.</b> acezilla reads your data. Nothing changes in a live campaign until a person approves it.</div>
     </>
   );
 }
 
 /** How fresh and healthy a connection is. Ad platforms sync daily; WooCommerce pushes when the store changes, so quiet is normal for longer. */
-function health(platform: string, status: string, lastSync: string | null, lastError: string | null) {
-  const OK = "var(--pos)", WARN = "var(--warn)", BAD = "var(--neg)";
-  if (status === "needs_reauth") return { label: "Login expired", color: BAD, todo: "Reconnect so syncing can continue." };
-  if (status === "error") return { label: "Sync failing", color: BAD, todo: lastError ? `${lastError}` : "Try Sync now. If it keeps failing, reconnect." };
-  if (lastError) return { label: "Needs a look", color: WARN, todo: lastError };
-  if (!lastSync) return { label: "Waiting for data", color: WARN, todo: platform === "woocommerce" ? "Open the acezilla plugin in WordPress and check that it is paired." : "Press Sync now." };
+type Tone = "ok" | "warn" | "bad";
+interface Health { label: string; tone: Tone; todo: string }
+function health(platform: string, status: string, lastSync: string | null, lastError: string | null): Health {
+  const OK = "ok" as const, WARN = "warn" as const, BAD = "bad" as const;
+  if (status === "needs_reauth") return { label: "Login expired", tone: BAD, todo: "Reconnect so syncing can continue." };
+  if (status === "error") return { label: "Sync failing", tone: BAD, todo: lastError ? `${lastError}` : "Try Sync now. If it keeps failing, reconnect." };
+  if (lastError) return { label: "Needs a look", tone: WARN, todo: lastError };
+  if (!lastSync) return { label: "Waiting for data", tone: WARN, todo: platform === "woocommerce" ? "Open the acezilla plugin in WordPress and check that it is paired." : "Press Sync now." };
   const hours = (Date.now() - new Date(lastSync).getTime()) / 3600000;
   const limit = platform === "woocommerce" ? 24 * 7 : 36;
-  if (hours > limit) return { label: "Stale", color: WARN, todo: platform === "woocommerce" ? "No orders received for a week. Normal for a quiet store; otherwise check the plugin." : "Data is more than a day and a half old. Press Sync now." };
-  return { label: "Healthy", color: OK, todo: "Nothing to do." };
+  if (hours > limit) return { label: "Stale", tone: WARN, todo: platform === "woocommerce" ? "No orders received for a week. Normal for a quiet store; otherwise check the plugin." : "Data is more than a day and a half old. Press Sync now." };
+  return { label: "Healthy", tone: OK, todo: "Nothing to do." };
 }
 
-function Section({ n, title, feeds, children }: { n: string; title: string; feeds: string; children: React.ReactNode }) {
+function Group({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
   return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div>
-        <h2 className="h2" style={{ margin: 0 }}><span className="n">{n}</span>{title}</h2>
-        <p className="sub" style={{ margin: "2px 0 0", fontSize: 13 }}>{feeds}</p>
-      </div>
-      {children}
+    <section className="cx-group">
+      <div><h2>{title}</h2><p>{sub}</p></div>
+      <div className="cx-grid">{children}</div>
     </section>
   );
 }
 
-function Step({ n, title, sub, done, detail }: { n: string; title: string; sub: string; done: boolean; detail: string }) {
-  return (
-    <div style={{ display: "flex", gap: 12, alignItems: "center", border: "1px solid var(--line)", borderRadius: 12, padding: 12 }}>
-      <span style={{ width: 28, height: 28, borderRadius: 14, flexShrink: 0, display: "grid", placeItems: "center", fontSize: 13, fontWeight: 600, background: done ? "var(--pos)" : "var(--line2)", color: done ? "var(--surface)" : "var(--ink2)" }}>{done ? "✓" : n}</span>
-      <div style={{ minWidth: 0 }}>
-        <div><b style={{ fontWeight: 600 }}>{title}</b> <span className="sub" style={{ fontSize: 12 }}>· {sub}</span></div>
-        <div style={{ fontSize: 13, color: done ? "var(--pos)" : "var(--ink3)" }}>{detail}</div>
-      </div>
-    </div>
-  );
-}
-
-function Connector({ logo, name, desc, connected, lastSync, accounts = [], accountWord = "account", action, problem, warning }: {
-  logo: React.ReactNode; name: string; desc: string; connected: boolean; lastSync?: string; accounts?: string[]; accountWord?: string; action: React.ReactNode; problem?: string; warning?: string;
+function Connector({ logo, name, desc, health, lastSync, accounts = [], accountWord = "account", action, problem, warning }: {
+  logo: React.ReactNode; name: string; desc: string; health: Health | null; lastSync?: string; accounts?: string[]; accountWord?: string; action: React.ReactNode; problem?: string; warning?: string;
 }) {
+  const connected = !!health;
+  const tone = connected ? health.tone : "off";
+  const detail = connected
+    ? accounts.length > 0
+      ? `${accounts.length} ${accounts.length === 1 ? accountWord : accountWord.replace(/y$/, "ie") + "s"}: ${accounts.join(", ")}`
+      : lastSync ? "" : "No accounts selected yet."
+    : desc;
   return (
-    <Card
-      className="conn"
-      style={{ flexWrap: "wrap", ...(connected ? { borderColor: problem ? "var(--neg)" : "var(--pos)", background: problem ? "color-mix(in oklab, var(--neg) 6%, var(--surface))" : CONNECTED_BG } : {}) }}
-    >
-      {logo}
-      <div style={{ flex: 1, minWidth: 180 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <div className={`cx cx-${tone}`}>
+      <div className="cx-top">
+        <span className="cx-logo">{logo}</span>
+        <div className="cx-title">
           <b>{name}</b>
-          {connected && (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: problem ? "var(--neg)" : "var(--pos)", fontSize: 12, fontWeight: 600 }}>
-              <span className={problem ? undefined : "pulse"} style={{ width: 7, height: 7, borderRadius: 4, background: problem ? "var(--neg)" : "var(--pos)" }} />{problem ? "Needs attention" : "Connected"}
-            </span>
-          )}
+          <span className={`cx-chip cx-chip-${tone}`}>{connected ? health.label : "Not connected"}</span>
         </div>
-        <div className="sub" style={{ margin: 0, fontSize: 13 }}>
-          {connected
-            ? accounts.length > 0
-              ? `${accounts.length} ${accounts.length === 1 ? accountWord : accountWord.replace(/y$/, "ie") + "s"}: ${accounts.join(", ")}${lastSync ? ` · synced ${ago(lastSync)}` : ""}`
-              : lastSync ? `Synced ${ago(lastSync)}` : "No accounts selected yet. Click Choose accounts."
-            : desc}
-        </div>
-        {problem && <div style={{ fontSize: 13, color: "var(--neg)", marginTop: 2 }}>{problem}</div>}
-        {warning && <div style={{ fontSize: 13, color: "var(--warn)", marginTop: 2 }}>{warning}</div>}
       </div>
-      {action}
-    </Card>
+      <p className="cx-desc">{detail}{connected && lastSync ? `${detail ? " · " : ""}synced ${ago(lastSync)}` : ""}</p>
+      {problem && <p className="cx-msg cx-bad">{problem}</p>}
+      {!problem && connected && health.tone !== "ok" && <p className="cx-msg cx-warn">{health.todo}</p>}
+      {warning && <p className="cx-msg cx-warn">{warning}</p>}
+      <div className="cx-actions">{action}</div>
+    </div>
   );
 }
