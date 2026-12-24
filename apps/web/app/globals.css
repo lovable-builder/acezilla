@@ -410,7 +410,7 @@ a:focus-visible, button:focus-visible, .nav-item:focus-visible, .link:focus-visi
 .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .tag { padding: 2px 10px; border-radius: 999px; background: var(--surface2); color: var(--ink2); font-size: 12px; font-weight: 600; }
 .tag.own { background: var(--accent-soft); color: var(--accent-ink); }
-.ring { position: relative; display: inline-grid; place-items: center; width: 56px; height: 56px; } .ring b { position: absolute; font-size: 15px; }
+.score { position: relative; display: inline-grid; place-items: center; width: 56px; height: 56px; border: 0; } .score b { position: absolute; font-size: 15px; }
 .dir { font-weight: 700; font-size: 14px; } .dir-pos { color: var(--pos); } .dir-neg { color: var(--neg); } .dir-flat { color: var(--ink3); }
 .conf { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); }
 .conf-bars { display: inline-flex; gap: 3px; } .conf-bars i { width: 8px; height: 14px; border-radius: 2px; background: var(--line2); } .conf-bars i.on { background: var(--accent); }
@@ -438,3 +438,9 @@ a:focus-visible, button:focus-visible, .nav-item:focus-visible, .link:focus-visi
   .trend-row { grid-template-columns: 56px 1fr auto; } .trend-row > :nth-child(n+4) { display: none; }
   .hero { padding: 22px; } .hero h1 { font-size: 26px; }
 }
+
+/* Compact account area in the top bar, and content aligned to the page column. */
+.topnav .ws-switch { flex-direction: row; align-items: center; } .topnav .ws-switch label, .topnav .ws-switch a { display: none; }
+.topnav .ws-switch .field { padding: 6px 10px !important; border-radius: 999px; font-size: 13px; font-weight: 600; width: auto; }
+.topnav .theme-toggle { padding: 6px 12px; border-radius: 999px; } .topnav .theme-toggle > span:first-child { display: none; } .topnav .theme-toggle .mono { color: var(--ink2); font-size: 12px; }
+.topnav, .loopbar { padding-inline: max(28px, calc((100% - 1240px) / 2 + 28px)); }

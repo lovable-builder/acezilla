@@ -40,7 +40,7 @@ export default async function Home() {
       <div className="trend-list">
         {rows.map(({ category: c, latest, history }) => (
           <Link key={c.id} href={`/trends/${c.slug}`} className="trend-row">
-            {latest ? <ScoreRing score={latest.score} /> : <span className="ring" aria-hidden="true" />}
+            {latest ? <ScoreRing score={latest.score} /> : <span className="score" aria-hidden="true" />}
             <div><h3>{c.name}</h3><small>{latest ? `${latest.sources_used} source${latest.sources_used === 1 ? "" : "s"}` : "No score yet"}</small></div>
             <span>{latest ? <DirectionTag direction={latest.direction} /> : <span className="muted">—</span>}</span>
             <span>{latest ? <ConfidenceMeter level={latest.confidence} /> : <span className="muted">—</span>}</span>

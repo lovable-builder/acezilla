@@ -35,7 +35,7 @@ export function ConfidenceMeter({ level }: { level: Confidence }) {
 export function ScoreRing({ score }: { score: number }) {
   const r = 22, c = 2 * Math.PI * r;
   return (
-    <span className="ring" role="img" aria-label={`Trend score ${score} out of 100`}>
+    <span className="score" role="img" aria-label={`Trend score ${score} out of 100`}>
       <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">
         <circle cx="28" cy="28" r={r} fill="none" stroke="var(--line2)" strokeWidth="5" />
         <circle cx="28" cy="28" r={r} fill="none" stroke="var(--accent)" strokeWidth="5" strokeLinecap="round" strokeDasharray={`${(score / 100) * c} ${c}`} transform="rotate(-90 28 28)" />

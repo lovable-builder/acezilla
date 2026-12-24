@@ -34,7 +34,7 @@ export default async function Trends({ searchParams }: { searchParams: Promise<{
       <div className="trend-list">
         {sorted.map(({ category: c, latest, history, previous }) => (
           <Link key={c.id} href={`/trends/${c.slug}`} className="trend-row">
-            {latest ? <ScoreRing score={latest.score} /> : <span className="ring" aria-hidden="true" />}
+            {latest ? <ScoreRing score={latest.score} /> : <span className="score" aria-hidden="true" />}
             <div>
               <h3>{c.name}</h3>
               <small>{latest ? `${latest.sources_used} of 3 sources${previous !== null ? ` · ${latest.score - previous >= 0 ? "+" : ""}${latest.score - previous} vs last week` : ""}` : "No score yet. Press Refresh now."}</small>
