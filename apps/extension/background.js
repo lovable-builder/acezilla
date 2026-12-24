@@ -15,7 +15,7 @@ const set = (obj) => new Promise((r) => chrome.storage.local.set(obj, r))
 
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('poll', { periodInMinutes: POLL_MIN, when: Date.now() + 5000 }))
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('poll', { periodInMinutes: POLL_MIN, when: Date.now() + 5000 }))
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll') poll() })
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll' || a.name === 'again') poll() })
 chrome.runtime.onMessage.addListener((msg, _s, send) => {
   if (msg && msg.type === 'POLL_NOW') { poll().then(() => send({ ok: true })); return true }
 })
@@ -42,21 +42,23 @@ async function poll() {
     let day = st.day && st.day.date === today ? st.day : { date: today, count: 0 }
     const { requests } = await api('/api/ingest/scan-requests')
     if (!requests.length) return status('Nothing waiting')
+    // The server hands out three at a time: come back soon for the rest instead of waiting for the next 5-minute tick.
+    if (requests.length >= 3) chrome.alarms.create('again', { when: Date.now() + 60000 })
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i]
       if (day.count >= DAY_CAP) { await report(r.id, false, 'Daily limit reached, try tomorrow'); continue }
       if (i > 0) await sleep(rand(GAP_MS))
       day.count++
       await set({ day })
-      const out = await scan(r.keyword)
+      const out = await scan(r.keyword, r.marketplace)
       if (out.blocked) {
-        await report(r.id, false, `Allegro asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
+        await report(r.id, false, `${r.marketplace === 'amazon' ? 'Amazon' : 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
         await set({ cooldownUntil: Date.now() + COOLDOWN_MS })
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length) { await report(r.id, false, 'No offers could be read from the page'); continue }
       await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers }) })
-      await status(`Scanned "${r.keyword}": ${out.offers.length} offers`)
+      await status(`Scanned "${r.keyword}" on ${r.marketplace === 'amazon' ? 'Amazon.pl' : 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
     await status(`Error: ${e && e.message ? e.message : e}`)
@@ -76,14 +78,15 @@ function waitForLoad(tabId) {
   })
 }
 
-async function scan(keyword) {
-  const url = `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
+async function scan(keyword, marketplace) {
+  const amazon = marketplace === 'amazon'
+  const url = amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}` : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
   const tab = await chrome.tabs.create({ url, active: false })
   try {
     const loaded = await waitForLoad(tab.id)
     if (!loaded) return { blocked: false, offers: [], offerTotal: null }
     await sleep(3000 + Math.random() * 3000) // let the cards render like a person waiting for the page
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readListing })
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amazon ? readAmazon : readListing })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   } catch (e) {
     return { blocked: false, offers: [], offerTotal: null }
@@ -131,6 +134,38 @@ function readListing() {
     offers.push({
       id, name, price: priceM ? num(priceM[1]) : null, sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? soldKind : null,
       reviews: revM ? parseInt(revM[1], 10) : null, sponsored: /Sponsorowane|Sponsored/i.test(t),
+    })
+    if (offers.length >= 48) break
+  }
+  return { blocked: false, offers, offerTotal: Number.isFinite(offerTotal) ? offerTotal : null }
+}
+
+// Runs inside the Amazon.pl page. Self-contained. Amazon.pl shows no "bought last month" figure, so `sold` carries the review count,
+// which is a running total (kind "total"): the radar uses how fast it grows between scans.
+function readAmazon() {
+  const text = (document.body && document.body.innerText) || ''
+  if (document.querySelector('form[action*="validateCaptcha"]') || /Enter the characters you see|Wpisz znaki, które widzisz|Przepraszamy, musimy sprawdzić|Sorry, we just need to make sure/i.test(text.slice(0, 3000))) {
+    return { blocked: true, reason: 'captcha', offers: [], offerTotal: null }
+  }
+  const num = (s) => parseFloat(s.replace(/[\s\u00a0\u202f.]/g, '').replace(',', '.'))
+  const totalM = text.match(/z\s+(?:ponad\s+)?([\d\s\u00a0]+)\s+wynik/i) || text.match(/of\s+(?:over\s+)?([\d,]+)\s+results/i)
+  const offerTotal = totalM ? parseInt(totalM[1].replace(/[\s\u00a0,]/g, ''), 10) : null
+  const offers = []
+  for (const card of document.querySelectorAll('div[data-component-type="s-search-result"][data-asin]')) {
+    const id = card.getAttribute('data-asin')
+    if (!id) continue
+    const whole = card.querySelector('.a-price .a-price-whole')
+    const frac = card.querySelector('.a-price .a-price-fraction')
+    let price = null
+    if (whole) { const w = whole.textContent.replace(/[^\d]/g, ''); const f = frac ? frac.textContent.replace(/[^\d]/g, '') : '00'; price = parseFloat(w + '.' + (f || '00')) }
+    const revEl = card.querySelector('a[aria-label$="ocen(y)"], a[aria-label$="ocena"], a[aria-label$="ocen"], a[aria-label$="ratings"]')
+    const revNum = revEl ? parseInt((revEl.getAttribute('aria-label') || '').replace(/[^\d]/g, ''), 10) : null
+    const t = (card.innerText || '').replace(/\s+/g, ' ')
+    const h2 = card.querySelector('h2')
+    offers.push({
+      id, name: ((h2 && h2.innerText) || '').trim().slice(0, 120), price: Number.isFinite(price) ? price : null,
+      sold: Number.isFinite(revNum) ? revNum : null, soldKind: Number.isFinite(revNum) ? 'total' : null,
+      reviews: Number.isFinite(revNum) ? revNum : null, sponsored: /Sponsorowane|Sponsored/i.test(t),
     })
     if (offers.length >= 48) break
   }

@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   }
   // A claim that was never finished (Chrome closed mid-scan) goes back in the queue.
   await admin.from("scan_request").update({ status: "pending", claimed_at: null }).eq("workspace_id", ws).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
-  const { data } = await admin.from("scan_request").select("id,keyword").eq("workspace_id", ws).eq("status", "pending").order("created_at").limit(3);
+  const { data } = await admin.from("scan_request").select("id,keyword,marketplace").eq("workspace_id", ws).eq("status", "pending").order("created_at").limit(3);
   const ids = (data ?? []).map((r) => r.id as string);
   if (ids.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", ids);
   return NextResponse.json({ requests: data ?? [] });

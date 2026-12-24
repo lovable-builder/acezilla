@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }); }
   const admin = createAdminClient();
   const requestId = typeof body.requestId === "string" ? body.requestId : "";
-  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
+  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
   if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
   if (request.status === "done") return NextResponse.json({ ok: true });
 
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   const prices = offers.map((o) => o.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
   const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
   await admin.from("market_snapshot").insert({
-    workspace_id: ws, category_id: request.category_id, keyword: request.keyword, week: weekStart(new Date()),
+    workspace_id: ws, category_id: request.category_id, marketplace: request.marketplace, keyword: request.keyword, week: weekStart(new Date()),
     offer_total: int(body.offerTotal), cards: offers.length, median_price: median, sponsored_share: Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100, offers,
   });
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);

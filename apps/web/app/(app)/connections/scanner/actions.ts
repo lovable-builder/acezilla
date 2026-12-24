@@ -28,16 +28,28 @@ export async function revokeScannerTokens(): Promise<{ ok: boolean }> {
   } catch { return { ok: false }; }
 }
 
-/** Queues one search per niche keyword (the first two of each). The browser scanner picks them up while Chrome is open. */
-export async function requestScan(): Promise<Result> {
+export interface ScanItem { keyword: string; categoryId: string; marketplace: "allegro" | "amazon" }
+
+/** Queues exactly the searches the person ticked. The browser scanner picks them up while Chrome is open. */
+export async function requestScan(items: ScanItem[]): Promise<Result> {
   try {
     const { workspace } = await requireWriter();
     const admin = createAdminClient();
-    const { count } = await admin.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
-    if ((count ?? 0) > 0) return { ok: false, error: "A scan is already waiting. Open Chrome with the scanner and let it finish." };
     const cats = await ensureCategories(admin, workspace.id);
-    const rows = cats.flatMap((c) => c.keywords.filter((k) => k.trim().length >= 3).slice(0, 2).map((k) => ({ workspace_id: workspace.id, category_id: c.id, keyword: k.trim().slice(0, 80) }))).slice(0, MAX_PENDING);
-    if (!rows.length) return { ok: false, error: "No keywords yet. Add some in Setup › Categories." };
+    const valid = new Set(cats.map((c) => c.id));
+    const seen = new Set<string>();
+    const rows = items.flatMap((i) => {
+      const keyword = String(i.keyword ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
+      const marketplace = i.marketplace === "amazon" ? "amazon" : "allegro";
+      const key = `${marketplace}|${keyword.toLowerCase()}`;
+      if (keyword.length < 2 || !valid.has(i.categoryId) || seen.has(key)) return [];
+      seen.add(key);
+      return [{ workspace_id: workspace.id, category_id: i.categoryId, keyword, marketplace }];
+    });
+    if (!rows.length) return { ok: false, error: "Tick at least one search first." };
+    if (rows.length > MAX_PENDING * 2) return { ok: false, error: `Pick at most ${MAX_PENDING * 2} searches at a time.` };
+    const { count } = await admin.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
+    if ((count ?? 0) > 0) return { ok: false, error: "Searches are already waiting. Let the scanner finish them first." };
     const { error } = await admin.from("scan_request").insert(rows);
     if (error) throw new Error(error.message);
     revalidatePath("/connections/scanner");
