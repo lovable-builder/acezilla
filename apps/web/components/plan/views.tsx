@@ -147,7 +147,9 @@ export function Glossary({ econ, currency, places }: { econ: ProductEconomics; c
     ["You keep per order", places
       ? `Price minus product, shipping and the fees of the place the buyer pays: ${int(places.website.keep)} ${currency} on your website (${places.website.fee}% fees), ${int(places.allegro.keep)} on Allegro (${places.allegro.fee}%), ${int(places.tiktok.keep)} on TikTok (${places.tiktok.fee}%). Google and Meta send buyers to your website, Allegro Ads to Allegro.`
       : `Price minus product, shipping and fees: ${int(keep)} ${currency} for you. A sale may never cost more than this in ads.`],
-    ["Your limit", `The most you allow one sale to cost, set by your aim: ${int(limit)} ${currency}. Platforms above it are skipped.`],
+    ["Your limit", econ.targetAcosBy
+      ? `The most you allow one sale to cost, set by your aim and what you keep there: ${int(econ.price * (econ.targetAcosBy.google_shopping ?? econ.targetAcos ?? econ.margin))} ${currency} on your website, ${int(econ.price * (econ.targetAcosBy.allegro_ads ?? econ.targetAcos ?? econ.margin))} on Allegro, ${int(econ.price * (econ.targetAcosBy.tiktok ?? econ.targetAcos ?? econ.margin))} on TikTok. Platforms above it are skipped.`
+      : `The most you allow one sale to cost, set by your aim: ${int(limit)} ${currency}. Platforms above it are skipped.`],
     ["ROAS", `Ad sales ÷ ad spend. 4x = 4 ${currency} of sales for every 1 ${currency} of ads.`],
     ["Platform ROAS", "What the platform's own dashboard will show. It counts sales that would have come anyway (brand searches, returning buyers), so it is higher than the ROAS this plan is built on."],
     ["ACOS", "Ad spend ÷ ad sales, the same as ROAS turned upside down. 25% ACOS = 4x ROAS."],
