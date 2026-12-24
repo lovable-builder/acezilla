@@ -1,18 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #F6F5F2; --surface: #FFFFFF; --surface2: #EFEDE8;
-  --ink: #17161B; --ink2: #55535D; --ink3: #86838F;
-  --line: rgba(23,22,27,.09); --line2: rgba(23,22,27,.16);
-  --accent: #7C5CFF; --accent-soft: #EEEAFF; --accent-ink: #5A3BEB;
+  /* Palette and type follow the reference product (explodingtopics.com): Manrope, navy ink, pale-blue page, blue accent. */
+  --bg: #F5FAFF; --surface: #FFFFFF; --surface2: #E9F0FB;
+  --ink: #121737; --ink2: #464C6E; --ink3: #5C6385;
+  --line: rgba(18,23,55,.10); --line2: rgba(18,23,55,.18);
+  --accent: #2E5CE5; --accent-soft: #E3EBFD; --accent-ink: #2147BF;
   --pos: oklch(0.55 0.13 155); --neg: oklch(0.56 0.17 25); --warn: oklch(0.62 0.14 70);
   --tt: oklch(0.64 0.12 190); --me: oklch(0.58 0.15 262); --go: oklch(0.70 0.14 70);
 }
 [data-theme="dark"] {
-  --bg: #111015; --surface: #18171D; --surface2: #222128;
-  --ink: #F2F1F4; --ink2: #B6B3BE; --ink3: #827F8B;
-  --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16);
-  --accent: #8C70FF; --accent-soft: rgba(124,92,255,.17); --accent-ink: #B7A6FF;
+  --bg: #0B0F2B; --surface: #131939; --surface2: #1C2349;
+  --ink: #EEF2FF; --ink2: #B4BBDB; --ink3: #8E96BA;
+  --line: rgba(255,255,255,.09); --line2: rgba(255,255,255,.18);
+  --accent: #6D8FFF; --accent-soft: rgba(109,143,255,.18); --accent-ink: #A9BEFF;
   --pos: oklch(0.74 0.13 155); --neg: oklch(0.72 0.15 25); --warn: oklch(0.80 0.13 75);
 }
 * { box-sizing: border-box; }
@@ -109,40 +110,6 @@ table.t th:first-child, table.t td:first-child { text-align: left; }
 .legal ul { padding-left: 20px; list-style: disc; display: flex; flex-direction: column; gap: 4px; }
 .legal a { color: var(--accent-ink); text-decoration: underline; }
 
-/* ---- feature carousel banner ---- */
-.fc { position: relative; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--surface); outline-offset: 2px; }
-.fc-track { display: flex; transition: transform .55s cubic-bezier(.2, .7, .2, 1); }
-.fc-slide { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: 1.1fr 1fr; gap: 36px; align-items: center; padding: 40px 44px 76px; min-height: 360px; background: linear-gradient(120deg, var(--accent-soft), var(--surface) 62%); }
-.fc-tag { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
-.fc-copy h2 { margin: 10px 0 12px; font-size: clamp(24px, 3vw, 34px); line-height: 1.1; letter-spacing: -0.03em; font-weight: 600; text-wrap: balance; }
-.fc-copy p { margin: 0; color: var(--ink2); font-size: 16px; line-height: 1.6; max-width: 46ch; }
-.fc-example { position: relative; background: var(--surface); border: 1px solid var(--line2); border-radius: 14px; padding: 36px 18px 18px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 18px 50px -28px rgba(124, 92, 255, .5); }
-.fc-example-label { position: absolute; top: 12px; left: 18px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); }
-.fc-bubble { padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; max-width: 92%; }
-.fc-bubble-you { align-self: flex-end; background: var(--ink); color: var(--bg); }
-.fc-bubble-bot { align-self: flex-start; background: var(--surface2); color: var(--ink); }
-.fc-row { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 13px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.fc-row:last-child { border-bottom: 0; }
-.fc-row b { font-weight: 600; display: block; }
-.fc-row small { display: block; color: var(--ink3); font-size: 12px; }
-.fc-row em { font-style: normal; font-weight: 600; white-space: nowrap; }
-.fc-bar { display: grid; grid-template-columns: 96px 1fr auto; gap: 10px; align-items: center; font-size: 12px; }
-.fc-bar span { color: var(--ink2); }
-.fc-bar i { height: 8px; border-radius: 4px; background: var(--surface2); overflow: hidden; display: block; }
-.fc-bar u { display: block; height: 100%; border-radius: 4px; transition: width .6s ease-out; }
-.fc-bar em { font-style: normal; font-weight: 600; min-width: 44px; text-align: right; }
-.fc-step { display: flex; gap: 10px; align-items: baseline; font-size: 13px; padding: 4px 0; }
-.fc-step b { width: 16px; text-align: center; }
-.fc-controls { position: absolute; left: 0; right: 0; bottom: 20px; display: flex; align-items: center; justify-content: center; gap: 14px; }
-.fc-arrow { width: 34px; height: 34px; border-radius: 17px; border: 1px solid var(--line2); background: var(--surface); color: var(--ink); font-size: 20px; line-height: 1; cursor: pointer; transition: background 150ms ease-out; }
-.fc-arrow:hover { background: var(--surface2); }
-.fc-dots { display: flex; gap: 8px; }
-.fc-dot { width: 8px; height: 8px; padding: 0; border-radius: 4px; border: 0; background: var(--line2); cursor: pointer; transition: width 200ms ease-out, background 200ms ease-out; }
-.fc-dot[aria-current="true"] { width: 26px; background: var(--accent); }
-.fc-soon { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); }
-@media (max-width: 820px) { .fc-slide { grid-template-columns: 1fr; gap: 22px; padding: 28px 22px 76px; min-height: 0; } }
-@media (prefers-reduced-motion: reduce) { .fc-track, .fc-bar u { transition: none; } }
-
 /* ---- SEO audits ---- */
 .seo-table-pages { min-width: 920px; table-layout: fixed; }
 .seo-table-pages th:nth-child(1), .seo-table-pages td:nth-child(1) { width: 260px; }
@@ -220,23 +187,10 @@ table.t th:first-child, table.t td:first-child { text-align: left; }
 .pulse { animation: az-pulse 2.2s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ring-draw, .grow, .pulse { animation: none; } }
 
-/* ---- raised surfaces: layered shadows, a lit top edge, a soft sheen and a lift on hover ---- */
-:root {
-  --lift: inset 0 1px 0 rgb(255 255 255 / .9), 0 3px 0 -1px var(--line2), 0 5px 8px -2px rgb(23 22 27 / .08), 0 14px 22px -8px rgb(23 22 27 / .16), 0 30px 44px -18px rgb(23 22 27 / .22);
-  --lift-hover: inset 0 1px 0 rgb(255 255 255 / .95), 0 5px 0 -1px var(--line2), 0 10px 14px -4px rgb(23 22 27 / .1), 0 22px 32px -10px rgb(23 22 27 / .2), 0 40px 60px -20px rgb(124 92 255 / .3);
-  --sheen: linear-gradient(145deg, rgb(255 255 255 / .75) 0%, rgb(255 255 255 / 0) 46%);
-}
-[data-theme="dark"] {
-  --lift: inset 0 1px 0 rgb(255 255 255 / .08), 0 3px 0 -1px rgb(0 0 0 / .55), 0 12px 22px -8px rgb(0 0 0 / .6), 0 30px 46px -18px rgb(0 0 0 / .65);
-  --lift-hover: inset 0 1px 0 rgb(255 255 255 / .1), 0 2px 4px rgb(0 0 0 / .4), 0 16px 28px -8px rgb(0 0 0 / .6), 0 30px 50px -18px rgb(140 112 255 / .3);
-  --sheen: linear-gradient(145deg, rgb(255 255 255 / .06) 0%, rgb(255 255 255 / 0) 46%);
-}
-.card, .kpi, .gadget, .raise3d {
-  position: relative; box-shadow: var(--lift); background-image: var(--sheen); background-color: var(--surface);
-}
+/* ---- surfaces: flat, a 1px line instead of shadows (README: no shadows) ---- */
+:root, [data-theme="dark"] { --lift: none; --lift-hover: none; --sheen: none; }
+.card, .kpi, .gadget, .raise3d { position: relative; background-color: var(--surface); }
 .kpi { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.kpi::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--accent), transparent 70%); opacity: .75; }
-/* Cards keep their depth and shadow but do not move or tilt: movement makes the text soft. */
 
 /* ---- copilot ---- */
 @keyframes cp-orb { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(3px, -4px) scale(1.06); } }
@@ -392,3 +346,11 @@ table.t th:first-child, table.t td:first-child { text-align: left; }
 .bw-card .lab { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / .7)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bw-gallery .count { position: absolute; left: 4px; bottom: 4px; background: rgb(0 0 0 / .65); color: #fff; font: 600 10px var(--font-mono), monospace; padding: 1px 6px; border-radius: 999px; }
 @media (prefers-reduced-motion: reduce) { .bw-card { animation: none; } }
+
+/* Keyboard focus: a visible ring on every interactive element (design audit step 3). */
+a:focus-visible, button:focus-visible, .nav-item:focus-visible, .link:focus-visible, [role="tab"]:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px;
+}
+/* Filled buttons are pills with the accent, as in the reference. */
+.btn { border-radius: 999px; background: var(--accent); color: #fff; }
+[data-theme="dark"] .btn { color: #0B0F2B; }

@@ -7,13 +7,9 @@ export interface NavItem { href: string; name: string; /** Pages that share this
  * their pages still exist.
  */
 export const NAV: { label: string; items: NavItem[] }[] = [
-  { label: "Overview", items: [{ href: "/dashboard", name: "Home", tabs: [{ href: "/dashboard", name: "Command center" }, { href: "/copilot", name: "Ask Copilot" }] }] },
-  { label: "Plan", items: [{ href: "/strategy", name: "Plan", tabs: [{ href: "/strategy", name: "Strategy map" }, { href: "/planner", name: "Budget planner" }, { href: "/forecaster", name: "Profit forecaster" }, { href: "/builder", name: "Campaign builder" }] }] },
-  { label: "Analyze", items: [
-    { href: "/attribution", name: "Results", tabs: [{ href: "/attribution", name: "Ads vs real sales" }, { href: "/products", name: "Products" }] },
-    { href: "/competitors", name: "Research", tabs: [{ href: "/competitors", name: "Competitor ads" }, { href: "/seo", name: "SEO & search words" }] },
-  ] },
-  { label: "Setup", items: [{ href: "/connections", name: "Connections" }, { href: "/workspace", name: "Settings" }] },
+  { label: "Overview", items: [{ href: "/dashboard", name: "Home" }] },
+  { label: "Analyze", items: [{ href: "/attribution", name: "Results", tabs: [{ href: "/attribution", name: "Ads vs real sales" }, { href: "/products", name: "Products" }] }] },
+  { label: "Setup", items: [{ href: "/connections", name: "Connections" }, { href: "/strategy", name: "Money" }, { href: "/workspace", name: "Settings" }] },
 ];
 
 /** The sidebar entry a path belongs to, if any. */
