@@ -22,6 +22,7 @@ export function friendlyAiError(e: unknown): string {
     case "blocked": return "The AI declined this request. Try rephrasing it.";
     case "invalid_output": return "The AI's answer could not be verified, so it was not shown. Try again.";
     case "timeout": case "unavailable": return "The AI service did not respond. Try again in a moment.";
+    case "bad_request": return "The AI service refused this request (a setup problem on our side, not an outage). It has been logged; retrying will not help until it is fixed.";
     default: return "The AI is temporarily unavailable. Try again later.";
   }
 }

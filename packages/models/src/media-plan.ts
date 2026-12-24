@@ -215,7 +215,8 @@ export const MEDIA_SCHEMA = {
   type: "object",
   properties: {
     summary: S(700),
-    campaigns: { type: "array", maxItems: 12, items: { type: "object", properties: {
+    // Vertex AI refuses this schema as too complex with 12 campaigns of nested lists; 8 is accepted and enough for one plan.
+    campaigns: { type: "array", maxItems: 8, items: { type: "object", properties: {
       channel: CH, name: S(80), objective: S(120), structure: S(300), targeting: { type: "array", maxItems: 15, items: S(120) }, creative: { type: "array", maxItems: 5, items: S(200) },
       bidding: S(200), dailyBudget: { type: "number" }, kpi: S(160), scaleRule: S(200), stopRule: S(200),
     }, required: ["channel", "name", "objective", "structure", "targeting", "creative", "bidding", "dailyBudget", "kpi", "scaleRule", "stopRule"] } },
