@@ -18,3 +18,4 @@ export * from "./search";
 export * from "./strategy";
 export * from "./vat";
 export * from "./trend";
+export * from "./signals";

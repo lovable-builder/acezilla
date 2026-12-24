@@ -6,7 +6,7 @@ import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/component
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 
 export const dynamic = "force-dynamic";
-const ALL_SOURCES = ["google_keywords", "meta_ad_library", "wikipedia_views", "tiktok_own_ads"] as const;
+const ALL_SOURCES = ["google_trends", "wikipedia_views", "news_pl", "youtube", "google_keywords", "meta_ad_library", "tiktok_own_ads"] as const;
 
 export default async function Category({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -20,6 +20,8 @@ export default async function Category({ params }: { params: Promise<{ slug: str
     supabase.from("budget_recommendations").select("id,platform,suggested_shift_pct,status").eq("category_id", c.id).order("week", { ascending: false }).limit(5),
     supabase.from("prediction_accuracy").select("hit").eq("category_id", c.id),
   ]);
+  const { data: sig } = await supabase.from("trend_signals").select("detail").eq("category_id", c.id).eq("source", "google_trends").order("week", { ascending: false }).limit(1);
+  const suggestions = ((sig?.[0]?.detail as { suggestions?: string[] } | undefined)?.suggestions ?? []).slice(0, 8);
   const used = new Map((latest?.rationale.sources ?? []).map((s) => [s.source as string, s]));
   const hits = acc ?? [];
   return (
@@ -46,11 +48,14 @@ export default async function Category({ params }: { params: Promise<{ slug: str
           return (
             <div key={s} className="rowline">
               <span><b>{meta.name}</b> <span className={`tag${meta.own ? " own" : ""}`}>{meta.own ? "Your ads, not the market" : "Market"}</span></span>
-              <span className="tabnum">{u ? `score ${u.score} · ${u.weeks} weeks of data` : <span className="muted">{s === "google_keywords" ? "Not connected: reconnect Google Ads" : s === "meta_ad_library" ? "Not connected: needs Meta Ad Library approval" : s === "tiktok_own_ads" ? "No campaign names match this niche's keywords" : "No data"}</span>}</span>
+              <span className="tabnum">{u ? `score ${u.score} · ${u.weeks} weeks of data` : <span className="muted">{s === "google_trends" ? "Waiting for the next weekly run, or Google blocked it" : s === "news_pl" ? "Too little Polish news about this niche" : s === "youtube" ? "Needs a YouTube API key (free)" : s === "google_keywords" ? "Not connected: reconnect Google Ads" : s === "meta_ad_library" ? "Not connected: needs Meta Ad Library approval" : s === "tiktok_own_ads" ? "No campaign names match this niche's keywords" : "No data"}</span>}</span>
             </div>
           );
         })}
       </section>
+      {suggestions.length > 0 && (
+        <section className="panel"><h3>What people type into Google in Poland</h3><div className="tags">{suggestions.map((k) => <span key={k} className="tag">{k}</span>)}</div></section>
+      )}
       <div className="grid2">
         <section className="panel"><h3>Tracked words</h3><div className="tags">{c.keywords.map((k) => <span key={k} className="tag">{k}</span>)}</div><Link href="/setup" className="link">Edit in Setup</Link></section>
         <section className="panel"><h3>Budget drafts</h3>

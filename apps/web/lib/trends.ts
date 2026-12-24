@@ -4,6 +4,7 @@ import {
   actualDirection, addWeeks, buildAttribution, buildDashboard, composite, confidenceOf, directionOf, scoreSeries, suggestShifts, targets, weekStart,
   type Confidence, type Direction, type SignalScore, type SignalSource,
 } from "@acezilla/models";
+import { googleSuggestions, googleTrendsWeekly, newsWeekly, youtubeWeekly } from "@/lib/signals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadAdRows, loadOrders, loadVatRate } from "@/lib/data";
 
@@ -60,11 +61,13 @@ async function wikipediaWeekly(articles: string[], from: string, to: string): Pr
   const out: Series = new Map();
   const ymd = (d: string) => d.replaceAll("-", "");
   await Promise.all(articles.map(async (title) => {
-    for (const project of ["en.wikipedia", "pl.wikipedia"]) {
-      if (project === "pl.wikipedia") continue; // only English titles are seeded; Polish ones can be added later
+    // "pl:Taśma_LED" reads the Polish Wikipedia; a plain title reads the English one.
+    const project = title.startsWith("pl:") ? "pl.wikipedia" : "en.wikipedia";
+    const name = title.replace(/^(pl|en):/, "");
+    {
       try {
-        const res = await fetch(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/${project}/all-access/user/${encodeURIComponent(title)}/daily/${ymd(from)}/${ymd(to)}`, { headers: { "User-Agent": "acezilla-trends/1.0" }, next: { revalidate: 3600 } });
-        if (!res.ok) continue;
+        const res = await fetch(`https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/${project}/all-access/user/${encodeURIComponent(name)}/daily/${ymd(from)}/${ymd(to)}`, { headers: { "User-Agent": "acezilla-trends/1.0" }, next: { revalidate: 3600 } });
+        if (!res.ok) return;
         const json = (await res.json()) as { items?: { timestamp: string; views: number }[] };
         for (const it of json.items ?? []) {
           const day = `${it.timestamp.slice(0, 4)}-${it.timestamp.slice(4, 6)}-${it.timestamp.slice(6, 8)}`;
@@ -178,16 +181,25 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
   let scoreCount = 0;
   const latestByCat = new Map<string, WeekScore>();
   for (const c of cats) {
-    const wiki = c.wiki_articles.length ? await wikipediaWeekly(c.wiki_articles, from, addWeeks(lastWeek, 1)) : new Map();
+    let bySource: Partial<Record<SignalSource, Series>>;
+    const kw = c.keywords.filter((k) => /\s/.test(k) || k.length > 5);
+    const [wiki, trends, news, yt] = await Promise.all([
+      c.wiki_articles.length ? wikipediaWeekly(c.wiki_articles, from, addWeeks(lastWeek, 1)) : Promise.resolve(new Map() as Series),
+      googleTrendsWeekly(kw),
+      newsWeekly(kw, lastWeek),
+      youtubeWeekly(kw, lastWeek),
+    ]);
     const own = ownAdsWeekly(adRows, c.id, classify);
-    const inputs = ([{ source: "wikipedia_views", series: wiki }, { source: "tiktok_own_ads", series: own }] as { source: SignalSource; series: Series }[]).filter((i) => i.series.size > 0);
+    bySource = { wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
+    const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
+    const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
     const hist = scoreHistory(inputs, lastWeek);
     if (!hist.length) continue;
     await admin.from("trend_scores").upsert(hist.map((h) => ({ workspace_id: workspaceId, category_id: c.id, week: h.week, composite_score: h.score, direction: h.direction, confidence: h.confidence, sources_used: h.sources.length, rationale: { sources: h.sources } })), { onConflict: "category_id,week" });
     const last = hist.at(-1)!;
     latestByCat.set(c.id, last);
     scoreCount += hist.length;
-    await admin.from("trend_signals").upsert(last.sources.map((s) => ({ workspace_id: workspaceId, category_id: c.id, week: last.week, source: s.source, raw_value: seriesValues(s.source === "wikipedia_views" ? wiki : own, last.week, 1)[0] ?? 0, normalized_score: s.score, detail: { weeks: s.weeks } })), { onConflict: "category_id,week,source" });
+    await admin.from("trend_signals").upsert(last.sources.map((s) => ({ workspace_id: workspaceId, category_id: c.id, week: last.week, source: s.source, raw_value: seriesValues(bySource[s.source] ?? new Map(), last.week, 1)[0] ?? 0, normalized_score: s.score, detail: { weeks: s.weeks, ...(s.source === "google_trends" ? { suggestions } : {}) } })), { onConflict: "category_id,week,source" });
   }
 
   // Draft budget ideas from the latest week. Return per platform is account-wide (campaigns are not split by category yet).
