@@ -117,14 +117,14 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
           <p className="muted">{ads.length ? "No ad matches these filters." : <>No ads read yet. In the <Link href="/trends/explore">Keyword explorer</Link>, tick Meta or TikTok ads in Poland when you check a keyword.</>}</p>
         ) : view === "ads" ? (
           <table className="t ca-table">
-            <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">Found for</th><th style={{ textAlign: "left" }}>Shown since</th><th className="num">Days running</th>{shown.some((a) => a.reach) && <th className="num ca-opt">Reach</th>}<th className="ca-opt" /></tr></thead>
+            <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">Found for</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th>{shown.some((a) => a.reach) && <th className="num ca-opt">Reach</th>}<th className="ca-opt" /></tr></thead>
             <tbody>
               {(slice as CompetitorAd[]).map((a) => (
                 <tr key={`${a.platform}-${a.id}`}>
                   <td><b>{a.url ? <a href={a.url} target="_blank" rel="noopener noreferrer nofollow">{a.advertiser}</a> : a.advertiser}</b></td>
                   <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{PLATFORM_NAME[a.platform]}</span></td>
                   <td style={{ textAlign: "left" }} className="muted ca-opt">{a.keywords.slice(0, 3).join(", ")}{a.keywords.length > 3 ? ` +${a.keywords.length - 3}` : ""}</td>
-                  <td style={{ textAlign: "left" }} className="tabnum">{a.started ?? "—"}{a.ended ? <small className="muted"> to {a.ended}</small> : null}</td>
+                  <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}{a.ended ? <small className="muted"> to {a.ended}</small> : null}</td>
                   <td className="num"><span className="ca-days"><i><s style={{ width: `${Math.min(100, ((a.daysRunning ?? 0) / maxDays) * 100)}%` }} /></i><b className="tabnum">{a.daysRunning === null ? "—" : int(a.daysRunning)}</b></span></td>
                   {shown.some((x) => x.reach) && <td className="num tabnum ca-opt">{a.reach ?? "—"}</td>}
                   <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
