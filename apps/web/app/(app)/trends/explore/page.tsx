@@ -9,7 +9,7 @@ import { MARKET_NAME, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
 import { DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
-import { AutoRefresh } from "@/components/seo/auto-refresh";
+import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
 
@@ -24,28 +24,47 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
   const { data: checks } = await supabase.from("keyword_check").select("id,keyword,demand,verdict,checked_at").eq("workspace_id", current.id).order("checked_at", { ascending: false }).limit(50);
   const list = checks ?? [];
   const sel = list.find((c) => c.id === k) ?? (k ? undefined : list[0]);
+  const cats = await ensureCategories(supabase, current.id);
 
   let detail: React.ReactNode = null;
   if (sel) {
     const keyword = sel.keyword as string;
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
-    const [{ market, products, scanned }, cats, { data: waiting }] = await Promise.all([
+    const [{ market, products, scanned }, { data: reqs }, { data: snaps }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
-      ensureCategories(supabase, current.id),
-      supabase.from("scan_request").select("marketplace,status").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).in("status", ["pending", "claimed"]),
+      supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
+      supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
     ]);
     const potential = keywordPotential(stats, market, demand);
     const verdict = parseVerdict(sel.verdict);
-    const pendingScans = (waiting ?? []).map((w) => MARKET_NAME[w.marketplace as Market] ?? String(w.marketplace));
+    // The newest request per site from this check (or still running): that is what the progress bar follows.
+    const since = new Date(sel.checked_at as string).getTime() - 10 * 60000;
+    const scanRows: ScanRow[] = [];
+    for (const r of reqs ?? []) {
+      if (scanRows.some((x) => x.marketplace === r.marketplace)) continue;
+      const open = r.status === "pending" || r.status === "claimed";
+      if (!open && new Date(r.created_at as string).getTime() < since) continue;
+      const snap = (snaps ?? []).find((n) => n.marketplace === r.marketplace && n.scanned_at >= (r.created_at as string));
+      scanRows.push({ marketplace: r.marketplace as string, label: MARKET_NAME[r.marketplace as Market] ?? String(r.marketplace), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
+    }
+    const ORDER = ["allegro", "aliexpress", "amazon", "meta_ads", "google_ads", "tiktok"];
+    scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
+    const best = [...market.shops].sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
     detail = (
       <>
-        <AutoRefresh active={pendingScans.length > 0} every={8000} />
         <header className="az-pagehead">
           <div><div className="eyebrow">Checked {ago(sel.checked_at as string)}</div><h2 className="az-kw">{keyword}</h2></div>
-          <div className="inline-actions"><Link className="btn btn-sm" href={`/plan?s=keyword:${sel.id as string}`}>Media plan</Link><TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} /><DeleteCheckButton id={sel.id as string} keyword={keyword} /></div>
+          <div className="inline-actions"><Link className="btn btn-sm" href={`/plan?s=keyword:${sel.id as string}`}>Media plan & budget</Link><TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} /><DeleteCheckButton id={sel.id as string} keyword={keyword} /></div>
         </header>
-        {pendingScans.length > 0 && <div className="note-bar">Scanning {pendingScans.join(", ")} in your Chrome… results appear here by themselves (keep Chrome open with the acezilla scanner).</div>}
+        <div className="az-kpis">
+          <div className="az-kpi"><span>Google interest, last 12 weeks</span><b className="tabnum">{stats.recent === null ? "—" : `${Math.round(stats.recent)}/100`}</b><small className="muted">{stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small></div>
+          <div className="az-kpi"><span>Growth vs a year ago</span><b className={`tabnum ${stats.growthPct === null ? "" : stats.growthPct >= 0 ? "pos" : "neg"}`}>{stats.growthPct === null ? "—" : `${stats.growthPct >= 0 ? "+" : ""}${stats.growthPct}%`}</b><small className="muted">{stats.peakMonth !== null ? `peaks in ${monthName(stats.peakMonth)}` : "not enough history"}</small></div>
+          <div className="az-kpi"><span>Best marketplace</span><b className="tabnum">{best && best.topPieces !== null ? `${int(best.topPieces)} pcs` : "—"}</b><small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small></div>
+          <div className="az-kpi"><span>Meta ads running</span><b className="tabnum">{market.metaAds === null ? "—" : int(market.metaAds)}</b><small className="muted">{market.metaAds === null ? "scan Meta to see" : "competitors advertising in Poland"}</small></div>
+        </div>
+
+        <ScanProgress rows={scanRows} keyword={keyword} />
 
         <div className="az-grid-main">
           <section className="card az-potential">
@@ -133,14 +152,20 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
             const score = (c.verdict as { score?: number } | null)?.score;
             return (
               <span key={c.id as string} className={`az-hchip${sel?.id === c.id ? " on" : ""}`}>
-                <Link href={`/trends/explore?k=${c.id}`}>{c.keyword as string}{typeof score === "number" ? <b className="tabnum">{score}</b> : null}</Link>
+                <Link href={`/trends/explore?k=${c.id}`}>{c.keyword as string}{typeof score === "number" ? <b className={`tabnum az-hs-${score >= 65 ? "good" : score >= 45 ? "mid" : "low"}`}>{score}</b> : null}</Link>
                 <DeleteCheckButton id={c.id as string} keyword={c.keyword as string} compact />
               </span>
             );
           })}
         </div>
       )}
-      {detail}
+      {detail ?? (
+        <section className="card az-empty">
+          <h3>Start with one of your niche keywords</h3>
+          <p className="muted">Each check shows Google demand at once; the marketplace scans follow in your Chrome within a minute or two.</p>
+          <div className="az-tagcloud">{cats.flatMap((c) => c.keywords).slice(0, 16).map((k) => <Link key={k} href={`/trends/explore?q=${encodeURIComponent(k)}`} className="az-tagchip"><b>{k}</b></Link>)}</div>
+        </section>
+      )}
     </>
   );
 }

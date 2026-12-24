@@ -1,0 +1,126 @@
+"use client";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { rescanKeyword } from "@/app/(app)/trends/explore/actions";
+import { useRouter } from "next/navigation";
+
+export interface ScanRow { marketplace: string; label: string; status: "pending" | "claimed" | "done" | "failed"; startedAt: string | null; error: string | null; read: number | null; total: number | null }
+type Live = { status: { text: string; at: number } | null; current: { keyword: string; marketplace: string; at: number; waitUntil: number | null } | null; cooldownUntil: number | null; version: string };
+
+const finished = (r: ScanRow) => r.status === "done" || r.status === "failed";
+
+/** Ask the scanner extension (if it runs in this Chrome) to start now instead of at its next check. */
+export function wakeScanner() { window.postMessage({ source: "acezilla", type: "scan-now" }, window.location.origin); }
+
+/**
+ * Live scan progress for one keyword: a completion bar, one line per site, and what the scanner extension in this Chrome is doing
+ * this second. The page refreshes itself until every site has finished.
+ */
+const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }];
+
+export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: string }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [note, setNote] = useState<string | null>(null);
+  const queue = (markets: string[]) => start(async () => {
+    const r = await rescanKeyword(keyword, markets);
+    setNote(r.ok ? null : r.message);
+    wakeScanner();
+    router.refresh();
+  });
+  const [live, setLive] = useState<Live | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const seen = useRef(false);
+  const open = rows.filter((r) => !finished(r)).length;
+
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== window || !e.data || e.data.source !== "acezilla-scanner") return;
+      seen.current = true; setMissing(false);
+      if (e.data.type === "status") setLive({ status: e.data.status, current: e.data.current, cooldownUntil: e.data.cooldownUntil, version: e.data.version });
+      else setLive((l) => l ?? { status: null, current: null, cooldownUntil: null, version: e.data.version });
+    };
+    window.addEventListener("message", on);
+    window.postMessage({ source: "acezilla", type: "hello" }, window.location.origin);
+    const t = setTimeout(() => { if (!seen.current) setMissing(true); }, 2500);
+    return () => { window.removeEventListener("message", on); clearTimeout(t); };
+  }, []);
+
+  useEffect(() => { if (open > 0) wakeScanner(); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const r = setInterval(() => router.refresh(), 4000);
+    const c = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(r); clearInterval(c); };
+  }, [open, router]);
+
+  const missing2 = SITES.filter((x) => !rows.some((r) => r.marketplace === x.id));
+  if (!rows.length) return (
+    <section className="card sp">
+      <div className="sp-head"><div><h3>Marketplace scans</h3><p className="muted">Not scanned for this check. Pick a site to see real sales and ads.</p></div></div>
+      <div className="inline-actions">{SITES.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>Scan {x.label}</button>)}<button className="btn btn-sm" disabled={busy} onClick={() => queue(SITES.map((x) => x.id))}>Scan all</button></div>
+      {note && <p className="muted">{note}</p>}
+    </section>
+  );
+  const failedSites = rows.filter((r) => r.status === "failed").map((r) => r.marketplace);
+  const done = rows.length - open;
+  const ok = rows.filter((r) => r.status === "done").length;
+  const pct = Math.round((done / rows.length) * 100);
+  const cur = live?.current && live.current.keyword.toLowerCase() === keyword.toLowerCase() ? live.current : null;
+  const other = live?.current && !cur ? live.current : null;
+  const paused = live?.cooldownUntil && live.cooldownUntil > now ? live.cooldownUntil : null;
+
+  return (
+    <section className="card sp">
+      <div className="sp-head">
+        <div>
+          <h3>{open ? "Scanning marketplaces" : "Scan finished"}</h3>
+          <p className="muted tabnum">{done} of {rows.length} sites finished{ok < done ? ` · ${done - ok} failed` : ""}</p>
+        </div>
+        <div className="inline-actions">
+          {failedSites.length > 0 && <button className="btn btn-sm" disabled={busy} onClick={() => queue(failedSites)}>{busy ? "Queuing…" : `Retry ${failedSites.length === 1 ? "failed site" : `${failedSites.length} failed`}`}</button>}
+          {!open && !failedSites.length && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue(rows.map((r) => r.marketplace))}>Scan again</button>}
+          <b className="sp-pct tabnum">{pct}%</b>
+        </div>
+      </div>
+      <div className="sp-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <s className="sp-ok" style={{ width: `${(ok / rows.length) * 100}%` }} />
+        <s className="sp-fail" style={{ width: `${((done - ok) / rows.length) * 100}%` }} />
+        {open > 0 && <s className="sp-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
+      </div>
+      <ul className="sp-list">
+        {rows.map((r) => {
+          const scanning = r.status === "claimed" && (r.startedAt || cur?.marketplace === r.marketplace);
+          const waitingGap = cur?.marketplace === r.marketplace && cur.waitUntil && cur.waitUntil > now ? Math.ceil((cur.waitUntil - now) / 1000) : null;
+          const state = r.status === "done" ? "ok" : r.status === "failed" ? "fail" : scanning ? "run" : "wait";
+          return (
+            <li key={r.marketplace} className={`sp-${state}`}>
+              <span className="sp-dot" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "!" : ""}</span>
+              <b>{r.label}</b>
+              <span className="muted sp-msg">
+                {r.status === "failed" && <button className="btn btn-sm btn-ghost sp-retry" disabled={busy} onClick={() => queue([r.marketplace])}>Retry</button>}
+                {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" ? "active ads" : "offers"} on the site` : ""}`
+                  : r.status === "failed" ? (r.error ?? "Failed")
+                  : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`
+                  : scanning ? "Reading the page now…"
+                  : r.status === "claimed" ? "Picked up by the scanner, in line"
+                  : "Waiting for the scanner"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {missing2.length > 0 && <div className="sp-add"><span className="muted">Also scan:</span>{missing2.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>+ {x.label}</button>)}</div>}
+      {note && <p className="muted">{note}</p>}
+      {open > 0 && (
+        <p className="sp-foot muted">
+          {missing ? <>The scanner extension isn&apos;t answering in this browser. Open this page in the Chrome where the <a href="/connections/scanner">acezilla scanner</a> (v0.6 or newer) is installed; scans resume there.</>
+            : paused ? `The scanner is paused after a block signal until ${new Date(paused).toLocaleTimeString()}.`
+            : other ? `The scanner is finishing "${other.keyword}" first.`
+            : live?.status ? `Scanner: ${live.status.text}`
+            : "Waking the scanner…"}
+        </p>
+      )}
+    </section>
+  );
+}

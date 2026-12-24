@@ -2,8 +2,9 @@
 // For each one it opens the Allegro search in a background tab of THIS browser, reads the result cards, and sends them back.
 // It is deliberately slow and stops at the first sign of a block.
 
-const POLL_MIN = 5
-const GAP_MS = [20000, 45000] // pause between two searches
+const POLL_MIN = 1 // a cheap check; the acezilla page also wakes the scanner the moment you search
+const GAP_MS = [20000, 40000] // pause between two searches on the SAME site
+const SWITCH_MS = [2000, 5000] // pause when the next search is on a different site
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
@@ -23,10 +24,12 @@ chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('poll', { peri
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('poll', { periodInMinutes: POLL_MIN, when: Date.now() + 5000 }))
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll' || a.name === 'again') poll() })
 chrome.runtime.onMessage.addListener((msg, _s, send) => {
-  if (msg && msg.type === 'POLL_NOW') { poll().then(() => send({ ok: true })); return true }
+  if (msg && msg.type === 'POLL_NOW') { if (running) { again = true; send({ ok: true, busy: true }); return false } poll().then(() => send({ ok: true })); return true }
 })
 
 let running = false
+let again = false // a wake-up arrived mid-batch: look again as soon as this batch ends
+const lastAt = {} // marketplace -> time its last page was opened
 
 async function api(path, init) {
   const { baseUrl, token } = await get(['baseUrl', 'token'])
@@ -46,16 +49,24 @@ async function poll() {
     if (st.cooldownUntil && st.cooldownUntil > Date.now()) return status(`Paused after a block signal until ${new Date(st.cooldownUntil).toLocaleTimeString()}`)
     const today = new Date().toISOString().slice(0, 10)
     let day = st.day && st.day.date === today ? st.day : { date: today, count: 0 }
-    const { requests } = await api('/api/ingest/scan-requests')
+    const { requests, more } = await api('/api/ingest/scan-requests')
     if (!requests.length) return status('Nothing waiting')
-    // The server hands out three at a time: come back soon for the rest instead of waiting for the next 5-minute tick.
-    if (requests.length >= 3) chrome.alarms.create('again', { when: Date.now() + 60000 })
+    // The server hands out a few at a time: come straight back for the rest.
+    if (more) again = true
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i]
       if (day.count >= DAY_CAP) { await report(r.id, false, 'Daily limit reached, try tomorrow'); continue }
-      if (i > 0) await sleep(rand(GAP_MS))
+      // Slow on the same site (like a person), quick when switching to another site.
+      const since = Date.now() - (lastAt[r.marketplace] || 0)
+      const gap = rand(GAP_MS)
+      await set({ current: { keyword: r.keyword, marketplace: r.marketplace, at: Date.now(), waitUntil: since < gap ? Date.now() + gap - since : null } })
+      if (since < gap) await sleep(gap - since)
+      else if (i > 0) await sleep(rand(SWITCH_MS))
       day.count++
-      await set({ day })
+      await set({ day, current: { keyword: r.keyword, marketplace: r.marketplace, at: Date.now(), waitUntil: null } })
+      await status(`Scanning "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}…`)
+      started(r.id)
+      lastAt[r.marketplace] = Date.now()
       const out = await scan(r.keyword, r.marketplace)
       if (out.blocked) {
         await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
@@ -68,7 +79,15 @@ async function poll() {
     }
   } catch (e) {
     await status(`Error: ${e && e.message ? e.message : e}`)
-  } finally { running = false }
+  } finally {
+    running = false
+    await set({ current: null })
+    if (again) { again = false; setTimeout(poll, 1500) }
+  }
+}
+
+function started(requestId) {
+  api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId, stage: 'started' }) }).catch(() => {})
 }
 
 async function report(requestId, ok, error) {
@@ -104,8 +123,15 @@ async function scan(keyword, marketplace) {
     if (!loaded) return { blocked: false, offers: [], offerTotal: null }
     // Let the cards render like a person waiting for the page; the ad and trend pages are slower to fill in.
     await sleep(page ? 7000 + Math.random() * 4000 : 3000 + Math.random() * 3000)
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing })
-    return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
+    const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
+    // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
+    for (let attempt = 0; ; attempt++) {
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func })
+      const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
+      if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) return r
+      await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollBy({ top: window.innerHeight * 1.5, behavior: 'smooth' }) })
+      await sleep(3500 + Math.random() * 2500)
+    }
   } catch (e) {
     return { blocked: false, offers: [], offerTotal: null }
   } finally {
@@ -237,7 +263,9 @@ function readAliExpress() {
     })
     if (offers.length >= 48) break
   }
-  return { blocked: false, offers, offerTotal: null }
+  // An honest "nothing ships from Poland for this" is a reading (zero), not a failure.
+  if (!offers.length && /Nie znaleziono|Brak wynik|nie znaleźliśmy|No results|couldn.t find|did not match any/i.test(text.slice(0, 6000))) return { blocked: false, offers, offerTotal: 0 }
+  return { blocked: false, offers, offerTotal: null, error: offers.length ? undefined : 'AliExpress showed no product cards (the page may still have been loading)' }
 }
 
 // ---- Public ad and trend pages. Each reader runs inside its page and is self-contained. ----

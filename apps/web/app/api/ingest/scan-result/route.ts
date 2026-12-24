@@ -22,6 +22,11 @@ export async function POST(req: Request) {
   const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
   if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
   if (request.status === "done") return NextResponse.json({ ok: true });
+  // The scanner opened the page: the app shows it as "scanning now".
+  if (body.stage === "started") {
+    await admin.from("scan_request").update({ started_at: new Date().toISOString() }).eq("id", request.id).eq("status", "claimed");
+    return NextResponse.json({ ok: true });
+  }
 
   if (body.ok !== true) {
     await admin.from("scan_request").update({ status: "failed", error: String(body.error ?? "Scan failed").slice(0, 200), completed_at: new Date().toISOString() }).eq("id", request.id);

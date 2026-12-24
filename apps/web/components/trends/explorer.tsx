@@ -1,5 +1,6 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
 import { checkKeyword, deleteCheck, deleteScans, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 
@@ -13,6 +14,9 @@ const MARKETS = [
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
   const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads"]);
+  // Remember which sites you like to scan.
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);
+  const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem("az-scan-markets", JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -22,6 +26,7 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
     start(async () => {
       const r = await checkKeyword(q, markets);
       if (!r.ok) { setMsg(r.message); return; }
+      if (markets.length) wakeScanner();
       router.push(`/trends/explore?k=${r.id}`);
       router.refresh();
     });
@@ -31,12 +36,12 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type any product keyword, e.g. wentylator sufitowy z pilotem" aria-label="Keyword" maxLength={80} autoFocus />
-        <button className="btn" disabled={pending || q.trim().length < 2}>{pending ? "Checking Google…" : "Check potential"}</button>
+        <button className="btn" disabled={pending || q.trim().length < 2}>{pending ? "Reading 5 years of Google…" : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
         <span className="muted">Also scan:</span>
         {MARKETS.map((m) => (
-          <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => setMarkets((s) => (e.target.checked ? [...s, m.id] : s.filter((x) => x !== m.id)))} />{m.label}</label>
+          <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>
         ))}
       </div>
       {msg && <p className="flash flash-err" role="alert">{msg}</p>}

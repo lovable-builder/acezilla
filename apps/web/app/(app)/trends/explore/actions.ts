@@ -117,3 +117,24 @@ export async function trackInNiche(keyword: string, categoryId: string): Promise
     return { ok: true, message: `Now tracked in ${cat.name}` };
   } catch (e) { return fail(e, "Could not add it"); }
 }
+
+/**
+ * Queues the scanner again for one keyword on the given sites (a failed one, a site you skipped, or all of them for fresh numbers).
+ * Results are stored under the same keyword, so they show up on that keyword's page by themselves.
+ */
+export async function rescanKeyword(rawKeyword: string, markets: string[]): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const keyword = normKeyword(rawKeyword);
+    const pick = SCAN_MARKETS.filter((m) => markets.includes(m));
+    if (keyword.length < 2 || !pick.length) return { ok: false, message: "Nothing to scan." };
+    const admin = createAdminClient();
+    const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
+    if ((waiting ?? []).length >= 40) return { ok: false, message: "40 scans are already waiting. Let the scanner catch up first." };
+    const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+    const rows = pick.filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: workspace.id, category_id: null, keyword, marketplace }));
+    if (rows.length) await admin.from("scan_request").insert(rows);
+    revalidatePath("/trends/explore");
+    return { ok: true, message: rows.length ? "Queued" : "Already in the queue" };
+  } catch (e) { return fail(e, "Could not queue the scan"); }
+}

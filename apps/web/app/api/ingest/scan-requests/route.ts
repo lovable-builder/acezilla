@@ -4,6 +4,22 @@ import { workspaceForToken } from "@/lib/scanner";
 
 export const dynamic = "force-dynamic";
 const STALE_CLAIM_MIN = 10;
+const BATCH = 6;
+type QueueRow = { id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string };
+
+/**
+ * What you searched in the Keyword explorer (no niche) goes before the background niche scans, oldest first within each.
+ * The batch is then ordered round-robin across sites, so the scanner can move to another site quickly instead of waiting
+ * out the polite pause between two pages of the same site.
+ */
+function pickBatch(queue: QueueRow[], n: number): QueueRow[] {
+  const sorted = [...queue].sort((a, b) => Number(a.category_id !== null) - Number(b.category_id !== null) || a.created_at.localeCompare(b.created_at)).slice(0, n);
+  const bySite = new Map<string, QueueRow[]>();
+  for (const r of sorted) bySite.set(r.marketplace, [...(bySite.get(r.marketplace) ?? []), r]);
+  const out: QueueRow[] = [];
+  while (out.length < sorted.length) for (const list of bySite.values()) { const r = list.shift(); if (r) out.push(r); }
+  return out;
+}
 
 /** The browser scanner asks what to look up. It gets at most a few keywords at a time and they are marked as taken. */
 export async function GET(req: Request) {
@@ -17,8 +33,9 @@ export async function GET(req: Request) {
   }
   // A claim that was never finished (Chrome closed mid-scan) goes back in the queue.
   await admin.from("scan_request").update({ status: "pending", claimed_at: null }).eq("workspace_id", ws).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
-  const { data } = await admin.from("scan_request").select("id,keyword,marketplace").eq("workspace_id", ws).eq("status", "pending").order("created_at").limit(3);
-  const ids = (data ?? []).map((r) => r.id as string);
+  const { data: queue } = await admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at").eq("workspace_id", ws).eq("status", "pending").order("created_at").limit(60);
+  const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
+  const ids = picked.map((r) => r.id);
   if (ids.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", ids);
-  return NextResponse.json({ requests: data ?? [] });
+  return NextResponse.json({ requests: picked.map(({ id, keyword, marketplace }) => ({ id, keyword, marketplace })), more: (queue ?? []).length > picked.length });
 }

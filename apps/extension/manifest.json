@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "acezilla market scanner",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Reads public Allegro search results for your niches, slowly, in your own browser, and sends them to your acezilla workspace.",
   "permissions": ["storage", "alarms", "tabs", "scripting"],
   "host_permissions": ["https://allegro.pl/*", "https://www.allegro.pl/*", "https://www.amazon.pl/*", "https://amazon.pl/*", "https://pl.aliexpress.com/*", "https://www.aliexpress.com/*", "https://www.facebook.com/*", "https://adstransparency.google.com/*", "https://ads.tiktok.com/*", "https://acezilla.vercel.app/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://acezilla.vercel.app/*"], "js": ["bridge.js"], "run_at": "document_idle" }],
   "options_page": "options.html",
   "action": { "default_title": "acezilla scanner", "default_popup": "options.html" }
 }
