@@ -28,6 +28,9 @@ function shopRead(snaps: Snap[], market: string): ShopRead | null {
     const r: ShopRead = { topPieces: units.length ? units.slice(0, 5).reduce((a, b) => a + b, 0) : null, sponsoredShare: s.sponsored_share === null ? null : Number(s.sponsored_share), medianPrice: s.median_price === null ? null : Number(s.median_price), offers: s.offer_total === null ? null : Number(s.offer_total) };
     if (!best || (r.topPieces ?? 0) > (best.topPieces ?? 0)) best = r;
   }
+  // The price is the middle of the keywords' prices, so one odd keyword in a niche can't set it.
+  const prices = [...latest.values()].map((x) => (x.median_price === null ? null : Number(x.median_price))).filter((x): x is number => x !== null && x > 0).sort((a, b) => a - b);
+  if (best && prices.length) best = { ...best, medianPrice: prices.length % 2 ? prices[(prices.length - 1) / 2]! : Math.round(((prices[prices.length / 2 - 1]! + prices[prices.length / 2]!) / 2) * 100) / 100 };
   return best;
 }
 
