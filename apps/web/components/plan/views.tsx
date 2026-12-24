@@ -1,17 +1,115 @@
-import { CHANNEL_NAME, type AdForecast, type BudgetPlan, type ChannelForecast, type ChannelScore, type MediaPlan, type ProductEconomics } from "@acezilla/models";
+import { CHANNEL_NAME, MIN_DAILY, type AdChannel, type AdForecast, type BudgetPlan, type ChannelForecast, type ChannelScore, type MediaPlan, type ProductEconomics } from "@acezilla/models";
 import { int } from "@/lib/format";
 
 const ROLE: Record<ChannelScore["role"], string> = { core: "Core", test: "Test", later: "Later" };
 const ROLE_CLASS: Record<ChannelScore["role"], string> = { core: "prio-high", test: "prio-medium", later: "prio-low" };
 
-export function Ranking({ scores, funded }: { scores: ChannelScore[]; funded: Set<string> }) {
+export type PlatformStatus = { kind: "spend" | "expensive" | "small" | "later"; short: string; amount: number; text: string; daily: number };
+
+/**
+ * One plain-language answer per platform: spend on it, or why not. The four answers are the only ones the plan can give:
+ * spend; skip because a sale costs more in ads than your aim allows; skip because the budget cannot cover its daily minimum;
+ * or later, because the niche shows too little sign of buyers there.
+ */
+export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: AdForecast | null, econ: ProductEconomics, currency: string): Map<AdChannel, PlatformStatus> {
+  const m = (n: number) => `${int(n)} ${currency}`;
+  const keep = econ.price * econ.margin;
+  const limit = econ.price * (econ.targetAcos ?? econ.margin);
+  const out = new Map<AdChannel, PlatformStatus>();
+  for (const c of scores) {
+    const planned = budget.lines.find((l) => l.channel === c.channel);
+    const fl = f?.lines.find((l) => l.channel === c.channel);
+    const name = CHANNEL_NAME[c.channel];
+    if (fl && fl.verdict === "cut") {
+      const cps = fl.cr > 0 ? fl.cpc / fl.cr : Infinity;
+      out.set(c.channel, { kind: "expensive", short: "Skipped: too expensive", amount: 0, daily: 0,
+        text: `One sale on ${name} would cost about ${m(cps)} in ads (${fl.cpc.toFixed(2)} ${currency} per click, and only ${(fl.cr * 100).toFixed(1)}% of clicks buy). Your limit is ${m(limit)} per sale, so its ${m(fl.planned)} is not spent. It starts to pay at ${(econ.price * fl.cr * (econ.targetAcos ?? econ.margin)).toFixed(2)} ${currency} per click or less.` });
+    } else if (fl && fl.spend > 0) {
+      const cps = fl.orders > 0 ? fl.spend / fl.orders : fl.cpc / Math.max(fl.cr, 0.0001);
+      const left = keep - cps;
+      out.set(c.channel, { kind: "spend", short: "Spend", amount: fl.spend, daily: fl.spend / 30,
+        text: `About ${m(fl.spend / 30)} a day. Expect about ${Math.round(fl.orders)} orders worth ${m(fl.sales)}. Each sale costs about ${m(cps)} in ads and you keep ${m(keep)} per order, so each sale ${left >= 0 ? `leaves you ${m(left)}` : `loses ${m(-left)}`}.${fl.spend < fl.planned - 1 ? " Lowered so you don't sell more than your stock." : ""}` });
+    } else if (planned && !f) {
+      out.set(c.channel, { kind: "spend", short: "Spend", amount: planned.monthly, daily: planned.daily, text: `About ${m(planned.daily)} a day.` });
+    } else if (!planned && c.role !== "later") {
+      out.set(c.channel, { kind: "small", short: "Skipped: budget too small", amount: 0, daily: 0,
+        text: `${name} needs at least ${m(MIN_DAILY[c.channel])} a day (${m(MIN_DAILY[c.channel] * 30)} a month) before its results mean anything. The budget goes to the stronger platforms first; raise it to add ${name}.` });
+    } else {
+      out.set(c.channel, { kind: "later", short: "Later", amount: 0, daily: 0,
+        text: `Few signs of buyers for this niche on ${name} yet (score ${c.score} of 100). Look again after more scans.` });
+    }
+  }
+  return out;
+}
+
+/** "Media buying for dummies": what happens to the budget you typed, in sentences, with every platform's answer and its reason. */
+export function MoneyStory({ scores, budget, f, econ, currency, status }: { scores: ChannelScore[]; budget: BudgetPlan; f: AdForecast | null; econ: ProductEconomics; currency: string; status: Map<AdChannel, PlatformStatus> }) {
+  const m = (n: number) => `${int(n)} ${currency}`;
+  const total = budget.monthly;
+  const spending = scores.filter((c) => status.get(c.channel)?.kind === "spend");
+  const spend = f ? f.total.spend : spending.reduce((a, c) => a + (status.get(c.channel)?.amount ?? 0), 0) + budget.reserve;
+  const kept = Math.max(0, total - spend);
+  const best = f?.lines.find((l) => l.spend > 0 && l.planned > (budget.lines.find((b) => b.channel === l.channel)?.monthly ?? 0) + 0.5);
+  const skipped = scores.filter((c) => status.get(c.channel)?.kind !== "spend");
+  return (
+    <div className="ms">
+      <div className="ms-head tabnum">
+        <div><span>Your budget</span><b>{m(total)}</b></div>
+        <div><span>Spend on ads</span><b>{m(spend)}</b></div>
+        <div><span>Stays in your pocket</span><b className={kept > 0 ? "" : "muted"}>{m(kept)}</b></div>
+      </div>
+      <div className="mp-stack ms-bar" role="img" aria-label={`${m(spend)} spent, ${m(kept)} kept`}>
+        {spending.map((c, i) => <span key={c.channel} className={`mp-c${i % 6}`} style={{ width: `${((status.get(c.channel)?.amount ?? 0) / total) * 100}%` }} title={CHANNEL_NAME[c.channel]} />)}
+        {kept > 0 && <span className="ms-kept" style={{ width: `${(kept / total) * 100}%` }} title="Kept" />}
+      </div>
+      <p className="ms-lead">
+        {spending.length === 0
+          ? <>None of the platforms pays for itself at your numbers, so the plan spends nothing. Spending anyway would cost more per sale than you earn. Try a higher price, a better margin, or the "break even" aim.</>
+          : <>Put <b>{m(spend)}</b> on {spending.map((c) => CHANNEL_NAME[c.channel]).join(" and ")}{kept > 0 ? <>. Keep <b>{m(kept)}</b>: the other platforms would cost more per sale than you earn, or your stock would run out, so that money is not spent. Unspent money is not a loss.</> : <>. That is the whole budget.</>}</>}
+      </p>
+      <ul className="ms-list">
+        {scores.map((c) => { const st = status.get(c.channel)!; const i = spending.indexOf(c); return (
+          <li key={c.channel} className={`ms-${st.kind}`}>
+            <div className="ms-row">
+              <b>{i >= 0 && <span className={`mp-dot mp-c${i % 6}`} />}{CHANNEL_NAME[c.channel]}</b>
+              <span className={`ms-tag ms-tag-${st.kind}`}>{st.short}</span>
+              <b className="ms-amt tabnum">{st.kind === "spend" ? `${m(st.amount)} / month` : "0"}</b>
+            </div>
+            <p className="tabnum">{st.text}{best && best.channel === c.channel && budget.reserve > 0 ? ` Includes ${m(budget.reserve)} of reserve: hold it for the first 2 weeks, then give it to whichever platform brings the cheapest sales.` : ""}</p>
+          </li>
+        ); })}
+      </ul>
+      {skipped.length > 0 && <p className="muted ms-foot">“Skipped” is the plan protecting your money, not an error. Change your answers (price, costs, aim or budget) and the platforms come back as soon as they pay.</p>}
+    </div>
+  );
+}
+
+/** The words a media buyer uses, one line each. */
+export function Glossary({ econ, currency }: { econ: ProductEconomics; currency: string }) {
+  const keep = econ.price * econ.margin;
+  const limit = econ.price * (econ.targetAcos ?? econ.margin);
+  const rows: [string, string][] = [
+    ["CPC", "Cost per click: what the platform charges each time someone clicks your ad."],
+    ["Conversion rate", "Out of 100 clicks, how many buy. 2% means 2 orders from 100 clicks."],
+    ["Cost per sale", `CPC ÷ conversion rate. 1 ${currency} per click at 2% = 50 ${currency} of ads for one order.`],
+    ["You keep per order", `Price minus product, shipping and fees: ${int(keep)} ${currency} for you. A sale may never cost more than this in ads.`],
+    ["Your limit", `The most you allow one sale to cost, set by your aim: ${int(limit)} ${currency}. Platforms above it are skipped.`],
+    ["ROAS", `Ad sales ÷ ad spend. 4x = 4 ${currency} of sales for every 1 ${currency} of ads.`],
+    ["ACOS", "Ad spend ÷ ad sales, the same as ROAS turned upside down. 25% ACOS = 4x ROAS."],
+    ["TACOS", "Ad spend ÷ all your sales, with and without ads. Shows what ads cost the whole shop."],
+    ["Reserve", "10% kept back in the first month, then moved to whichever platform sells cheapest."],
+  ];
+  return <dl className="ms-gloss">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className="tabnum">{v}</dd></div>)}</dl>;
+}
+
+export function Ranking({ scores, funded, status }: { scores: ChannelScore[]; funded: Set<string>; status?: Map<AdChannel, PlatformStatus> }) {
   return (
     <ol className="mp-rank">
       {scores.map((c, i) => (
-        <li key={c.channel} className={funded.has(c.channel) ? "" : "mp-off"}>
+        <li key={c.channel} className={(status ? status.get(c.channel)?.kind === "spend" : funded.has(c.channel)) ? "" : "mp-off"}>
           <span className="mp-n tabnum">{i + 1}</span>
           <div className="mp-body">
-            <div className="mp-head"><b>{CHANNEL_NAME[c.channel]}</b><span className={`prio ${ROLE_CLASS[c.role]}`}>{ROLE[c.role]}</span>{!funded.has(c.channel) && <span className="tag">not funded</span>}<span className="mp-score tabnum">{c.score}</span></div>
+            <div className="mp-head"><b>{CHANNEL_NAME[c.channel]}</b><span className={`prio ${ROLE_CLASS[c.role]}`}>{ROLE[c.role]}</span>{status ? (status.get(c.channel)?.kind !== "spend" && <span className="tag">{status.get(c.channel)?.short}</span>) : !funded.has(c.channel) && <span className="tag">not funded</span>}<span className="mp-score tabnum">{c.score}</span></div>
             <i className="mp-bar"><s style={{ width: `${c.score}%` }} /></i>
             {c.reasons.length > 0 && <ul className="mp-why">{c.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
           </div>
@@ -73,7 +171,7 @@ export function Campaigns({ plan, currency }: { plan: MediaPlan; currency: strin
 }
 
 const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
-const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" }, cut: { label: "Not funded: misses your target", cls: "muted" } };
+const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" }, cut: { label: "Skipped: too expensive", cls: "muted" } };
 
 /** What the budget buys and returns: per platform and in total, against your break-even, plus how much of the catalog it can test. */
 export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEconomics; currency: string }) {

@@ -961,3 +961,36 @@ table.t tbody tr:hover td { background: var(--surface2); }
   .wz-nav .btn { flex: 1; min-width: 0; }
   .wz-adv table { display: block; overflow-x: auto; }
 }
+
+/* Media plan: where the money goes, in plain words */
+.ms { display: flex; flex-direction: column; gap: 14px; }
+.ms-head { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ms-head div { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface2); }
+.ms-head span { font-size: 12.5px; color: var(--ink3); }
+.ms-head b { font-size: 22px; font-weight: 650; color: var(--ink); }
+.ms-bar { height: 16px; }
+.ms-kept { background: repeating-linear-gradient(45deg, var(--surface2), var(--surface2) 5px, var(--line2) 5px, var(--line2) 7px); }
+.ms-lead { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink2); }
+.ms-lead b { color: var(--ink); }
+.ms-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.ms-list li { padding: 12px 14px; }
+.ms-list li + li { border-top: 1px solid var(--line); }
+.ms-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ms-row > b:first-child { font-weight: 600; }
+.ms-amt { margin-left: auto; font-weight: 650; }
+.ms-list p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink2); }
+.ms-list li:not(.ms-spend) .ms-amt { color: var(--ink3); }
+.ms-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--surface2); color: var(--ink2); }
+.ms-tag-spend { background: color-mix(in oklab, var(--pos) 16%, var(--surface)); color: var(--pos); }
+.ms-tag-expensive { background: color-mix(in oklab, var(--warn) 18%, var(--surface)); color: var(--ink); }
+.ms-foot { font-size: 13px; margin: 0; }
+.ms-gloss { margin: 0; display: flex; flex-direction: column; }
+.ms-gloss div { padding: 9px 0; }
+.ms-gloss div + div { border-top: 1px solid var(--line); }
+.ms-gloss dt { font-weight: 650; font-size: 13.5px; color: var(--ink); }
+.ms-gloss dd { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink2); }
+@media (max-width: 900px) {
+  .ms-head { grid-template-columns: 1fr 1fr; }
+  .ms-head div:first-child { grid-column: 1 / -1; }
+  .ms-head b { font-size: 19px; }
+}

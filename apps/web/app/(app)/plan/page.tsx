@@ -3,7 +3,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { CHANNEL_NAME, type AdChannel } from "@acezilla/models";
 import { buildPlanContext, clampBudget, computePlan, econQuery, loadMediaPlan, parseScope, readEconomics, scopeKey, type Phase, type Scope } from "@/lib/media-plan";
-import { Campaigns, Forecast, Ranking, Split } from "@/components/plan/views";
+import { Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
 import { WritePlanButton } from "@/components/plan/write-button";
 import { PlanWizard, type WizardDefaults } from "@/components/plan/wizard";
 import { int, x } from "@/lib/format";
@@ -48,6 +48,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   const funded = new Set<string>(budget.lines.map((l) => l.channel));
   const stale = saved && (saved.monthly !== monthly || saved.phase !== phase);
   const key = scopeKey(scope);
+  const status = platformStatus(scores, budget, forecast, e, cur);
 
   // What the step-by-step questions start from: the grey defaults and the blended click estimate.
   const basis = (src: string, why = "") => src === "niche estimate" ? `estimate for this niche: ${why}` : src === "your ads" ? "your last 90 days of ads" : src === "you" ? "your number" : "typical starting numbers (scan this niche to adapt them)";
@@ -79,14 +80,19 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
         <div className="az-kpi"><span>Competitors advertising</span><b className="tabnum">{s.meta?.activeAds ?? s.googleAdvertisers ?? "—"}</b><small className="muted">{s.meta ? `${s.meta.longRunning} Meta ads running 30+ days` : "Scan Meta Ad Library for this"}</small></div>
       </div>
 
+      <section className="card">
+        <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">Each platform: spend on it, or why not</small></div>
+        <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} />
+      </section>
+
       <div className="az-grid-main">
         <section className="card">
-          <div className="az-card-head"><h3>Platform ranking</h3><small className="muted">0–100 from demand, shop sales, competitor ads, price and your own results</small></div>
-          <Ranking scores={scores} funded={funded} />
+          <div className="az-card-head"><h3>Platform ranking</h3><small className="muted">0–100: how strongly this niche shows buyers on each platform</small></div>
+          <Ranking scores={scores} funded={funded} status={status} />
         </section>
         <section className="card">
-          <div className="az-card-head"><h3>Budget split</h3><b className="tabnum">{int(monthly)} {cur}/month</b></div>
-          {budget.lines.length ? <Split budget={budget} currency={cur} /> : <p className="muted">This budget is below every platform's minimum. Raise it.</p>}
+          <div className="az-card-head"><h3>The words, simply</h3></div>
+          <Glossary econ={e} currency={cur} />
         </section>
       </div>
 
