@@ -862,3 +862,14 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mp-radios { display: flex; flex-direction: column; gap: 6px; }
 .mp-radio { flex-direction: row !important; align-items: center; gap: 8px !important; font-size: 13.5px !important; color: var(--ink) !important; cursor: pointer; }
 .mp-radio input { accent-color: var(--accent); }
+.mp-q legend { float: left; width: 100%; padding: 0; margin: 0 0 4px; line-height: 1.35; align-items: flex-start; }
+.mp-q legend + * { clear: both; }
+.mp-qn { margin-top: 1px; }
+.mp-row3, .mp-row2 { align-items: end; }
+.mp-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mp-q label { white-space: normal; }
+.mp-alt { flex-wrap: wrap; }
+.mp-alt span { font-weight: 400; font-size: 11.5px; color: var(--ink3); }
+.mp-radios { gap: 8px; }
+.mp-radio { display: grid !important; grid-template-columns: 16px 1fr; align-items: center; gap: 10px !important; line-height: 1.35; }
+.mp-radio input[type=radio] { width: 16px; height: 16px; margin: 0; padding: 0; flex: none; }

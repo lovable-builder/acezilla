@@ -74,11 +74,11 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
             <fieldset className="mp-q">
               <legend><span className="mp-qn">3</span>What does one order cost you?</legend>
               <div className="mp-row3">
-                <label>Product cost ({cur})<input name="cost" type="number" min={0} step="any" defaultValue={sp.cost ?? ""} placeholder="buy price" className="tabnum" /></label>
-                <label>Shipping + packing<input name="ship" type="number" min={0} step="any" defaultValue={sp.ship ?? ""} placeholder="0" className="tabnum" /></label>
-                <label>Fees %<input name="fee" type="number" min={0} max={60} step="any" defaultValue={sp.fee ?? ""} placeholder="Allegro ~10" className="tabnum" /></label>
+                <label>Product cost<input name="cost" type="number" min={0} step="any" defaultValue={sp.cost ?? ""} placeholder="buy price" className="tabnum" /></label>
+                <label>Shipping<input name="ship" type="number" min={0} step="any" defaultValue={sp.ship ?? ""} placeholder="0" className="tabnum" /></label>
+                <label>Fees %<input name="fee" type="number" min={0} max={60} step="any" defaultValue={sp.fee ?? ""} placeholder="~10" className="tabnum" /></label>
               </div>
-              {!input.costsTyped && <label className="mp-alt">or your margin %<input name="m" type="number" min={1} max={95} step="any" defaultValue={sp.m ?? ""} placeholder={String(Math.round(e.margin * 100))} className="tabnum" /></label>}
+              {!input.costsTyped && <label className="mp-alt">or just your margin %<input name="m" type="number" min={1} max={95} step="any" defaultValue={sp.m ?? ""} placeholder={String(Math.round(e.margin * 100))} className="tabnum" /><span>used only when product cost is empty</span></label>}
               <small className="mp-out tabnum">You keep <b>{int(input.keepPerOrder)} {cur}</b> per order ({Math.round(e.margin * 100)}% margin, {input.from.margin}). That is the most one sale can cost in ads before you lose money.</small>
             </fieldset>
             <fieldset className="mp-q">
@@ -90,14 +90,16 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
             </fieldset>
             <fieldset className="mp-q">
               <legend><span className="mp-qn">5</span>How much do you sell today without ads?</legend>
-              <label>Per month ({cur})<input name="org" type="number" min={0} step={100} defaultValue={sp.org ?? ""} placeholder={String(e.organicMonthly)} className="tabnum" /></label>
+              <label>Per month ({cur})<input name="org" type="number" min={0} step="any" defaultValue={sp.org ?? ""} placeholder={String(e.organicMonthly)} className="tabnum" /></label>
               <small>{input.from.organic}. Used for TACOS: ad spend as a share of all your sales.</small>
             </fieldset>
             <fieldset className="mp-q">
               <legend><span className="mp-qn">6</span>How much can you spend, and what do you want to sell?</legend>
-              <div className="mp-row3">
-                <label>Ad budget / month ({cur})<input name="b" type="number" min={300} max={500000} step={100} defaultValue={monthly} className="tabnum" /></label>
-                <label>Ad sales goal / month<input name="goal" type="number" min={0} step={100} defaultValue={sp.goal ?? ""} placeholder="optional" className="tabnum" /></label>
+              <div className="mp-row2">
+                <label>Ad budget / month ({cur})<input name="b" type="number" min={300} max={500000} step="any" defaultValue={monthly} className="tabnum" /></label>
+                <label>Ad sales goal / month<input name="goal" type="number" min={0} step="any" defaultValue={sp.goal ?? ""} placeholder="optional" className="tabnum" /></label>
+              </div>
+              <div>
                 <label>Stage<select name="p" defaultValue={phase}><option value="launch">Testing (keep 10% reserve)</option><option value="scale">Scaling proven ads</option></select></label>
               </div>
               <small>The goal shows what spend it would take to reach it.</small>
