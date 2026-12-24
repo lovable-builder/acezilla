@@ -758,18 +758,23 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .sp-pct { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
 .sp-bar { display: flex; height: 10px; border-radius: 5px; background: var(--surface2); overflow: hidden; }
 .sp-bar s { display: block; height: 100%; text-decoration: none; transition: width 400ms ease; }
-.sp-ok { background: var(--pos); } .sp-fail { background: var(--warn); }
-.sp-run { background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 200% 100%; animation: sp-shimmer 1.2s linear infinite; opacity: 0.7; }
+.sp-seg-ok { background: var(--pos); } .sp-seg-fail { background: var(--warn); }
+.sp-seg-run { background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 200% 100%; animation: sp-shimmer 1.2s linear infinite; opacity: 0.7; }
 @keyframes sp-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-.sp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
-.sp-list li { display: grid; grid-template-columns: 20px 150px minmax(0, 1fr); gap: 10px; align-items: center; }
-.sp-dot { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--surface2); border: 1px solid var(--line); }
-.sp-ok .sp-dot { background: var(--pos); border-color: var(--pos); }
-.sp-fail .sp-dot { background: var(--warn); border-color: var(--warn); }
-.sp-run .sp-dot { border: 2px solid var(--accent); border-right-color: transparent; background: transparent; animation: sp-spin 0.9s linear infinite; }
+.sp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.sp-row { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; font-size: 13.5px; background: var(--surface); }
+.sp-row + .sp-row { border-top: 1px solid var(--line); }
+.sp-row > b { font-weight: 600; color: var(--ink); }
+.sp-msg { color: var(--ink2); min-width: 0; font-variant-numeric: tabular-nums; }
+.sp-row.is-fail { background: color-mix(in oklab, var(--warn) 7%, var(--surface)); }
+.sp-row.is-fail .sp-msg { color: color-mix(in oklab, var(--warn) 70%, var(--ink)); }
+.sp-row.is-wait .sp-msg { color: var(--ink3); }
+.sp-act:empty { display: none; }
+.sp-dot { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--surface2); border: 1px solid var(--line); }
+.is-ok .sp-dot { background: var(--pos); border-color: var(--pos); }
+.is-fail .sp-dot { background: var(--warn); border-color: var(--warn); }
+.is-run .sp-dot { border: 2px solid var(--accent); border-right-color: transparent; background: transparent; animation: sp-spin 0.9s linear infinite; }
 @keyframes sp-spin { to { transform: rotate(360deg); } }
 .sp-foot { margin: 0; font-size: 13px; padding-top: 8px; border-top: 1px solid var(--line); }
-@media (max-width: 640px) { .sp-list li { grid-template-columns: 20px minmax(0, 1fr); } .sp-list li > span.muted { grid-column: 2; } }
-.sp-msg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sp-retry { padding: 2px 10px; font-size: 12px; order: 2; }
+@media (max-width: 640px) { .sp-row { grid-template-columns: 22px minmax(0, 1fr) auto; } .sp-row > .sp-msg { grid-column: 2 / -1; } }
 .sp-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 13px; }

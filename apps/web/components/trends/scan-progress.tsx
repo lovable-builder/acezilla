@@ -84,9 +84,9 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
         </div>
       </div>
       <div className="sp-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <s className="sp-ok" style={{ width: `${(ok / rows.length) * 100}%` }} />
-        <s className="sp-fail" style={{ width: `${((done - ok) / rows.length) * 100}%` }} />
-        {open > 0 && <s className="sp-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
+        <s className="sp-seg sp-seg-ok" style={{ width: `${(ok / rows.length) * 100}%` }} />
+        <s className="sp-seg sp-seg-fail" style={{ width: `${((done - ok) / rows.length) * 100}%` }} />
+        {open > 0 && <s className="sp-seg sp-seg-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
       </div>
       <ul className="sp-list">
         {rows.map((r) => {
@@ -94,11 +94,10 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
           const waitingGap = cur?.marketplace === r.marketplace && cur.waitUntil && cur.waitUntil > now ? Math.ceil((cur.waitUntil - now) / 1000) : null;
           const state = r.status === "done" ? "ok" : r.status === "failed" ? "fail" : scanning ? "run" : "wait";
           return (
-            <li key={r.marketplace} className={`sp-${state}`}>
+            <li key={r.marketplace} className={`sp-row is-${state}`}>
               <span className="sp-dot" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "!" : ""}</span>
               <b>{r.label}</b>
-              <span className="muted sp-msg">
-                {r.status === "failed" && <button className="btn btn-sm btn-ghost sp-retry" disabled={busy} onClick={() => queue([r.marketplace])}>Retry</button>}
+              <span className="sp-msg">
                 {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" ? "active ads" : "offers"} on the site` : ""}`
                   : r.status === "failed" ? (r.error ?? "Failed")
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`
@@ -106,6 +105,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
                   : r.status === "claimed" ? "Picked up by the scanner, in line"
                   : "Waiting for the scanner"}
               </span>
+              <span className="sp-act">{r.status === "failed" && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([r.marketplace])}>Retry</button>}</span>
             </li>
           );
         })}
