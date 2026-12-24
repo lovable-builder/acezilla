@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
 
 export const dynamic = "force-dynamic";
-const STALE_CLAIM_MIN = 30;
+const STALE_CLAIM_MIN = 10;
 
 /** The browser scanner asks what to look up. It gets at most a few keywords at a time and they are marked as taken. */
 export async function GET(req: Request) {

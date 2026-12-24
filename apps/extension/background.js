@@ -9,7 +9,12 @@ const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
+// Touching an extension API every 20 s counts as activity and keeps the worker alive while it waits.
+const sleep = (ms) => new Promise((r) => {
+  const keep = setInterval(() => { chrome.runtime.getPlatformInfo(() => {}) }, 20000)
+  setTimeout(() => { clearInterval(keep); r() }, ms)
+})
 const get = (keys) => new Promise((r) => chrome.storage.local.get(keys, r))
 const set = (obj) => new Promise((r) => chrome.storage.local.set(obj, r))
 

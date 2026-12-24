@@ -7,6 +7,7 @@ import { ago } from "@/lib/format";
 import { syncNow } from "./connection-actions";
 import { allegroEnv } from "@/lib/allegro";
 import { tiktokEnv } from "@/lib/tiktok";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function Connections({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { error, notice } = await searchParams;
@@ -57,6 +58,19 @@ export default async function Connections({ searchParams }: { searchParams: Prom
     if (chosen[id] === 0) return { label: "Nothing chosen", tone: "warn", todo: "Choose which account to read, then press Save and sync." };
     return health(id, c.status as string, c.last_sync_at as string | null, c.last_error as string | null);
   };
+  // The browser scanner has no connection row: it is "connected" when a live token exists, and healthy when Chrome checked in lately.
+  const [{ data: scanTok }, { count: scanWaiting }] = current
+    ? await Promise.all([
+        createAdminClient().from("scanner_token").select("last_used_at").eq("workspace_id", current.id).is("revoked_at", null).order("last_used_at", { ascending: false, nullsFirst: false }).limit(1),
+        supabase.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", current.id).in("status", ["pending", "claimed"]),
+      ])
+    : [{ data: [] }, { count: 0 }];
+  const scanSeen = (scanTok ?? [])[0]?.last_used_at as string | null | undefined;
+  const scannerHealth: Health | null = !(scanTok ?? []).length ? null
+    : !scanSeen ? { label: "Waiting for Chrome", tone: "warn", todo: "Paste the token into the extension options and press Save." }
+    : Date.now() - new Date(scanSeen).getTime() < 15 * 60000
+      ? { label: scanWaiting ? `Scanning, ${scanWaiting} left` : "Running", tone: "ok", todo: "" }
+      : { label: "Chrome not seen", tone: "warn", todo: `Last check-in ${ago(scanSeen)}. Open Chrome with the extension switched on.` };
   const all = Object.keys(LABEL).filter((id) => conn(id));
   const healthy = all.filter((id) => healthOf(id)?.label === "Healthy").length;
   const attention = all.length - healthy;
@@ -147,8 +161,9 @@ export default async function Connections({ searchParams }: { searchParams: Prom
           }
         />
         <Connector
-          logo={<BrandLogo brand="allegro" />} name="Market scanner (Allegro, Amazon.pl)" desc="A Chrome extension reads Allegro search results to see how fast niche offers sell"
-          health={null} action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">Set up</Link></Button>}
+          logo={<BrandLogo brand="allegro" />} name="Market scanner (Allegro, Amazon.pl)" desc="A Chrome extension reads Allegro and Amazon.pl search results to see how fast niche offers sell"
+          health={scannerHealth} lastSync={scanSeen ?? undefined} accounts={["your Chrome"]} accountWord="browser"
+          action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">{scannerHealth ? "Choose searches" : "Set up"}</Link></Button>}
         />
         <Connector logo={<BrandLogo brand="shopify" />} name="Shopify" desc="Orders and customers for real ROAS" health={null} action={<Button variant="outline" size="sm" disabled>Coming soon</Button>} />
       </Group>
