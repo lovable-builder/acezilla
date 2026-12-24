@@ -38,6 +38,12 @@ export default function Login() {
     router.refresh();
   }
 
+  async function google() {
+    setBusy(true); setMsg(null); setInfo(false);
+    const { error } = await createClient().auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/auth/callback?next=/dashboard` } });
+    if (error) { setBusy(false); setMsg(error.message); }
+  }
+
   return (
     <div className="auth-wrap">
       <form className="card auth-card" onSubmit={submit}>
@@ -46,6 +52,8 @@ export default function Login() {
           <span className="logo-word">acezilla</span>
         </div>
         <h1 className="page" style={{ fontSize: 26 }}>{mode === "in" ? "Welcome back" : "Create your workspace"}</h1>
+        <button type="button" className="btn" style={{ background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--line2)" }} disabled={busy} onClick={google}>Continue with Google</button>
+        <div className="eyebrow" style={{ textAlign: "center" }}>or with email</div>
         <input className="field" type="email" required placeholder="Email" aria-label="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <input className="field" type="password" required minLength={8} placeholder="Password (8+ characters)" aria-label="Password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
         {msg && <div className="eyebrow" role={info ? "status" : "alert"} style={{ color: info ? "var(--pos)" : "var(--neg)" }}>{msg}</div>}
