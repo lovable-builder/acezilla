@@ -668,3 +668,42 @@ table.t tbody tr:hover td { background: var(--surface2); }
   .az-link { white-space: nowrap; } .az-ws { flex: 1; } .az-foot { border-top: 0; padding: 0; }
   .az .content { padding: 20px 16px 48px; }
 }
+
+/* ---- keyword explorer ---- */
+.az-search { display: flex; flex-direction: column; gap: 10px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+.az-search-row { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); transition: border-color 120ms, box-shadow 120ms; }
+.az-search-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.az-search-row svg { color: var(--ink3); flex-shrink: 0; }
+.az-search-row input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font: 500 16px var(--font-ui), sans-serif; color: var(--ink); padding: 8px 0; }
+.az-search-opts { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.az-check { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; color: var(--ink2); }
+.az-check input { accent-color: var(--accent); }
+.az-history { display: flex; gap: 6px; flex-wrap: wrap; }
+.az-hchip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; }
+.az-hchip a, .az-hchip-text { display: inline-flex; gap: 6px; align-items: center; padding: 3px 0; }
+.az-hchip b { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); }
+.az-hchip.on { border-color: var(--accent); background: var(--accent-soft); }
+.az-x { width: 24px; height: 24px; border-radius: 50%; border: 0; background: transparent; color: var(--ink3); cursor: pointer; font-size: 16px; line-height: 1; display: grid; place-items: center; }
+.az-x:hover { background: color-mix(in oklab, var(--neg) 12%, var(--surface)); color: var(--neg); }
+.az-danger:hover { color: var(--neg); border-color: var(--neg); }
+.az-kw { margin: 2px 0 0; font-size: 24px; font-weight: 650; letter-spacing: -0.02em; }
+.az-potential-body { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+.az-factors { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 10px; }
+.az-factor > div { display: flex; justify-content: space-between; font-size: 13px; }
+.az-factor i { display: block; height: 6px; border-radius: 3px; background: var(--surface2); margin: 4px 0 2px; overflow: hidden; }
+.az-factor s { display: block; height: 100%; background: var(--accent); border-radius: 3px; text-decoration: none; }
+.az-label { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
+.az-label-strong { background: color-mix(in oklab, var(--pos) 15%, var(--surface)); color: var(--pos); }
+.az-label-promising { background: color-mix(in oklab, var(--warn) 15%, var(--surface)); color: var(--warn); }
+.az-label-weak { background: color-mix(in oklab, var(--neg) 12%, var(--surface)); color: var(--neg); }
+.az-label-not { background: var(--surface2); color: var(--ink3); }
+.az-chart { width: 100%; height: auto; display: block; }
+.az-chart .az-grid { stroke: var(--line); stroke-dasharray: 3 4; }
+.az-chart .az-axis { font: 500 11px var(--font-ui), sans-serif; fill: var(--ink3); }
+.az-season { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: end; border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 700px) { .az-season { grid-template-columns: 1fr; } }
+.az-months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; height: 90px; align-items: end; }
+.az-months > div { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.az-months i { width: 100%; border-radius: 4px 4px 2px 2px; background: color-mix(in oklab, var(--accent) 35%, var(--surface2)); }
+.az-months .peak i { background: var(--accent); }
+.az-months span { font-size: 11px; color: var(--ink3); }

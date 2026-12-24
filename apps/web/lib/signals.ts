@@ -18,14 +18,14 @@ async function trendsCookie(): Promise<string | null> {
 }
 
 /** Search interest in Poland, weekly, for one phrase (0-100 against its own peak in the last year). */
-async function trendsOne(keyword: string, cookie: string): Promise<WeeklySeries> {
+async function trendsOne(keyword: string, cookie: string, time = "today 12-m"): Promise<WeeklySeries> {
   const headers = { "User-Agent": UA, Cookie: cookie };
   const get = async (path: string, params: Record<string, string>) => {
     const res = await fetch(`https://trends.google.com/trends/api/${path}?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(String(res.status));
     return JSON.parse(stripTrendsPrefix(await res.text()));
   };
-  const req = JSON.stringify({ comparisonItem: [{ keyword, geo: "PL", time: "today 12-m" }], category: 0, property: "" });
+  const req = JSON.stringify({ comparisonItem: [{ keyword, geo: "PL", time }], category: 0, property: "" });
   const ex = await get("explore", { hl: "pl", tz: "-60", req });
   const w = (ex.widgets as { id: string; token: string; request: unknown }[]).find((x) => x.id === "TIMESERIES");
   if (!w) return new Map();
@@ -81,4 +81,35 @@ export async function youtubeWeekly(keywords: string[], lastWeek: string): Promi
     }
   } catch { return new Map(); }
   return out;
+}
+
+/** One keyword, 5 years of weekly Google Trends interest in Poland (0-100 against its own 5-year peak). Empty when Google blocks us. */
+export async function googleTrends5y(keyword: string): Promise<WeeklySeries> {
+  const cookie = await trendsCookie();
+  if (!cookie) return new Map();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { return await trendsOne(keyword, cookie, "today 5-y"); } catch { await sleep(1500); }
+  }
+  return new Map();
+}
+
+/** What Poland types after the keyword: the plain autocomplete plus a few common continuations, de-duplicated. */
+export async function expandedSuggestions(keyword: string): Promise<string[]> {
+  const k = keyword.trim().toLowerCase();
+  const lists = await Promise.all(["", " ", " do", " z", " na", " led", " cena"].map((tail) => googleSuggestions(`${k}${tail}`)));
+  return [...new Set(lists.flat().map((s) => s.toLowerCase()).filter((s) => s !== k))].slice(0, 30);
+}
+
+/** Videos uploaded in Poland about the keyword in the last 90 days and the 90 before. Null without a YouTube key. */
+export async function youtubeMomentum(keyword: string): Promise<{ recent: number; before: number } | null> {
+  const key = process.env.YOUTUBE_API_KEY;
+  if (!key) return null;
+  const now = Date.now(), day = 86400e3;
+  const count = async (from: number, to: number) => {
+    const url = `https://www.googleapis.com/youtube/v3/search?${new URLSearchParams({ part: "id", type: "video", q: keyword, regionCode: "PL", relevanceLanguage: "pl", maxResults: "1", publishedAfter: new Date(from).toISOString(), publishedBefore: new Date(to).toISOString(), key })}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(String(res.status));
+    return ((await res.json()) as { pageInfo?: { totalResults?: number } }).pageInfo?.totalResults ?? 0;
+  };
+  try { const [recent, before] = await Promise.all([count(now - 90 * day, now), count(now - 180 * day, now - 90 * day)]); return { recent, before }; } catch { return null; }
 }

@@ -1,4 +1,4 @@
-export type IconName = "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users";
+export type IconName = "globe" | "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users";
 export interface NavItem { href: string; name: string; icon: IconName; /** Shown only when the page has data (see lib/presence). */ needsData?: boolean; /** Other paths that belong to this entry. */ match?: string[] }
 export interface NavGroup { label: string; items: NavItem[] }
 
@@ -6,12 +6,13 @@ export interface NavGroup { label: string; items: NavItem[] }
 export const NAV: NavGroup[] = [
   { label: "Intelligence", items: [
     { href: "/dashboard", name: "Overview", icon: "home" },
+    { href: "/trends/explore", name: "Keyword explorer", icon: "search" },
     { href: "/trends", name: "Trends", icon: "trend", needsData: true },
     { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
     { href: "/connections/scanner", name: "Market scanner", icon: "radar" },
   ] },
   { label: "Growth", items: [
-    { href: "/seo", name: "SEO & AI search", icon: "search", needsData: true },
+    { href: "/seo", name: "SEO & AI search", icon: "globe", needsData: true },
     { href: "/decisions", name: "Budget drafts", icon: "check", needsData: true, match: ["/decisions/history"] },
     { href: "/sales", name: "Sales", icon: "chart", needsData: true, match: ["/sales/hit-rate"] },
     { href: "/attribution", name: "Ads vs real sales", icon: "target", needsData: true },

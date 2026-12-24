@@ -1,0 +1,40 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { KeywordDemand, KeywordMarket, MarketRead } from "@acezilla/models";
+import { expandedSuggestions, googleTrends5y, youtubeMomentum } from "@/lib/signals";
+import type { SellerRow, Market } from "@/lib/best-sellers";
+
+/** A keyword as an exact, case-insensitive ilike pattern (% and _ in it are matched literally). */
+export const likeExact = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+export const normKeyword = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 80);
+
+/** Demand for one keyword, fetched live: Google Trends (5 years), autocomplete and YouTube. Each part is empty when its source is down. */
+export async function fetchDemand(keyword: string): Promise<KeywordDemand> {
+  const [trend, suggestions, youtube] = await Promise.all([googleTrends5y(keyword), expandedSuggestions(keyword), youtubeMomentum(keyword)]);
+  return { trend: [...trend].sort(([a], [b]) => a.localeCompare(b)), suggestions, youtube };
+}
+
+type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
+const SHOPS: Market[] = ["allegro", "amazon", "aliexpress"];
+
+/** The newest scanner reading of this exact keyword on each market, plus its top products. */
+export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[] }> {
+  const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(20);
+  const latest = new Map<string, NonNullable<typeof data>[number]>();
+  for (const s of data ?? []) if (!latest.has(s.marketplace as string)) latest.set(s.marketplace as string, s);
+  const shops: MarketRead[] = []; const products: SellerRow[] = [];
+  for (const m of SHOPS) {
+    const s = latest.get(m); if (!s) continue;
+    const offers = ((s.offers as Offer[] | null) ?? []);
+    const units = offers.map((o) => o.sold).filter((x): x is number => typeof x === "number").sort((a, b) => b - a);
+    shops.push({ market: m, products: offers.length, topPieces: units.length ? units.slice(0, 5).reduce((a, b) => a + b, 0) : null, medianPrice: s.median_price === null ? null : Number(s.median_price), sponsoredShare: s.sponsored_share === null ? null : Number(s.sponsored_share), offerTotal: s.offer_total === null ? null : Number(s.offer_total) });
+    for (const o of offers) products.push({ market: m, keyword, categoryId: null, id: o.id, name: o.name ?? o.id, url: o.url ?? null, image: o.image ?? null, price: o.price ?? null, units: o.sold ?? null, unitsKind: o.kind ?? null, rating: o.rating ?? null, reviews: o.reviews ?? null, sponsored: !!o.sponsored, started: o.started ?? null, views: null, scannedAt: s.scanned_at as string, gain: null });
+  }
+  const meta = latest.get("meta_ads");
+  return {
+    market: { shops, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total) },
+    products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
+    scanned: [...latest.keys()],
+  };
+}
