@@ -193,8 +193,8 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
     const own = ownAdsWeekly(adRows, c.id, classify);
     const { data: snaps } = await admin.from("market_snapshot").select("keyword,week,scanned_at,offers,marketplace").eq("workspace_id", workspaceId).eq("category_id", c.id).order("scanned_at").limit(3000);
     const demand = (market: string) => weeklySoldGain((snaps ?? []).filter((s) => s.marketplace === market).map((s) => ({ keyword: s.keyword as string, week: s.week as string, scannedAt: s.scanned_at as string, offers: ((s.offers as { id: string; sold: number | null; kind?: "recent" | "total" | null }[]) ?? []).map((o) => ({ id: o.id, sold: o.sold, kind: o.kind ?? null })) })) as ScanSnapshot[]);
-    const allegro = demand("allegro"), amazon = demand("amazon");
-    bySource = { allegro_market: allegro, amazon_pl: amazon, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
+    const allegro = demand("allegro"), amazon = demand("amazon"), ali = demand("aliexpress");
+    bySource = { allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
     const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
     const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
     const hist = scoreHistory(inputs, lastWeek);

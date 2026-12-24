@@ -5,21 +5,25 @@ import { makeScannerToken, requestScan, revokeScannerTokens, type ScanItem } fro
 
 export interface PickerCategory { id: string; name: string; keywords: string[] }
 
-export function ScannerControls({ hasToken, canWrite, categories }: { hasToken: boolean; canWrite: boolean; categories: PickerCategory[] }) {
+export function ScannerControls({ hasToken, canWrite, categories, recent = [] }: { hasToken: boolean; canWrite: boolean; categories: PickerCategory[]; recent?: string[] }) {
   const [token, setToken] = useState<string | null>(null);
   const [note, setNote] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [pending, start] = useTransition();
   // Everything starts unticked: the person chooses what to look up.
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [amazon, setAmazon] = useState(false);
+  const [markets, setMarkets] = useState<Set<ScanItem["marketplace"]>>(new Set(["allegro"]));
+  const toggleMarket = (m: ScanItem["marketplace"]) => setMarkets((p) => { const n = new Set(p); n.has(m) ? n.delete(m) : n.add(m); return n; });
   const [custom, setCustom] = useState("");
   const [customCat, setCustomCat] = useState(categories[0]?.id ?? "");
   const [extra, setExtra] = useState<{ keyword: string; categoryId: string }[]>([]);
+  // Which market each phrase was already read on in the last 7 days, so it is not scanned twice by accident.
+  const recentSet = new Set(recent);
+  const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
   const key = (cat: string, kw: string) => `${cat}\u0000${kw}`;
   const toggle = (k: string) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const items = (): ScanItem[] => {
     const base = [...picked].map((k) => { const [categoryId, keyword] = k.split("\u0000"); return { categoryId: categoryId!, keyword: keyword! }; });
-    return base.flatMap((b) => [{ ...b, marketplace: "allegro" as const }, ...(amazon ? [{ ...b, marketplace: "amazon" as const }] : [])]);
+    return base.flatMap((b) => [...markets].map((marketplace) => ({ ...b, marketplace })));
   };
   if (!canWrite) return <p className="muted">You have view-only access.</p>;
   return (
@@ -38,7 +42,7 @@ export function ScannerControls({ hasToken, canWrite, categories }: { hasToken: 
               <div className="chips" style={{ marginTop: 6 }}>
                 {kws.map((k) => (
                   <label key={k} className="tag" style={{ cursor: "pointer", background: picked.has(key(c.id, k)) ? "var(--accent-soft)" : undefined, color: picked.has(key(c.id, k)) ? "var(--accent-ink)" : undefined }}>
-                    <input type="checkbox" checked={picked.has(key(c.id, k))} onChange={() => toggle(key(c.id, k))} style={{ marginRight: 6, accentColor: "var(--accent)" }} />{k}
+                    <input type="checkbox" checked={picked.has(key(c.id, k))} onChange={() => toggle(key(c.id, k))} style={{ marginRight: 6, accentColor: "var(--accent)" }} />{k}{doneOn(k).length ? <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>✓ {doneOn(k).join(", ")}</span> : null}
                   </label>
                 ))}
               </div>
@@ -50,9 +54,14 @@ export function ScannerControls({ hasToken, canWrite, categories }: { hasToken: 
           <select className="field" style={{ width: "auto" }} value={customCat} onChange={(e) => setCustomCat(e.target.value)} aria-label="Niche for this phrase">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <Button size="sm" variant="outline" onClick={() => { const k = custom.trim(); if (k.length < 2) return; setExtra((e) => [...e, { keyword: k, categoryId: customCat }]); setPicked((p) => new Set(p).add(key(customCat, k))); setCustom(""); }}>Add</Button>
         </div>
-        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14 }}><input type="checkbox" checked={amazon} onChange={(e) => setAmazon(e.target.checked)} style={{ accentColor: "var(--accent)" }} />Also search Amazon.pl for the same phrases</label>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", fontSize: 14 }}>
+          <span className="muted">Search on:</span>
+          {([["allegro", "Allegro"], ["amazon", "Amazon.pl"], ["aliexpress", "AliExpress"]] as const).map(([m, label]) => (
+            <label key={m} style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={markets.has(m)} onChange={() => toggleMarket(m)} style={{ accentColor: "var(--accent)" }} />{label}</label>
+          ))}
+        </div>
         <div>
-          <Button size="sm" disabled={pending || picked.size === 0} onClick={() => start(async () => { const r = await requestScan(items()); setNote(r.ok ? { kind: "ok", text: `${r.queued} searches queued. They run while Chrome is open.` } : { kind: "err", text: r.error }); if (r.ok) setPicked(new Set()); })}>
+          <Button size="sm" disabled={pending || picked.size === 0 || markets.size === 0} onClick={() => start(async () => { const r = await requestScan(items()); setNote(r.ok ? { kind: "ok", text: `${r.queued} searches queued. They run while Chrome is open.` } : { kind: "err", text: r.error }); if (r.ok) setPicked(new Set()); })}>
             {picked.size === 0 ? "Scan selected" : `Scan ${items().length} search${items().length === 1 ? "" : "es"}`}
           </Button>
         </div>

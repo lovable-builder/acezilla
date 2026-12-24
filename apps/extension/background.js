@@ -7,6 +7,7 @@ const GAP_MS = [20000, 45000] // pause between two searches
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -57,13 +58,13 @@ async function poll() {
       await set({ day })
       const out = await scan(r.keyword, r.marketplace)
       if (out.blocked) {
-        await report(r.id, false, `${r.marketplace === 'amazon' ? 'Amazon' : 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
+        await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
         await set({ cooldownUntil: Date.now() + COOLDOWN_MS })
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length) { await report(r.id, false, 'No offers could be read from the page'); continue }
       await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers }) })
-      await status(`Scanned "${r.keyword}" on ${r.marketplace === 'amazon' ? 'Amazon.pl' : 'Allegro'}: ${out.offers.length} offers`)
+      await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
     await status(`Error: ${e && e.message ? e.message : e}`)
@@ -85,13 +86,17 @@ function waitForLoad(tabId) {
 
 async function scan(keyword, marketplace) {
   const amazon = marketplace === 'amazon'
-  const url = amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}` : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
+  const ali = marketplace === 'aliexpress'
+  const aliSlug = keyword.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
+  const url = amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
+    : ali ? `https://pl.aliexpress.com/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=PL` // only offers shipped from Poland: what a Polish buyer competes with
+    : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
   const tab = await chrome.tabs.create({ url, active: false })
   try {
     const loaded = await waitForLoad(tab.id)
     if (!loaded) return { blocked: false, offers: [], offerTotal: null }
     await sleep(3000 + Math.random() * 3000) // let the cards render like a person waiting for the page
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amazon ? readAmazon : readListing })
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amazon ? readAmazon : ali ? readAliExpress : readListing })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   } catch (e) {
     return { blocked: false, offers: [], offerTotal: null }
@@ -175,4 +180,35 @@ function readAmazon() {
     if (offers.length >= 48) break
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(offerTotal) ? offerTotal : null }
+}
+
+// Runs inside the AliExpress page. Self-contained. Each card is one link to /item/<id>.html and shows "N sprzedano" / "N sold",
+// a running total of orders (kind "total"), so the radar uses how fast it grows between scans.
+function readAliExpress() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/punish|captcha|_____tmd_____/i.test(location.href) || document.querySelector('#nocaptcha, .nc_wrapper, iframe[src*="captcha"]') || /Przesuń suwak|slide to verify|Sorry, we have detected unusual traffic/i.test(text.slice(0, 3000))) {
+    return { blocked: true, reason: 'slider check', offers: [], offerTotal: null }
+  }
+  const num = (s) => parseFloat(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
+  const offers = []
+  const seen = new Set()
+  for (const a of document.querySelectorAll('a[href*="/item/"]')) {
+    const m = (a.getAttribute('href') || '').match(/\/item\/(\d{6,})\.html/)
+    if (!m || seen.has(m[1])) continue
+    const t = (a.innerText || '').replace(/\s+/g, ' ')
+    const soldM = t.match(/([\d\s\u00a0.,]+)\s*(tys\.?|k)?\s*\+?\s*(?:sprzedano|sprzedanych|sold)/i)
+    const priceM = t.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:,\d{1,2})?)\s*zł/i) || t.match(/PLN\s*(\d[\d\s,.]*)/i)
+    if (!soldM && !priceM) continue // a link that is not a product card
+    seen.add(m[1])
+    let sold = null
+    if (soldM) { const base = parseInt(soldM[1].replace(/[\s\u00a0.,]/g, ''), 10); sold = soldM[2] ? Math.round(num(soldM[1]) * 1000) : base }
+    const title = a.querySelector('h1, h2, h3, [title]')
+    offers.push({
+      id: m[1], name: (((title && (title.getAttribute('title') || title.innerText)) || t).trim()).slice(0, 120),
+      price: priceM ? num(priceM[1]) : null, sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? 'total' : null,
+      reviews: null, sponsored: /Reklama|\bAd\b|Sponsored/i.test(t),
+    })
+    if (offers.length >= 48) break
+  }
+  return { blocked: false, offers, offerTotal: null }
 }

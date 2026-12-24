@@ -161,7 +161,14 @@ export default async function Connections({ searchParams }: { searchParams: Prom
           }
         />
         <Connector
-          logo={<BrandLogo brand="allegro" />} name="Market scanner (Allegro, Amazon.pl)" desc="A Chrome extension reads Allegro and Amazon.pl search results to see how fast niche offers sell"
+          logo={
+            <span className="logo-row">
+              <BrandLogo brand="allegro" size={40} />
+              {/* Amazon and AliExpress are not in the icon set, so they get plain lettermark tiles in their brand colours. */}
+              <span className="logo-word" title="Amazon.pl" style={{ background: "#232F3E", color: "#FF9900", fontSize: 10 }}>amazon</span>
+              <span className="logo-word" title="AliExpress" style={{ background: "#E62E04", color: "#fff" }}>Ali</span>
+            </span>
+          } name="Market scanner" desc="A Chrome extension reads Allegro, Amazon.pl and AliExpress search results to see how fast niche products sell"
           health={scannerHealth} lastSync={scanSeen ?? undefined} accounts={["your Chrome"]} accountWord="browser"
           action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">{scannerHealth ? "Choose searches" : "Set up"}</Link></Button>}
         />

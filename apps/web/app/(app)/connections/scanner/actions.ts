@@ -28,7 +28,7 @@ export async function revokeScannerTokens(): Promise<{ ok: boolean }> {
   } catch { return { ok: false }; }
 }
 
-export interface ScanItem { keyword: string; categoryId: string; marketplace: "allegro" | "amazon" }
+export interface ScanItem { keyword: string; categoryId: string; marketplace: "allegro" | "amazon" | "aliexpress" }
 
 /** Queues exactly the searches the person ticked. The browser scanner picks them up while Chrome is open. */
 export async function requestScan(items: ScanItem[]): Promise<Result> {
@@ -40,7 +40,7 @@ export async function requestScan(items: ScanItem[]): Promise<Result> {
     const seen = new Set<string>();
     const rows = items.flatMap((i) => {
       const keyword = String(i.keyword ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
-      const marketplace = i.marketplace === "amazon" ? "amazon" : "allegro";
+      const marketplace = i.marketplace === "amazon" || i.marketplace === "aliexpress" ? i.marketplace : "allegro";
       const key = `${marketplace}|${keyword.toLowerCase()}`;
       if (keyword.length < 2 || !valid.has(i.categoryId) || seen.has(key)) return [];
       seen.add(key);
@@ -48,8 +48,13 @@ export async function requestScan(items: ScanItem[]): Promise<Result> {
     });
     if (!rows.length) return { ok: false, error: "Tick at least one search first." };
     if (rows.length > MAX_PENDING * 2) return { ok: false, error: `Pick at most ${MAX_PENDING * 2} searches at a time.` };
-    const { count } = await admin.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
-    if ((count ?? 0) > 0) return { ok: false, error: "Searches are already waiting. Let the scanner finish them first." };
+    // New searches join the queue behind the ones still running; the same search is never queued twice.
+    const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
+    const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+    if ((waiting ?? []).length >= 40) return { ok: false, error: "40 searches are already waiting. Let the scanner catch up first." };
+    const fresh = rows.filter((r) => !busy.has(`${r.marketplace}|${r.keyword.toLowerCase()}`));
+    if (!fresh.length) return { ok: false, error: "Those searches are already waiting in the queue." };
+    rows.splice(0, rows.length, ...fresh);
     const { error } = await admin.from("scan_request").insert(rows);
     if (error) throw new Error(error.message);
     revalidatePath("/connections/scanner");
