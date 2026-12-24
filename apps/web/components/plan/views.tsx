@@ -209,7 +209,7 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
           {f.lines.map((l) => (
             <tr key={l.channel}>
               <td>{CHANNEL_NAME[l.channel]} <span className="tag" title="Where the CPC and conversion rate come from">{l.source}</span></td>
-              <td className="num">{int(l.spend)}{l.planned !== l.spend ? <small className="muted"> of {int(l.planned)}</small> : null}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{l.orders}</td><td className="num">{int(l.sales)}</td>
+              <td className="num">{int(l.spend)}{l.moved > 0 ? <small className="muted"> incl. {int(l.moved)} moved</small> : l.planned !== l.spend ? <small className="muted"> of {int(l.planned)}</small> : null}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{l.orders}</td><td className="num">{int(l.sales)}</td>
               <td className="num">{l.roas === null ? "—" : `${l.roas.toFixed(2)}x`}</td><td className="num">{pct(l.acos)}</td><td className="num">{l.breakEvenCpc.toFixed(2)}</td>
               <td className={`num ${l.profit >= 0 ? "pos" : "neg"}`}>{int(l.profit)}</td><td style={{ textAlign: "left" }}><span className={VERDICT[l.verdict].cls}>{VERDICT[l.verdict].label}</span></td>
             </tr>

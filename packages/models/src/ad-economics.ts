@@ -238,7 +238,7 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
   const movedLines = lines.filter((l) => l.moved > 0);
   if (movedLines.length) {
     const movedSum = sum(movedLines.map((l) => l.moved));
-    notes.push(`${money(movedSum)} of that moves to ${movedLines.map((l) => `${CHANNEL_NAME[l.channel]} (${money(l.moved)})`).join(" and ")}, which pay${movedSum < cutPool - 1 ? `. The other ${money(cutPool - movedSum)} stays unspent: extra spend buys dearer clicks, and beyond that point one more sale would cost more than your limit` : ""}.`);
+    notes.push(`${money(movedSum)} of that moves to ${movedLines.length === 1 ? CHANNEL_NAME[movedLines[0]!.channel] : movedLines.map((l) => `${CHANNEL_NAME[l.channel]} (${money(l.moved)})`).join(" and ")}, where sales still cost less than your limit${movedSum < cutPool - 1 ? `. The other ${money(cutPool - movedSum)} stays unspent: extra spend buys dearer clicks, and beyond that point one more sale would cost more than your limit` : ""}.`);
   }
   if (stockShare < 1) notes.push(`You can ship ${econ.stockMonthly} units a month, so the forecast stops there: about ${money(spend)} of spend sells them all; the other ${money(budgetTotal - spend - sum(cut.map((l) => l.planned)))} is held back until stock grows.`);
   if (spend > 0) {
