@@ -903,5 +903,6 @@ table.t tbody tr:hover td { background: var(--surface2); }
   .trend-row.sales-row > :last-child { grid-column: 1 / -1; }
   /* Wide tables scroll inside their card instead of running off the screen. */
   .card table.t, .mp-assume table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
-  .ca-table .ca-opt { display: none; }
+  .ca-table .ca-opt, .ca-days i { display: none; }
+  .ca-table td:first-child a { text-decoration: underline; text-underline-offset: 2px; }
 }

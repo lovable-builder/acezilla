@@ -482,7 +482,13 @@ async function readTikTokAds(keyword) {
     const firstShown = (card.innerText || '').match(/(?:First shown|Pierwsze wyświetlenie)[^\d]*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)
     const started = firstShown ? `${firstShown[3]}-${firstShown[1].padStart(2, '0')}-${firstShown[2].padStart(2, '0')}` : null
     const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
-    offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: (lines[0] || '').slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+    // The card starts with labels such as "Ad", then the advertiser. Take the line after an "Advertiser" label when there is
+    // one, else the first line that is not a label, a date or a number.
+    const label = /^(ad|ads|reklama|sponsored|sponsorowane|advertiser|reklamodawca|ad id.*|id reklamy.*|first shown.*|last shown.*|pierwsze wyświetlenie.*|ostatnie wyświetlenie.*|unique users.*|unikalni użytkownicy.*|target audience.*|view details|zobacz szczegóły|\d[\d\s\/.,:kmb-]*)$/i
+    const ai = lines.findIndex((l) => /^(advertiser|reklamodawca)\s*:?$/i.test(l))
+    const inline = lines.map((l) => l.match(/^(?:advertiser|reklamodawca)\s*:\s*(.+)$/i)).find(Boolean)
+    const name = (inline ? inline[1] : ai >= 0 && lines[ai + 1] ? lines[ai + 1] : lines.find((l) => !label.test(l)) || '').trim()
+    offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
     if (offers.length >= 60) break
   }
   if (total === null && !offers.length && /No ads|Brak reklam|Total ads:\s*0/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
