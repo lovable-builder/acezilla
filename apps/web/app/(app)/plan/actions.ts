@@ -18,11 +18,11 @@ export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phase
     const monthly = clampBudget(monthlyRaw);
     const phase: Phase = phaseRaw === "scale" ? "scale" : "launch";
     const input = readEconomics(econ, ctx);
-    const { scores, budget, forecast } = computePlan(ctx, monthly, phase, input);
+    const { scores, budget, forecast, signals } = computePlan(ctx, monthly, phase, input);
     if (!budget.lines.length) return { ok: false, message: "The budget is too small for any platform's minimum. Raise it first." };
     if (!(await takeAiQuota(workspace.id, "media"))) return { ok: false, message: "Today's limit of AI media plans is reached. Try again tomorrow." };
     try {
-      const plan = await writeCampaigns(ctx, scores, budget, input.econ, forecast);
+      const plan = await writeCampaigns({ ...ctx, signals }, scores, budget, input.econ, forecast);
       await createAdminClient().from("ai_summary").upsert({ workspace_id: workspace.id, kind: `media:${scopeKey(scope)}`, day: new Date().toISOString().slice(0, 10), content: { plan, monthly, phase }, created_at: new Date().toISOString() }, { onConflict: "workspace_id,kind,day" });
     } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
     revalidatePath("/plan");

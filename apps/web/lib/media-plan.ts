@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { allocateMediaBudget, buildMediaPrompt, channelAssumptions, forecastAds, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { allocateMediaBudget, buildMediaPrompt, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadAdRows, loadOrders, todayUtc } from "@/lib/data";
@@ -100,44 +100,68 @@ export const CHANNELS = Object.keys(CHANNEL_NAME) as AdChannel[];
 type Q = Record<string, string | undefined>;
 const numIn = (v: string | undefined, lo: number, hi: number) => { const n = Number(String(v ?? "").replace(",", ".")); return v !== undefined && v !== "" && Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 
-/** What the economics inputs were filled from, so the page can say "from your shop" or "assumed". */
-export interface EconInput { econ: ProductEconomics; assume: Record<AdChannel, ChannelAssumption>; from: { products: "you" | "assumed"; price: string; margin: string; organic: string } }
+export type Aim = "profit" | "breakeven" | "growth";
+export const AIM_LABEL: Record<Aim, string> = { profit: "Profit on every order", breakeven: "Break even while I learn", growth: "Win customers, accept a loss on the first order" };
+/** How much of the margin may go to ads for each goal. Growth spends a quarter past break-even, paid back by repeat orders. */
+const AIM_SHARE: Record<Aim, number> = { profit: 0.7, breakeven: 1, growth: 1.25 };
+
+/** The answers to the media buyer's questions, and where each one came from (you, your data, or an assumption). */
+export interface EconInput {
+  econ: ProductEconomics; assume: Record<AdChannel, ChannelAssumption>; aim: Aim;
+  keepPerOrder: number; costsTyped: boolean;
+  from: { products: string; price: string; margin: string; organic: string };
+}
 
 /**
- * The product economics for the forecast: what you typed (query string), else your own data (average order, margin from
- * Money, your shop's last 30 days), else a clearly marked assumption. Margin and conversion rates are typed as percentages.
+ * The product economics for the forecast: what you typed (query string), else your own data (niche market price, margin
+ * from Money, your shop's last 30 days), else a clearly marked assumption. Margin comes from your costs per order when you
+ * give them: (price − product cost − shipping − fees% × price) ÷ price.
  */
 export function readEconomics(q: Q, ctx: PlanContext): EconInput {
   const s = ctx.signals;
-  const market = s.allegro?.medianPrice ?? s.aliexpress?.medianPrice ?? null;
+  const niche = nicheRead(s);
   const n = numIn(q.n, 1, 100000), pr = numIn(q.pr, 1, 1e6), m = numIn(q.m, 1, 95), org = numIn(q.org, 0, 1e9), goal = numIn(q.goal, 1, 1e9);
-  const marginSaved = s.money.breakEvenRoas ? 1 / s.money.breakEvenRoas : null;
+  const cost = numIn(q.cost, 0, 1e6), ship = numIn(q.ship, 0, 1e5), fee = numIn(q.fee, 0, 60), stock = numIn(q.stock, 1, 1e7);
+  const aim: Aim = q.aim === "profit" || q.aim === "growth" ? q.aim : "breakeven";
   const typed: Partial<Record<AdChannel, { cpc?: number | null; cr?: number | null }>> = {};
   for (const ch of CHANNELS) { const cpc = numIn(q[`cpc_${ch}`], 0.01, 100), cr = numIn(q[`cr_${ch}`], 0.01, 50); if (cpc || cr) typed[ch] = { cpc, cr: cr === null ? null : cr / 100 }; }
-  const price = pr ?? s.money.aov ?? market ?? 100;
+  const price = Math.round(pr ?? niche.price ?? s.money.aov ?? 100);
+  const marginSaved = s.money.breakEvenRoas ? 1 / s.money.breakEvenRoas : null;
+  const costsTyped = cost !== null;
+  const fromCosts = costsTyped ? (price - cost! - (ship ?? 0) - price * ((fee ?? 0) / 100)) / price : null;
+  const margin = Math.min(0.95, Math.max(0.01, fromCosts ?? (m !== null ? m / 100 : marginSaved ?? 0.3)));
   return {
-    econ: { products: n ?? 10, price: Math.round(price), margin: m !== null ? m / 100 : marginSaved ?? 0.3, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal },
-    assume: channelAssumptions(s.own, typed),
+    econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock },
+    assume: channelAssumptions(s.own, typed, niche), aim, costsTyped,
+    keepPerOrder: Math.round(price * margin),
     from: {
-      products: n ? "you" : "assumed",
-      price: pr ? "you" : s.money.aov ? "your average order" : market ? "market median price" : "assumed",
-      margin: m !== null ? "you" : marginSaved ? "your margin in Money" : "assumed 30%",
-      organic: org !== null ? "you" : ctx.storeMonthly !== null ? "your shop, last 30 days" : "no shop data",
+      products: n ? "your number" : "not answered yet: 10 assumed",
+      price: pr ? "your number" : niche.price ? "typical price in this niche (your scans)" : s.money.aov ? "your shop's average order" : "assumed",
+      margin: fromCosts !== null ? (fromCosts <= 0.01 ? "your costs leave nothing for ads" : "from your costs") : m !== null ? "your number" : marginSaved ? "your margin in Money" : "assumed 30%",
+      organic: org !== null ? "your number" : ctx.storeMonthly !== null ? "your shop, last 30 days" : "no shop data yet",
     },
   };
 }
 
-/** The economics inputs that are set, as query parameters (to keep them in links, the download and the AI plan). */
+/** The economics answers that are set, as query parameters (to keep them in links, the download and the AI plan). */
 export function econQuery(q: Q): Record<string, string> {
-  const keys = ["n", "pr", "m", "org", "goal", ...CHANNELS.flatMap((c) => [`cpc_${c}`, `cr_${c}`])];
+  const keys = ["n", "pr", "cost", "ship", "fee", "m", "aim", "org", "goal", "stock", ...CHANNELS.flatMap((c) => [`cpc_${c}`, `cr_${c}`])];
   return Object.fromEntries(keys.filter((k) => q[k] !== undefined && q[k] !== "").map((k) => [k, String(q[k]).slice(0, 20)]));
 }
 
 /** Ranking, split and forecast are plain maths over the evidence: instant, no AI. */
-export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null } {
-  const scores = scoreChannels(ctx.signals);
-  const budget = allocateMediaBudget(scores, monthly, phase, ctx.signals.money);
-  return { scores, budget, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, ctx.signals.money.currency) : null };
+export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals } {
+  // The price and margin on the form are the ones the whole plan uses, so break-even numbers never disagree on one page.
+  let signals = ctx.signals;
+  if (input) {
+    const m = ctx.signals.money, e = input.econ;
+    const be = Math.round((1 / e.margin) * 100) / 100;
+    const cushion = m.targetRoas && m.breakEvenRoas ? m.targetRoas / m.breakEvenRoas : 1.2;
+    signals = { ...ctx.signals, money: { ...m, aov: e.price, breakEvenRoas: be, targetRoas: Math.round(be * cushion * 100) / 100, maxCpa: Math.round(e.price * e.margin) } };
+  }
+  const scores = scoreChannels(signals);
+  const budget = allocateMediaBudget(scores, monthly, phase, signals.money);
+  return { scores, budget, signals, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
 }
 
 export async function writeCampaigns(ctx: PlanContext, scores: ChannelScore[], budget: BudgetPlan, econ?: ProductEconomics, forecast?: AdForecast | null): Promise<MediaPlan> {
