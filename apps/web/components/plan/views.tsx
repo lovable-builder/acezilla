@@ -28,7 +28,7 @@ export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: Ad
       const cps = fl.orders > 0 ? fl.spend / fl.orders : fl.cpc / Math.max(fl.cr, 0.0001);
       const left = keep - cps;
       out.set(c.channel, { kind: "spend", short: "Spend", amount: fl.spend, daily: fl.spend / 30,
-        text: `About ${m(fl.spend / 30)} a day. Expect about ${Math.round(fl.orders)} orders worth ${m(fl.sales)}. Each sale costs about ${m(cps)} in ads and you keep ${m(keep)} per order, so each sale ${left >= 0 ? `leaves you ${m(left)}` : `loses ${m(-left)}`}.${fl.moved > 0 ? ` Includes ${m(fl.moved)} moved from skipped platforms: the extra buys dearer clicks, so it stops where one more sale would cost more than your ${m(limit)} limit.` : ""}${fl.spend < fl.planned + fl.moved - 1 ? " Lowered so you don't sell more than your stock." : ""}` });
+        text: `About ${m(fl.spend / 30)} a day. Expect about ${Math.round(fl.orders)} orders worth ${m(fl.sales)}. Each sale costs about ${m(cps)} in ads and you keep ${m(keep)} per order, so each sale ${left >= 0 ? `leaves you ${m(left)}` : `loses ${m(-left)}`}.${fl.moved > 0 ? ` Includes ${m(fl.moved)} moved from skipped platforms: the extra buys dearer clicks, so it stops where one more sale would cost more than your ${m(limit)} limit.` : ""}${fl.limitedBy === "stock" ? " Lowered so you don't sell more than your stock." : fl.limitedBy === "depth" ? ` It stops at ${m(fl.maxSpend)}: past that the clicks get so dear that one more sale would cost more than your ${m(limit)} limit.` : ""}` });
     } else if (planned && !f) {
       out.set(c.channel, { kind: "spend", short: "Spend", amount: planned.monthly, daily: planned.daily, text: `About ${m(planned.daily)} a day.` });
     } else if (!planned && c.role !== "later") {
@@ -52,11 +52,11 @@ export function MoneyStory({ scores, budget, f, econ, currency, status }: { scor
   const best = f?.lines.find((l) => l.spend > 0 && l.planned > (budget.lines.find((b) => b.channel === l.channel)?.monthly ?? 0) + 0.5);
   const skipped = scores.filter((c) => status.get(c.channel)?.kind !== "spend");
   const moved = f ? f.lines.reduce((t, l) => t + l.moved, 0) : 0;
-  const stockCapped = !!f && f.lines.some((l) => l.spend > 0 && l.spend < l.planned + l.moved - 1);
+  const stockCapped = !!f && f.lines.some((l) => l.limitedBy === "stock");
   const limit = econ.price * (econ.targetAcos ?? econ.margin);
   const reasonKept = stockCapped
     ? "more ads would bring more orders than you can ship"
-    : moved > 0
+    : moved > 0 || (!!f && f.lines.some((l) => l.limitedBy === "depth"))
       ? `spending even more on ${spending.map((c) => CHANNEL_NAME[c.channel]).join(" and ")} would buy dearer clicks, and past this point one more sale would cost more than your ${m(limit)} limit`
       : `the other platforms would cost more per sale than your ${m(limit)} limit`;
   return (

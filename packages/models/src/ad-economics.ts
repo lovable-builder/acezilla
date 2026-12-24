@@ -28,10 +28,16 @@ export interface ProductEconomics {
 }
 
 export type AssumptionSource = "you" | "your ads" | "niche estimate" | "typical";
-export interface ChannelAssumption { cpc: number; cr: number; source: AssumptionSource; why?: string }
+export interface ChannelAssumption {
+  cpc: number; cr: number; source: AssumptionSource; why?: string;
+  /** Market depth: PLN a month that buys clicks at this CPC. Above it every extra click costs more (you outbid more sellers). */
+  depth: number;
+  /** Where the depth comes from, in words. */
+  depthWhy: string;
+}
 
 /** What the scans say about one niche: its price level and how crowded each ad platform is. */
-export interface NicheRead { price: number | null; allegroSponsored: number | null; metaAds: number | null; googleAdvertisers: number | null }
+export interface NicheRead { price: number | null; allegroSponsored: number | null; metaAds: number | null; googleAdvertisers: number | null; allegroPieces?: number | null }
 
 export function nicheRead(s: PlanSignals): NicheRead {
   return {
@@ -39,6 +45,7 @@ export function nicheRead(s: PlanSignals): NicheRead {
     allegroSponsored: s.allegro?.sponsoredShare ?? null,
     metaAds: s.meta?.activeAds ?? null,
     googleAdvertisers: s.googleAdvertisers,
+    allegroPieces: s.allegro?.topPieces ?? null,
   };
 }
 
@@ -84,6 +91,14 @@ export const TYPICAL: Record<AdChannel, { cpc: number; cr: number }> = {
   youtube: { cpc: 0.5, cr: 0.005 },
 };
 
+/**
+ * Market depth when the scans give no sales volume: PLN a month a new advertiser can usually spend in one niche before the
+ * clicks get dearer. Deliberately cautious, so the plan never pours money into one platform on a straight line.
+ */
+export const DEFAULT_DEPTH: Record<AdChannel, number> = { google_search: 2500, google_shopping: 2000, meta: 3000, allegro_ads: 1500, tiktok: 3000, youtube: 2000 };
+/** Share of a niche's monthly marketplace sales that ads can win at the going click price. */
+export const ADS_WIN_SHARE = 0.15;
+
 /** Which stored ad platform feeds which channel's real CPC and conversion rate. */
 const OWN_PLATFORM: Record<AdChannel, string> = { google_search: "google", google_shopping: "google", meta: "meta", allegro_ads: "allegro", tiktok: "tiktok", youtube: "google" };
 
@@ -104,7 +119,13 @@ export function channelAssumptions(own: PlanSignals["own"], typed: Partial<Recor
     const t = typed[ch];
     if (t?.cpc && t.cpc > 0) { cpc = t.cpc; source = "you"; }
     if (t?.cr && t.cr > 0 && t.cr < 1) { cr = t.cr; source = "you"; }
-    out[ch] = { cpc: round(cpc, 2), cr: round(cr, 4), source, ...(source === "niche estimate" && why ? { why } : {}) };
+    const c2 = round(cpc, 2), r4 = round(cr, 4);
+    // Depth: from the niche's Allegro sales when scanned (ads win about 15% of what the top offers sell), else a cautious default.
+    const pieces = ch === "allegro_ads" ? niche?.allegroPieces ?? null : null;
+    const fromSales = pieces && pieces > 0 && r4 > 0 ? Math.max(5, ADS_WIN_SHARE * pieces) / r4 * c2 : null;
+    const depth = Math.round(fromSales ?? DEFAULT_DEPTH[ch]);
+    const depthWhy = fromSales ? `ads can win about ${Math.round(ADS_WIN_SHARE * 100)}% of the ${pieces} pieces the top Allegro offers sell a month` : "a cautious default for a new advertiser in one niche";
+    out[ch] = { cpc: c2, cr: r4, source, ...(source === "niche estimate" && why ? { why } : {}), depth, depthWhy };
   }
   return out;
 }
@@ -122,6 +143,10 @@ export interface ChannelForecast {
   planned: number;
   /** Money moved here from platforms that were cut, while an extra sale still costs less than your limit. */
   moved: number;
+  /** Why it spends less than planned: your stock, or the market depth (past it one more sale costs more than your limit). */
+  limitedBy: "stock" | "depth" | null;
+  /** The most it can take before one more sale costs more than your limit. */
+  maxSpend: number;
 }
 export interface AdForecast {
   lines: ChannelForecast[];
@@ -170,28 +195,40 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
   // 3. The reserve goes to the best funded platform.
   const best = [...kept].sort((a, b) => rateAcos(a) - rateAcos(b))[0];
   const spendOf = (ch: AdChannel) => (kept.includes(ch) ? (planned.get(ch) ?? 0) + (ch === best ? budget.reserve : 0) : 0);
-  // 3b. Money a cut platform would have had moves to the platforms that pay, but only while one more sale there still costs
-  // less than your limit. Extra spend on the same platform buys dearer clicks: the marginal CPC rises in step with the spend
-  // (twice the spend, twice the CPC for the last click), so the most a platform can take is where its marginal ACOS reaches
-  // the target, and never more than doubling it in one month. Whatever no platform can take stays unspent.
-  const cutPool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly));
-  const room = new Map(kept.map((ch) => { const s0 = spendOf(ch); return [ch, s0 > 0 ? Math.max(0, Math.min(s0, s0 * (tAcos / rateAcos(ch) - 1))) : 0]; }));
+  // 3b. Market depth. Up to a platform's depth every złoty buys clicks at the estimated CPC; above it the marginal CPC rises in
+  // step with the spend (1.5× the depth, 1.5× the CPC for the last click), so clicks grow with the log of the spend and ROAS
+  // falls as you spend more. A platform takes money only up to where one more sale costs exactly your limit:
+  // spend ≤ depth × target ACOS ÷ ACOS. Money above that, and money of cut platforms, moves to platforms with room left
+  // (never more than doubling one in a month); whatever no platform can take stays unspent.
+  const depthOf = (ch: AdChannel) => Math.max(1, assume[ch].depth ?? DEFAULT_DEPTH[ch]);
+  const sMax = (ch: AdChannel) => depthOf(ch) * tAcos / Math.max(rateAcos(ch), 1e-9);
+  const baseOf = (ch: AdChannel) => Math.min(spendOf(ch), sMax(ch));
+  const overflow = sum(kept.map((ch) => spendOf(ch) - baseOf(ch)));
+  const pool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly)) + overflow;
+  const room = new Map(kept.map((ch) => { const b0 = baseOf(ch); return [ch, b0 > 0 ? Math.max(0, Math.min(b0, sMax(ch) - b0)) : 0]; }));
   const roomSum = sum([...room.values()]);
-  let extraOf = (ch: AdChannel) => (roomSum > 0 && cutPool > 0 ? (room.get(ch) ?? 0) * Math.min(1, cutPool / roomSum) : 0);
-  const clicksFor = (ch: AdChannel, base: number, extra: number) => { const c = Math.max(assume[ch].cpc, 0.01); return base / c + (base > 0 ? (base / c) * Math.log(1 + extra / base) : 0); };
+  let extraOf = (ch: AdChannel) => (roomSum > 0 && pool > 0 ? (room.get(ch) ?? 0) * Math.min(1, pool / roomSum) : 0);
+  const clicksFor = (ch: AdChannel, total: number) => { const c = Math.max(assume[ch].cpc, 0.01), d = depthOf(ch); return total <= d ? total / c : (d / c) * (1 + Math.log(total / d)); };
 
   // 4. Stock: scale every funded platform down by the same share when the orders would exceed what you can ship. More orders
   // than stock make moved money pointless, so it is dropped first.
-  const ordersWith = (ex: (ch: AdChannel) => number) => sum(budget.lines.map((l) => clicksFor(l.channel, spendOf(l.channel), ex(l.channel)) * assume[l.channel].cr));
+  const ordersWith = (ex: (ch: AdChannel) => number, k = 1) => sum(budget.lines.map((l) => clicksFor(l.channel, (baseOf(l.channel) + ex(l.channel)) * k) * assume[l.channel].cr));
   if (econ.stockMonthly && econ.stockMonthly > 0 && ordersWith(extraOf) > econ.stockMonthly) extraOf = () => 0;
-  const rawOrders = ordersWith(extraOf);
-  const stockShare = econ.stockMonthly && econ.stockMonthly > 0 && rawOrders > econ.stockMonthly ? econ.stockMonthly / rawOrders : 1;
+  let stockShare = 1;
+  if (econ.stockMonthly && econ.stockMonthly > 0 && ordersWith(extraOf) > econ.stockMonthly) {
+    // Orders are not proportional to spend above the depth, so find the share by bisection.
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (ordersWith(extraOf, mid) > econ.stockMonthly) hi = mid; else lo = mid; }
+    stockShare = lo;
+  }
 
   const lines: ChannelForecast[] = budget.lines.map((l) => {
     const a = assume[l.channel];
     const p = (planned.get(l.channel) ?? 0) + (l.channel === best ? budget.reserve : 0);
-    const base = spendOf(l.channel) * stockShare, extra = extraOf(l.channel) * stockShare;
-    return line(l.channel, base, extra, clicksFor(l.channel, base, extra), p, a, price, margin, kept.includes(l.channel));
+    const funded = kept.includes(l.channel);
+    const base = funded ? baseOf(l.channel) * stockShare : 0, extra = funded ? extraOf(l.channel) * stockShare : 0;
+    const ln = line(l.channel, base, extra, clicksFor(l.channel, base + extra), p, a, price, margin, funded);
+    return { ...ln, limitedBy: !funded ? null : stockShare < 1 ? "stock" : spendOf(l.channel) > baseOf(l.channel) + 0.5 ? "depth" : null, maxSpend: funded ? Math.round(sMax(l.channel)) : 0 };
   });
 
   const spend = sum(lines.map((l) => l.spend));
@@ -236,9 +273,13 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
   if (!kept.length) notes.push(`No platform reaches your target ACOS of ${(tAcos * 100).toFixed(0)}% at these numbers, so nothing is spent. Raise the price or margin, choose a less strict aim, or type better CPC and conversion rates if you know them.`);
   for (const l of cut) notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above your ${(tAcos * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * l.cr * tAcos).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * tAcos)) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is not spent there.`);
   const movedLines = lines.filter((l) => l.moved > 0);
+  const capped = lines.filter((l) => l.limitedBy === "depth");
+  for (const l of capped) notes.push(`${CHANNEL_NAME[l.channel]} takes ${money(l.spend - l.moved)} of its ${money(l.planned)}: past about ${money(depthOf(l.channel))} a month its clicks get dearer (${assume[l.channel].depthWhy}), and beyond ${money(sMax(l.channel))} one more sale would cost more than your limit.`);
+  const cutPoolNotes = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly)) + overflow;
   if (movedLines.length) {
     const movedSum = sum(movedLines.map((l) => l.moved));
-    notes.push(`${money(movedSum)} of that moves to ${movedLines.length === 1 ? CHANNEL_NAME[movedLines[0]!.channel] : movedLines.map((l) => `${CHANNEL_NAME[l.channel]} (${money(l.moved)})`).join(" and ")}, where sales still cost less than your limit${movedSum < cutPool - 1 ? `. The other ${money(cutPool - movedSum)} stays unspent: extra spend buys dearer clicks, and beyond that point one more sale would cost more than your limit` : ""}.`);
+    const cutPool = cutPoolNotes;
+    notes.push(`${money(movedSum)} of the money those platforms can't use moves to ${movedLines.length === 1 ? CHANNEL_NAME[movedLines[0]!.channel] : movedLines.map((l) => `${CHANNEL_NAME[l.channel]} (${money(l.moved)})`).join(" and ")}, where sales still cost less than your limit${movedSum < cutPool - 1 ? `. The other ${money(cutPool - movedSum)} stays unspent: extra spend buys dearer clicks, and beyond that point one more sale would cost more than your limit` : ""}.`);
   }
   if (stockShare < 1) notes.push(`You can ship ${econ.stockMonthly} units a month, so the forecast stops there: about ${money(spend)} of spend sells them all; the other ${money(budgetTotal - spend - sum(cut.map((l) => l.planned)))} is held back until stock grows.`);
   if (spend > 0) {
@@ -257,7 +298,7 @@ const pctTxt = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(
  * One platform. ROAS and ACOS come from what is actually bought (moved money buys dearer clicks), or from the rates alone when
  * nothing is spent there, so a cut platform still shows why it was cut.
  */
-function line(channel: AdChannel, base: number, extra: number, rawClicks: number, planned: number, a: ChannelAssumption, price: number, margin: number, funded: boolean): ChannelForecast {
+function line(channel: AdChannel, base: number, extra: number, rawClicks: number, planned: number, a: ChannelAssumption, price: number, margin: number, funded: boolean): Omit<ChannelForecast, "limitedBy" | "maxSpend"> {
   const spend = base + extra;
   const clicks = Math.round(rawClicks);
   const orders = round(rawClicks * a.cr, 1);
