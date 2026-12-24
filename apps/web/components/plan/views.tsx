@@ -246,9 +246,9 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
   return (
     <div className="mp-fc">
       <div className="az-kpis mp-fc-kpis">
-        <div className="az-kpi"><span>Expected ad sales</span><b className="tabnum">{m(f.total.sales)}</b><small className="muted tabnum">{f.total.orders} orders from {int(f.total.clicks)} clicks</small></div>
+        <div className="az-kpi"><span>Expected ad sales</span><b className="tabnum">{m(f.total.sales)}</b><small className="muted tabnum">{Math.round(f.total.orders)} orders from {int(f.total.clicks)} clicks</small></div>
         <div className="az-kpi"><span>Expected ROAS</span><b className={`tabnum ${f.total.roas !== null && f.total.roas >= f.breakEven.roas ? "pos" : "neg"}`}>{f.total.roas === null ? "—" : `${f.total.roas.toFixed(2)}x`}</b><small className="muted tabnum">break-even {f.breakEven.roas.toFixed(2)}x{platformTotal !== null ? ` · platforms will report ~${platformTotal.toFixed(2)}x` : ""}</small></div>
-        <div className="az-kpi"><span>ACOS (ad spend ÷ ad sales)</span><b className={`tabnum ${f.total.acos !== null && f.total.acos <= f.breakEven.acos ? "pos" : "neg"}`}>{pct(f.total.acos)}</b><small className="muted tabnum">break-even {pct(f.breakEven.acos)} = your margin</small></div>
+        <div className="az-kpi"><span>ACOS (ad spend ÷ ad sales)</span><b className={`tabnum ${f.total.acos !== null && f.total.acos <= f.breakEven.acos ? "pos" : "neg"}`}>{pct(f.total.acos)}</b><small className="muted tabnum">break-even {pct(f.breakEven.acos)} = what you keep, averaged over where these sales are made</small></div>
         <div className="az-kpi"><span>TACOS (ad spend ÷ all sales)</span><b className="tabnum">{pct(f.total.tacos)}</b><small className="muted tabnum">with {m(econ.organicMonthly)} of sales without ads</small></div>
         <div className="az-kpi"><span>Profit after ads</span><b className={`tabnum ${f.total.profit >= 0 ? "pos" : "neg"}`}>{f.total.profit >= 0 ? "" : "−"}{m(Math.abs(f.total.profit))}</b><small className="muted tabnum">ad sales × what you keep where each sale is made − {m(f.total.spend)} spend{f.total.held > 0 ? ` (${m(f.total.held)} held back)` : ""}</small></div>
         <div className="az-kpi"><span>Whole month profit</span><b className={`tabnum ${f.total.businessProfit >= 0 ? "pos" : "neg"}`}>{f.total.businessProfit >= 0 ? "" : "−"}{m(Math.abs(f.total.businessProfit))}</b><small className="muted tabnum">profit after ads + {m(econ.organicMonthly)} without ads × {pct(econ.margin)}</small></div>
@@ -266,17 +266,17 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
           {f.lines.map((l) => (
             <tr key={l.channel}>
               <td>{CHANNEL_NAME[l.channel]} <span className="tag" title="Where the CPC and conversion rate come from">{l.source}</span></td>
-              <td className="num">{int(l.spend)}{l.moved > 0 ? <small className="muted"> incl. {int(l.moved)} moved</small> : l.planned !== l.spend ? <small className="muted"> of {int(l.planned)}</small> : null}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{l.orders}</td><td className="num">{int(l.sales)}</td>
+              <td className="num">{int(l.spend)}{l.moved > 0 ? <small className="muted"> incl. {int(l.moved)} moved</small> : l.planned !== l.spend ? <small className="muted"> of {int(l.planned)}</small> : null}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{Math.round(l.orders)}</td><td className="num">{int(l.sales)}</td>
               <td className="num">{l.roas === null ? "—" : `${l.roas.toFixed(2)}x`}</td><td className="num muted">{l.platformRoas === null ? "—" : `${l.platformRoas.toFixed(2)}x`}</td><td className="num">{pct(l.acos)}</td><td className="num">{l.breakEvenCpc.toFixed(2)}</td>
               <td className={`num ${l.profit >= 0 ? "pos" : "neg"}`}>{int(l.profit)}</td><td style={{ textAlign: "left" }}><span className={VERDICT[l.verdict].cls}>{VERDICT[l.verdict].label}</span></td>
             </tr>
           ))}
-          <tr className="mp-total"><td>Total</td><td className="num">{int(f.total.spend)}</td><td /><td /><td className="num">{int(f.total.clicks)}</td><td className="num">{f.total.orders}</td><td className="num">{int(f.total.sales)}</td><td className="num">{f.total.roas === null ? "—" : `${f.total.roas.toFixed(2)}x`}</td><td className="num muted">{platformTotal === null ? "—" : `${platformTotal.toFixed(2)}x`}</td><td className="num">{pct(f.total.acos)}</td><td /><td className={`num ${f.total.profit >= 0 ? "pos" : "neg"}`}>{int(f.total.profit)}</td><td /></tr>
+          <tr className="mp-total"><td>Total</td><td className="num">{int(f.total.spend)}</td><td /><td /><td className="num">{int(f.total.clicks)}</td><td className="num">{Math.round(f.total.orders)}</td><td className="num">{int(f.total.sales)}</td><td className="num">{f.total.roas === null ? "—" : `${f.total.roas.toFixed(2)}x`}</td><td className="num muted">{platformTotal === null ? "—" : `${platformTotal.toFixed(2)}x`}</td><td className="num">{pct(f.total.acos)}</td><td /><td className={`num ${f.total.profit >= 0 ? "pos" : "neg"}`}>{int(f.total.profit)}</td><td /></tr>
         </tbody>
       </table>
 
       {f.goal && (
-        <div className="note-bar tabnum">To sell <b>{m(f.goal.sales)}</b> a month through ads: about {f.goal.orders} orders, {int(f.goal.clicks)} clicks and <b>{m(f.goal.spend)}</b> of ad spend at these rates. {f.goal.affordable ? "That stays inside your margin." : "That costs more than the gross profit it brings."}</div>
+        <div className="note-bar tabnum">To sell <b>{m(f.goal.sales)}</b> a month through ads: about {Math.round(f.goal.orders)} orders, {int(f.goal.clicks)} clicks and <b>{m(f.goal.spend)}</b> of ad spend at these rates. {f.goal.affordable ? "That stays inside your margin." : "That costs more than the gross profit it brings."}</div>
       )}
       <ul className="mp-notes">{f.notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </div>

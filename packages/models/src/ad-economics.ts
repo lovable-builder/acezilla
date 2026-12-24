@@ -303,7 +303,11 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
     held: Math.max(0, Math.round(budgetTotal - spend)),
     businessProfit: round(sum(lines.map((l) => l.sales * mOf(l.channel))) + organic * margin - spend),
   };
-  const breakEven = { acos: round(margin, 3), roas: round(1 / margin, 2), cpa: round(price * margin) };
+  // Break-even for the whole plan: what you keep, averaged over where the ad sales are made (Allegro keeps less after its
+  // fee than your website), so it matches the profit line. With no ad sales it is the headline margin.
+  const rawSales = sum(lines.map((l) => l.sales));
+  const beMargin = rawSales > 0 ? sum(lines.map((l) => l.sales * mOf(l.channel))) / rawSales : margin;
+  const breakEven = { acos: round(beMargin, 3), roas: round(1 / Math.max(beMargin, 0.001), 2), cpa: round(price * beMargin) };
   const target = { acos: round(tAcos, 3), roas: round(1 / tAcos, 2), cpa: round(price * tAcos) };
 
   // Catalog coverage: a product needs about two expected sales' worth of clicks before you can judge it. Rates come from the

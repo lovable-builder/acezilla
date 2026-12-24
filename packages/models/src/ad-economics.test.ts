@@ -299,6 +299,11 @@ test("margin per platform: Allegro judged on the Allegro margin, Google on the w
   assert.equal(a.profit, 12000 * 0.3 - 1500);
   assert.equal(a.breakEvenCpc, 1.2);      // 200 × 2% × 30%
   assert.equal(f.total.profit, g.profit + a.profit);
+  // Break-even is what you keep averaged over where the sales are made: (6000×40% + 12000×30%) / 18000 = 33.3%.
+  assert.equal(f.breakEven.acos, 0.333);
+  assert.equal(f.breakEven.roas, 3);
+  // …so the plan is exactly at break-even when profit is zero: sales × break-even ACOS − spend = profit.
+  assert.ok(Math.abs(f.total.sales * (6000 * 0.4 + 12000 * 0.3) / 18000 - f.total.spend - f.total.profit) < 1);
 });
 
 test("margin per platform: a 24% target on the website is 18% on Allegro with the same aim (24% × 30/40)", () => {
