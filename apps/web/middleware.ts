@@ -1,10 +1,11 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
 // Public: legal pages (platform reviews need them) and the cron endpoint (it checks its own secret).
-const PUBLIC = ["/privacy", "/terms", "/data-deletion", "/api/cron", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
+const PUBLIC = ["/privacy", "/terms", "/data-deletion", "/api/cron", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/auth/clerk", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
 
-export async function middleware(req: NextRequest) {
+async function guard(req: NextRequest) {
   const path = req.nextUrl.pathname;
   // Decide before touching the auth server: public pages must not pay for a network round trip.
   if (PUBLIC.some((p) => path === p || path.startsWith(`${p}/`))) return NextResponse.next();
@@ -36,6 +37,10 @@ export async function middleware(req: NextRequest) {
   if (signedIn && isAuthPage) return NextResponse.redirect(new URL("/dashboard", req.url));
   return res;
 }
+
+// Clerk is the front door (Google, e-mail codes, password reset). It runs first so the sign-in pages and /auth/clerk can read the
+// Clerk session; the app itself is still guarded by the Supabase session that /auth/clerk issues.
+export default clerkMiddleware(async (_auth, req) => guard(req));
 
 // Static assets and the browser-tab icons never need a session.
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png).*)"] };

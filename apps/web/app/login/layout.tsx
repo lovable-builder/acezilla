@@ -1,7 +1,5 @@
-import type { Metadata } from "next";
+import { ClerkProvider } from "@clerk/nextjs";
 
-export const metadata: Metadata = { title: "Sign in · acezilla", description: "Sign in to your acezilla workspace to see and approve your ad performance across platforms.", robots: { index: false, follow: false } };
-
-export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+export default function LoginLayout({ children }: { children: React.ReactNode }) {
+  return <ClerkProvider>{children}</ClerkProvider>;
 }
