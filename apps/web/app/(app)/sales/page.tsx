@@ -30,7 +30,7 @@ export default async function Sales() {
             const a = m?.get(last)?.revenue ?? 0, b = m?.get(prev)?.revenue ?? 0;
             const change = b > 0 ? a / b - 1 : null;
             return (
-              <div key={c.id} className="trend-row" style={{ gridTemplateColumns: "minmax(200px,1.6fr) 150px 150px 120px 140px" }}>
+              <div key={c.id} className="trend-row sales-row">
                 <div><h3>{c.name}</h3><small>{m ? `${int([...m.values()].reduce((x, v) => x + v.units, 0))} units in 26 weeks` : "No sales matched to this niche"}</small></div>
                 <span><span className="muted">Last week</span><br /><b className="tabnum">{money(a, cur)}</b></span>
                 <span><span className="muted">Week before</span><br /><b className="tabnum">{money(b, cur)}</b></span>

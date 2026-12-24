@@ -2,6 +2,7 @@
 import { BrandMark } from "@/components/brand/brand-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import { NAV, TABS, itemFor } from "./nav";
 import { Icon } from "./icon";
 import { ThemeToggle } from "./theme-toggle";
@@ -23,10 +24,28 @@ export function Shell({ children, workspaces, currentId, email, present }: Props
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.needsData || shown.has(i.href)) })).filter((g) => g.items.length);
   const tabs = (here ? TABS[here.href] : undefined)?.filter((t) => shown.has(t.href));
   const activeTab = tabs?.filter((t) => path === t.href || path.startsWith(`${t.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  // Phones: the sidebar is a drawer opened from the top bar. It closes on navigation and on Escape.
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setOpen(false); }, [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+  }, [open]);
 
   return (
     <div className="az">
-      <aside className="az-side" aria-label="Main">
+      <header className="az-mbar">
+        <button type="button" className="az-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="az-side" onClick={() => setOpen((v) => !v)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">{open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}</svg>
+        </button>
+        <Link href="/dashboard" className="az-brand"><BrandMark size={24} /><span>acezilla</span></Link>
+        {here && <span className="az-mbar-page">{here.name}</span>}
+      </header>
+      {open && <button type="button" className="az-scrim" aria-label="Close menu" onClick={() => setOpen(false)} />}
+      <aside id="az-side" className={`az-side${open ? " open" : ""}`} aria-label="Main">
         <Link href="/dashboard" className="az-brand"><BrandMark size={26} /><span>acezilla</span></Link>
         {currentId && <div className="az-ws"><WorkspaceSwitcher workspaces={workspaces} currentId={currentId} /></div>}
         <nav className="az-nav">
