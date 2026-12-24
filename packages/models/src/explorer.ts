@@ -65,11 +65,12 @@ export function keywordPotential(d: DemandStats, m: KeywordMarket, demand: Pick<
     const g = d.growthPct ?? Math.round((yt ?? 0) * 100);
     f.push({ label: "Growth", points: Math.round(clamp((g + 30) / 80, 0, 1) * 25), max: 25, note: `${g >= 0 ? "+" : ""}${g}% vs a year ago${d.growthPct === null ? " (YouTube uploads)" : ""}` });
   }
-  // 3. Proven sales (30): pieces the top 5 products sold on the best market.
-  const sold = m.shops.map((s) => s.topPieces).filter((x): x is number => x !== null);
-  const best = sold.length ? Math.max(...sold) : null;
-  f.push(best === null ? { label: "Proven sales", points: 0, max: 30, note: "Not scanned on Allegro / AliExpress yet" }
-    : { label: "Proven sales", points: Math.round(clamp(Math.log10(best + 1) / 3.3, 0, 1) * 30), max: 30, note: `Top 5 products sold ${best} pieces` });
+  // 3. Proven sales (30): pieces the top 5 products sold on the best market. Amazon.pl shows ratings, not sales, so it never counts here.
+  const selling = m.shops.filter((s) => s.market !== "amazon" && s.topPieces !== null);
+  const top = selling.sort((a, b) => b.topPieces! - a.topPieces!)[0];
+  const best = top ? top.topPieces! : null;
+  f.push(best === null ? { label: "Proven sales", points: 0, max: 30, note: m.shops.some((s) => s.market === "amazon") ? "Amazon shows ratings, not sales: scan Allegro or AliExpress" : "Not scanned on Allegro / AliExpress yet" }
+    : { label: "Proven sales", points: Math.round(clamp(Math.log10(best + 1) / 3.3, 0, 1) * 30), max: 30, note: `Top 5 products sold ${best} pieces on ${top!.market === "aliexpress" ? "AliExpress" : "Allegro"}` });
   // 4. Competition (20): fewer sponsored listings and fewer running ads = easier to enter.
   const sp = m.shops.map((s) => s.sponsoredShare).filter((x): x is number => x !== null);
   const spMean = sp.length ? mean(sp)! : null;

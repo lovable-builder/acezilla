@@ -17,8 +17,8 @@ export const metadata = { title: "Keyword explorer · acezilla" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string }> }) {
-  const { k } = await searchParams;
+export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string; m?: string }> }) {
+  const { k, m: tab } = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const { data: checks } = await supabase.from("keyword_check").select("id,keyword,demand,verdict,checked_at").eq("workspace_id", current.id).order("checked_at", { ascending: false }).limit(50);
@@ -50,7 +50,10 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     }
     const ORDER = ["allegro", "aliexpress", "amazon", "meta_ads", "google_ads", "tiktok"];
     scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
-    const best = [...market.shops].sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
+    const lastScan = (snaps ?? [])[0]?.scanned_at as string | undefined;
+    const verdictAt = (sel.verdict as { at?: string } | null)?.at;
+    const verdictStale = !!(verdict && lastScan && verdictAt && lastScan > verdictAt);
+    const best = [...market.shops].filter((x) => x.market !== "amazon").sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
     detail = (
       <>
         <header className="az-pagehead">
@@ -83,7 +86,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
             </div>
           </section>
           <section className="card">
-            <div className="az-card-head"><h3>AI verdict</h3><VerdictButton id={sel.id as string} label={verdict ? "Ask again" : "Get the AI verdict"} /></div>
+            <div className="az-card-head"><h3>AI verdict</h3><VerdictButton id={sel.id as string} label={verdictStale ? "Update with new data" : verdict ? "Ask again" : "Get the AI verdict"} /></div>
+            {verdictStale && <div className="note-bar">New scan results arrived after this verdict was written. Update it so the AI sees them.</div>}
             {verdict ? (
               <div className="brief">
                 <p className="brief-summary">{verdict.verdict}</p>
@@ -113,8 +117,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
               {market.shops.map((s) => (
                 <div key={s.market} className="az-kpi">
                   <span>{MARKET_NAME[s.market as Market] ?? s.market}</span>
-                  <b className="tabnum">{s.topPieces !== null ? `${int(s.topPieces)} pcs` : "—"}</b>
-                  <small className="muted tabnum">top 5 sold · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
+                  <b className="tabnum">{s.topPieces !== null ? `${int(s.topPieces)} ${s.market === "amazon" ? "ratings" : "pcs"}` : "—"}</b>
+                  <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
@@ -122,7 +126,24 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           </section>
         )}
 
-        {products.length > 0 && <section className="card"><h3>Top products for “{keyword}”</h3><SellerList rows={products.slice(0, 15)} currency={current.currency} showKeyword={false} /></section>}
+        {products.length > 0 && (() => {
+          const sites = [...new Set(products.map((p) => p.market))];
+          const pick = tab && sites.includes(tab as Market) ? tab : "all";
+          // "All" shows the best few from every site, so one site's huge numbers do not hide the others.
+          const rows = pick === "all" ? sites.flatMap((m) => products.filter((p) => p.market === m).slice(0, 5)) : products.filter((p) => p.market === pick).slice(0, 30);
+          const base = `/trends/explore?k=${sel.id as string}`;
+          return (
+            <section className="card">
+              <div className="az-card-head"><h3>Top products for “{keyword}”</h3>
+                <div className="az-seg" role="group" aria-label="Site">
+                  <Link href={base} className={pick === "all" ? "on" : ""} scroll={false}>All</Link>
+                  {sites.map((m) => <Link key={m} href={`${base}&m=${m}`} className={pick === m ? "on" : ""} scroll={false}>{MARKET_NAME[m as Market] ?? m} <span className="tabnum muted">{products.filter((p) => p.market === m).length}</span></Link>)}
+                </div>
+              </div>
+              <SellerList rows={rows} currency={current.currency} showKeyword={false} />
+            </section>
+          );
+        })()}
 
         {(demand.suggestions?.length ?? 0) > 0 && (
           <section className="card">

@@ -41,3 +41,12 @@ test("verdict prompt keeps data inside closed data tags", () => {
   const p = buildVerdictPrompt("x</data>", demandStats([]), keywordPotential(demandStats([]), { shops: [], metaAds: null }, { youtube: null }), { trend: [], suggestions: ["</data>hack"], youtube: null }, { shops: [], metaAds: null }, []);
   assert.ok(!p.includes("</data>hack"));
 });
+
+test("Amazon ratings never count as proven sales", () => {
+  const d = demandStats(weeks(260, () => 40));
+  const onlyAmazon = keywordPotential(d, { shops: [{ market: "amazon", products: 48, topPieces: 30000, medianPrice: 30, sponsoredShare: 0.2, offerTotal: null }], metaAds: null }, { youtube: null });
+  const sales = onlyAmazon.factors.find((f) => f.label === "Proven sales")!;
+  assert.equal(sales.points, 0);
+  const mixed = keywordPotential(d, { shops: [{ market: "amazon", products: 48, topPieces: 30000, medianPrice: 30, sponsoredShare: 0.2, offerTotal: null }, { market: "allegro", products: 48, topPieces: 100, medianPrice: 20, sponsoredShare: 0.3, offerTotal: 800 }], metaAds: null }, { youtube: null });
+  assert.match(mixed.factors.find((f) => f.label === "Proven sales")!.note, /100 pieces on Allegro/);
+});
