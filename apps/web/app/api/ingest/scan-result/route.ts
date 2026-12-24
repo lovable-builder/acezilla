@@ -11,6 +11,23 @@ const LINK_HOSTS = /(^|\.)(allegro\.pl|allegroimg\.com|amazon\.pl|media-amazon\.
 const link = (v: unknown) => { if (typeof v !== "string" || v.length > 600) return null; try { const u = new URL(v); return u.protocol === "https:" && LINK_HOSTS.test(u.hostname) ? u.toString() : null; } catch { return null; } };
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : null);
 
+/** Daily ECB rate to PLN, cached for 12 hours per server instance. null when it cannot be fetched: then prices are left out rather than stored in the wrong currency. */
+const rates = new Map<string, { rate: number; at: number }>();
+async function toPln(currency: string): Promise<number | null> {
+  if (currency === "PLN") return 1;
+  if (!/^[A-Z]{3}$/.test(currency)) return null;
+  const hit = rates.get(currency);
+  if (hit && Date.now() - hit.at < 12 * 3600e3) return hit.rate;
+  try {
+    const res = await fetch(`https://api.frankfurter.app/latest?from=${currency}&to=PLN`, { signal: AbortSignal.timeout(5000) });
+    const j = (await res.json()) as { rates?: { PLN?: number } };
+    const rate = j.rates?.PLN;
+    if (typeof rate !== "number" || !(rate > 0)) return null;
+    rates.set(currency, { rate, at: Date.now() });
+    return rate;
+  } catch { return null; }
+}
+
 /** The browser scanner hands back what it saw for one keyword. Everything is checked and clamped: this endpoint is open to anyone holding a token. */
 export async function POST(req: Request) {
   const ws = await workspaceForToken(req);
@@ -39,6 +56,12 @@ export async function POST(req: Request) {
     if (!id) return [];
     return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true, views: int(r.views, 1e13), url: link(r.url), image: link(r.image), rating: typeof r.rating === "number" && r.rating >= 1 && r.rating <= 5 ? Math.round(r.rating * 100) / 100 : null, started: typeof r.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.started) ? r.started : null }];
   });
+  // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
+  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "PLN";
+  if (currency !== "PLN") {
+    const rate = await toPln(currency);
+    for (const o of offers) o.price = rate && o.price !== null ? Math.round(o.price * rate * 100) / 100 : null;
+  }
   // Ad pages can honestly show zero ads; a count alone is still a reading.
   const total = int(body.offerTotal, 1e13);
   if (!offers.length && total === null) {

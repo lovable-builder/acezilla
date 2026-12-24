@@ -74,7 +74,7 @@ async function poll() {
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length && out.offerTotal == null) { await report(r.id, false, out.error || 'Nothing could be read from the page'); continue }
-      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers }) })
+      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null }) })
       await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
@@ -126,7 +126,7 @@ async function scan(keyword, marketplace) {
     const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
     // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
     for (let attempt = 0; ; attempt++) {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func })
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, world: ali ? 'MAIN' : 'ISOLATED' })
       const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
       if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) return r
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollBy({ top: window.innerHeight * 1.5, behavior: 'smooth' }) })
@@ -239,15 +239,47 @@ function readAliExpress() {
   if (/punish|captcha|_____tmd_____/i.test(location.href) || document.querySelector('#nocaptcha, .nc_wrapper, iframe[src*="captcha"]') || /Przesuń suwak|slide to verify|Sorry, we have detected unusual traffic/i.test(text.slice(0, 3000))) {
     return { blocked: true, reason: 'slider check', offers: [], offerTotal: null }
   }
+  // 1) The page ships its results as data (window._dida_config_). This works even when Chrome has not drawn the cards,
+  //    which happens in background tabs. Runs in the page's own world for this reason.
+  try {
+    const mods = window._dida_config_ && window._dida_config_._init_data_ && window._dida_config_._init_data_.data.data.root.fields.mods
+    const list = mods && mods.itemList && mods.itemList.content
+    if (Array.isArray(list)) {
+      let currency = null
+      const offers = list.filter((it) => it && /^\d{6,}$/.test(String(it.productId))).slice(0, 48).map((it) => {
+        const sp = it.prices && it.prices.salePrice
+        if (sp && sp.currencyCode) currency = sp.currencyCode
+        const sold = it.trade ? parseInt(String(it.trade.realTradeCount || '').replace(/\D/g, ''), 10) : NaN
+        const img = it.image && it.image.imgUrl ? (it.image.imgUrl.startsWith('//') ? 'https:' + it.image.imgUrl : it.image.imgUrl) : ''
+        const ev = it.evaluation || {}
+        return {
+          id: String(it.productId), url: `https://pl.aliexpress.com/item/${it.productId}.html`, image: img,
+          name: String((it.title && (it.title.displayTitle || it.title.seoTitle)) || '').slice(0, 120),
+          price: sp && typeof sp.minPrice === 'number' ? sp.minPrice : null,
+          sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? 'total' : null,
+          rating: typeof ev.starRating === 'number' ? ev.starRating : null, reviews: null,
+          sponsored: it.productType === 'gem' || it.productType === 'ad',
+        }
+      })
+      if (offers.length) return { blocked: false, offers, offerTotal: null, currency }
+      if (list.length === 0) return { blocked: false, offers: [], offerTotal: 0 } // a real "nothing ships from Poland"
+    }
+  } catch (_e) { /* fall back to reading the cards */ }
+
+  // 2) Fallback: read the drawn product cards.
   const num = (s) => parseFloat(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
   const offers = []
   const seen = new Set()
+  let currency = null
   for (const a of document.querySelectorAll('a[href*="/item/"]')) {
     const m = (a.getAttribute('href') || '').match(/\/item\/(\d{6,})\.html/)
     if (!m || seen.has(m[1])) continue
     const t = (a.innerText || '').replace(/\s+/g, ' ')
     const soldM = t.match(/([\d\s\u00a0.,]+)\s*(tys\.?|k)?\s*\+?\s*(?:sprzedano|sprzedanych|sold)/i)
-    const priceM = t.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:,\d{1,2})?)\s*zł/i) || t.match(/PLN\s*(\d[\d\s,.]*)/i)
+    let priceM = t.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:,\d{1,2})?)\s*zł/i) || t.match(/PLN\s*(\d[\d\s,.]*)/i)
+    if (priceM) currency = 'PLN'
+    else if ((priceM = t.match(/US\s?\$\s*(\d[\d,]*(?:\.\d{1,2})?)/))) { currency = 'USD'; priceM = [priceM[0], priceM[1].replace(/,/g, '')] }
+    else if ((priceM = t.match(/€\s*(\d[\d\s.]*(?:,\d{1,2})?)|(\d[\d\s.]*(?:,\d{1,2})?)\s*€/))) { currency = 'EUR'; priceM = [priceM[0], (priceM[1] || priceM[2]).replace(/\./g, '')] }
     if (!soldM && !priceM) continue // a link that is not a product card
     seen.add(m[1])
     let sold = null
@@ -263,9 +295,8 @@ function readAliExpress() {
     })
     if (offers.length >= 48) break
   }
-  // An honest "nothing ships from Poland for this" is a reading (zero), not a failure.
   if (!offers.length && /Nie znaleziono|Brak wynik|nie znaleźliśmy|No results|couldn.t find|did not match any/i.test(text.slice(0, 6000))) return { blocked: false, offers, offerTotal: 0 }
-  return { blocked: false, offers, offerTotal: null, error: offers.length ? undefined : 'AliExpress showed no product cards (the page may still have been loading)' }
+  return { blocked: false, offers, offerTotal: null, currency, error: offers.length ? undefined : 'AliExpress showed no product cards (the page may still have been loading)' }
 }
 
 // ---- Public ad and trend pages. Each reader runs inside its page and is self-contained. ----
