@@ -161,10 +161,15 @@ test("scenario: a higher price raises profit; a higher margin raises profit; cos
 test("scenario: the aim decides what gets funded: profit spends least, growth most", () => {
   const profit = run({ targetAcos: 0.35 * 0.7 }), even = run({ targetAcos: 0.35 }), growth = run({ targetAcos: 0.35 * 1.25 });
   assert.ok(profit.total.spend <= even.total.spend && even.total.spend <= growth.total.spend);
-  // Profit aim (24.5%): Meta at 25.1% is cut, its 540 PLN held back; the others stay.
+  // Profit aim (24.5%): Meta at 25.1% is cut. Its 540 PLN moves to the platforms that pay, in proportion to how much each can
+  // take before its last sale costs more than the limit: Allegro (ACOS 9%, with the reserve: 1,380) up to doubling, 1,380;
+  // Google (17.9%) 1,080 × (0.245 ÷ 0.179 − 1) ≈ 398. 540 of the 1,778 room → Allegro ≈ 419, Google ≈ 121; nothing held back.
   assert.equal(profit.lines.find((l) => l.channel === "meta")!.verdict, "cut");
-  assert.equal(profit.total.held, 540);
-  assert.equal(profit.total.spend, 2460);
+  const mv = (ch: string) => profit.lines.find((l) => l.channel === ch)!.moved;
+  assert.ok(Math.abs(mv("allegro_ads") - 419) <= 4, String(mv("allegro_ads")));
+  assert.ok(Math.abs(mv("google_search") - 121) <= 4, String(mv("google_search")));
+  assert.ok(profit.total.held <= 2, String(profit.total.held));
+  assert.ok(profit.total.spend >= 2998);
   assert.notEqual(profit.total.profit, even.total.profit);
 });
 
@@ -196,9 +201,14 @@ test("scenario: typed CPC and conversion rate replace the estimates and move the
   const better = forecastAds(split3, fans, channelAssumptions([], { allegro_ads: { cr: 0.05 } }));
   assert.ok(dear.total.profit < run().total.profit);
   assert.ok(better.total.profit > run().total.profit);
-  // Allegro at 2.00 per click: ACOS 2 ÷ (2% × 279) = 35.8% > 35% → cut; the reserve moves to Google instead.
+  // Allegro at 2.00 per click: ACOS 2 ÷ (2% × 279) = 35.8% > 35% → cut; the reserve moves to Google instead (1,380), and
+  // Allegro's 1,080 is shared by Google (1,380 × (0.35 ÷ 0.179 − 1) ≈ 1,318) and Meta (540 × (0.35 ÷ 0.251 − 1) ≈ 213):
+  // 1,080 of the 1,531 room → Google ≈ 930, Meta ≈ 150.
   assert.equal(dear.lines.find((l) => l.channel === "allegro_ads")!.verdict, "cut");
-  assert.equal(dear.lines.find((l) => l.channel === "google_search")!.spend, 1380);
+  const g = dear.lines.find((l) => l.channel === "google_search")!;
+  assert.equal(g.planned, 1380);
+  assert.ok(Math.abs(g.moved - 930) <= 8, String(g.moved));
+  assert.equal(g.spend, g.planned + g.moved);
 });
 
 test("scenario: when nothing meets the target, nothing is spent and the whole budget is held back", () => {
@@ -241,8 +251,15 @@ test("invariants over 500 random scenarios", () => {
       if (l.spend > 0) assert.ok(l.acos! <= e.targetAcos! + 0.001, `funded only within target ${ctx}`);
       if (l.verdict === "cut") assert.equal(l.spend, 0);
       if (l.roas && l.acos && l.acos >= 0.05 && l.roas >= 0.5) assert.ok(Math.abs(l.roas * l.acos - 1) < 0.02, `ROAS × ACOS = 1 ${ctx}`);
-      assert.ok(l.spend <= l.planned + 1);
+      assert.ok(l.spend <= l.planned + l.moved + 1, `spend ≤ planned + moved ${ctx}`);
+      assert.ok(l.moved <= l.planned + 1, `moved money never more than doubles a platform ${ctx}`);
+      if (l.moved > 0) {
+        const base = l.spend - l.moved; const a = channelAssumptions([], typed)[l.channel];
+        assert.ok((a.cpc * (1 + l.moved / base)) / (a.cr * e.price) <= e.targetAcos! + 0.01, `the last moved złoty still buys sales within the limit ${ctx}`);
+      }
     }
+    const cutPool = f.lines.filter((l) => l.verdict === "cut").reduce((t, l) => t + lines.find((x) => x.channel === l.channel)!.monthly, 0);
+    assert.ok(f.lines.reduce((t, l) => t + l.moved, 0) <= cutPool + f.lines.length, `moves only the cut platforms' money ${ctx}`);
     if (f.total.acos !== null && f.total.tacos !== null) assert.ok(f.total.tacos <= f.total.acos + 1e-9, `TACOS ≤ ACOS ${ctx}`);
     if (f.total.spend > 0 && f.total.acos! <= e.margin) assert.ok(f.total.profit >= -1, `ACOS under margin never loses ${ctx}`);
     assert.ok(f.catalog.productsCovered <= e.products);

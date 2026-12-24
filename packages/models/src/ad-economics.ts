@@ -120,6 +120,8 @@ export interface ChannelForecast {
   breakEvenCpc: number; verdict: ChannelVerdict;
   /** What the budget split gave this platform; spend is lower when it is cut or stock runs out. */
   planned: number;
+  /** Money moved here from platforms that were cut, while an extra sale still costs less than your limit. */
+  moved: number;
 }
 export interface AdForecast {
   lines: ChannelForecast[];
@@ -168,15 +170,28 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
   // 3. The reserve goes to the best funded platform.
   const best = [...kept].sort((a, b) => rateAcos(a) - rateAcos(b))[0];
   const spendOf = (ch: AdChannel) => (kept.includes(ch) ? (planned.get(ch) ?? 0) + (ch === best ? budget.reserve : 0) : 0);
-  // 4. Stock: scale every funded platform down by the same share when the orders would exceed what you can ship.
-  const raw = budget.lines.map((l) => { const a = assume[l.channel]; const sp = spendOf(l.channel); return (sp / Math.max(a.cpc, 0.01)) * a.cr; });
-  const rawOrders = sum(raw);
+  // 3b. Money a cut platform would have had moves to the platforms that pay, but only while one more sale there still costs
+  // less than your limit. Extra spend on the same platform buys dearer clicks: the marginal CPC rises in step with the spend
+  // (twice the spend, twice the CPC for the last click), so the most a platform can take is where its marginal ACOS reaches
+  // the target, and never more than doubling it in one month. Whatever no platform can take stays unspent.
+  const cutPool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly));
+  const room = new Map(kept.map((ch) => { const s0 = spendOf(ch); return [ch, s0 > 0 ? Math.max(0, Math.min(s0, s0 * (tAcos / rateAcos(ch) - 1))) : 0]; }));
+  const roomSum = sum([...room.values()]);
+  let extraOf = (ch: AdChannel) => (roomSum > 0 && cutPool > 0 ? (room.get(ch) ?? 0) * Math.min(1, cutPool / roomSum) : 0);
+  const clicksFor = (ch: AdChannel, base: number, extra: number) => { const c = Math.max(assume[ch].cpc, 0.01); return base / c + (base > 0 ? (base / c) * Math.log(1 + extra / base) : 0); };
+
+  // 4. Stock: scale every funded platform down by the same share when the orders would exceed what you can ship. More orders
+  // than stock make moved money pointless, so it is dropped first.
+  const ordersWith = (ex: (ch: AdChannel) => number) => sum(budget.lines.map((l) => clicksFor(l.channel, spendOf(l.channel), ex(l.channel)) * assume[l.channel].cr));
+  if (econ.stockMonthly && econ.stockMonthly > 0 && ordersWith(extraOf) > econ.stockMonthly) extraOf = () => 0;
+  const rawOrders = ordersWith(extraOf);
   const stockShare = econ.stockMonthly && econ.stockMonthly > 0 && rawOrders > econ.stockMonthly ? econ.stockMonthly / rawOrders : 1;
 
   const lines: ChannelForecast[] = budget.lines.map((l) => {
     const a = assume[l.channel];
     const p = (planned.get(l.channel) ?? 0) + (l.channel === best ? budget.reserve : 0);
-    return line(l.channel, spendOf(l.channel) * stockShare, p, a, price, margin, kept.includes(l.channel));
+    const base = spendOf(l.channel) * stockShare, extra = extraOf(l.channel) * stockShare;
+    return line(l.channel, base, extra, clicksFor(l.channel, base, extra), p, a, price, margin, kept.includes(l.channel));
   });
 
   const spend = sum(lines.map((l) => l.spend));
@@ -219,7 +234,12 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
 
   const cut = lines.filter((l) => l.verdict === "cut");
   if (!kept.length) notes.push(`No platform reaches your target ACOS of ${(tAcos * 100).toFixed(0)}% at these numbers, so nothing is spent. Raise the price or margin, choose a less strict aim, or type better CPC and conversion rates if you know them.`);
-  for (const l of cut) notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above your ${(tAcos * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * l.cr * tAcos).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * tAcos)) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is held back.`);
+  for (const l of cut) notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above your ${(tAcos * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * l.cr * tAcos).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * tAcos)) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is not spent there.`);
+  const movedLines = lines.filter((l) => l.moved > 0);
+  if (movedLines.length) {
+    const movedSum = sum(movedLines.map((l) => l.moved));
+    notes.push(`${money(movedSum)} of that moves to ${movedLines.map((l) => `${CHANNEL_NAME[l.channel]} (${money(l.moved)})`).join(" and ")}, which pay${movedSum < cutPool - 1 ? `. The other ${money(cutPool - movedSum)} stays unspent: extra spend buys dearer clicks, and beyond that point one more sale would cost more than your limit` : ""}.`);
+  }
   if (stockShare < 1) notes.push(`You can ship ${econ.stockMonthly} units a month, so the forecast stops there: about ${money(spend)} of spend sells them all; the other ${money(budgetTotal - spend - sum(cut.map((l) => l.planned)))} is held back until stock grows.`);
   if (spend > 0) {
     if (productsCovered < products) notes.push(`This budget can properly test about ${productsCovered} of your ${products} products (${clicksToJudge} clicks ≈ ${money(costToJudge)} each before a product can be judged). Advertise your best sellers or highest-margin products first; testing all ${products} needs about ${money(catalog.budgetForAll)} a month.`);
@@ -233,16 +253,21 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
 
 const pctTxt = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(0)}%`);
 
-/** One platform. ROAS and ACOS come from its rates, so they are right even when nothing is spent there. */
-function line(channel: AdChannel, spend: number, planned: number, a: ChannelAssumption, price: number, margin: number, funded: boolean): ChannelForecast {
-  const clicks = Math.round(spend / Math.max(a.cpc, 0.01));
-  const orders = round((spend / Math.max(a.cpc, 0.01)) * a.cr, 1);
-  const sales = round((spend / Math.max(a.cpc, 0.01)) * a.cr * price);
+/**
+ * One platform. ROAS and ACOS come from what is actually bought (moved money buys dearer clicks), or from the rates alone when
+ * nothing is spent there, so a cut platform still shows why it was cut.
+ */
+function line(channel: AdChannel, base: number, extra: number, rawClicks: number, planned: number, a: ChannelAssumption, price: number, margin: number, funded: boolean): ChannelForecast {
+  const spend = base + extra;
+  const clicks = Math.round(rawClicks);
+  const orders = round(rawClicks * a.cr, 1);
+  const salesRaw = rawClicks * a.cr * price;
+  const sales = round(salesRaw);
   const breakEvenCpc = round(price * a.cr * margin, 2);
-  const roas = a.cpc > 0 ? round((a.cr * price) / a.cpc, 2) : null;
-  const acos = a.cr > 0 ? round(a.cpc / (a.cr * price), 3) : null;
+  const roas = spend > 0 && salesRaw > 0 ? round(salesRaw / spend, 2) : a.cpc > 0 ? round((a.cr * price) / a.cpc, 2) : null;
+  const acos = spend > 0 && salesRaw > 0 ? round(spend / salesRaw, 3) : a.cr > 0 ? round(a.cpc / (a.cr * price), 3) : null;
   const verdict: ChannelVerdict = !funded ? "cut" : acos === null || acos > margin ? "loss" : acos > margin * 0.8 ? "thin" : "profitable";
-  return { channel, spend: Math.round(spend), planned: Math.round(planned), cpc: a.cpc, cr: a.cr, source: a.source, clicks, orders, sales, roas, acos, profit: round(sales * margin - spend), breakEvenCpc, verdict };
+  return { channel, spend: Math.round(spend), planned: Math.round(planned), moved: Math.round(extra), cpc: a.cpc, cr: a.cr, source: a.source, clicks, orders, sales, roas, acos, profit: round(sales * margin - spend), breakEvenCpc, verdict };
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
