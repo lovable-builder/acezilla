@@ -135,3 +135,31 @@ export async function fetchGoogleDataset(o: GoogleOptions, accounts: GoogleAdAcc
   }
   return ds;
 }
+
+// ---- Keyword Planner ----
+export interface KeywordVolume { keyword: string; months: { year: number; month: number; searches: number }[] }
+const MONTH_NAMES = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
+
+/**
+ * Monthly Google searches for each keyword over the last 12 months, from Keyword Planner. Read-only: it plans nothing and changes nothing.
+ * Defaults to Poland (geo target 2616) and Polish (language 1030). Keywords are sent in batches; empty or duplicate ones are dropped.
+ */
+export async function fetchKeywordVolumes(o: GoogleOptions, account: GoogleAdAccount, keywords: string[], opts: { geo?: string; language?: string } = {}): Promise<KeywordVolume[]> {
+  const list = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter((k) => k.length >= 2 && k.length <= 80))];
+  const out: KeywordVolume[] = [];
+  for (let i = 0; i < list.length; i += 1000) {
+    const r = await call<{ results?: any[] }>(o, "POST", `customers/${digits(account.id)}:generateKeywordHistoricalMetrics`, {
+      body: { keywords: list.slice(i, i + 1000), geoTargetConstants: [`geoTargetConstants/${opts.geo ?? "2616"}`], language: `languageConstants/${opts.language ?? "1030"}`, keywordPlanNetwork: "GOOGLE_SEARCH" },
+      loginCustomerId: account.loginCustomerId,
+    });
+    for (const row of r.results ?? []) {
+      const months = ((row.keywordMetrics?.monthlySearchVolumes ?? []) as any[]).flatMap((m) => {
+        const month = MONTH_NAMES.indexOf(String(m.month)) + 1;
+        const year = Number(m.year), searches = Number(m.monthlySearches ?? 0);
+        return month > 0 && Number.isFinite(year) && Number.isFinite(searches) ? [{ year, month, searches }] : [];
+      });
+      out.push({ keyword: String(row.text ?? ""), months });
+    }
+  }
+  return out;
+}

@@ -4,7 +4,9 @@ import {
   actualDirection, addWeeks, buildAttribution, buildDashboard, composite, confidenceOf, directionOf, scoreSeries, suggestShifts, targets, weekStart,
   type Confidence, type Direction, type SignalScore, type SignalSource,
 } from "@acezilla/models";
-import { weeklySoldGain, weeklyLevel, nicheHashtagViews, type ScanSnapshot } from "@acezilla/models";
+import { weeklySoldGain, weeklyLevel, nicheHashtagViews, monthlyToWeekly, type ScanSnapshot } from "@acezilla/models";
+import { fetchKeywordVolumes, listGoogleAdAccounts, refreshGoogleAccessToken, type KeywordVolume } from "@acezilla/connectors";
+import { decryptToken } from "@/lib/crypto";
 import { googleSuggestions, googleTrendsWeekly, newsWeekly, youtubeWeekly } from "@/lib/signals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadAdRows, loadOrders, loadVatRate } from "@/lib/data";
@@ -170,6 +172,31 @@ export async function loadBoard(supabase: SupabaseClient, workspaceId: string): 
   return { rows, week };
 }
 
+/**
+ * Keyword Planner volumes for every niche keyword at once, through the workspace's Google Ads login (read-only).
+ * Any failure (no Google connection, no Keyword Planner access) means no Google search signal this week, never a failed job.
+ */
+async function keywordVolumes(admin: SupabaseClient, workspaceId: string, keywords: string[]): Promise<{ volumes: KeywordVolume[]; error: string | null }> {
+  try {
+    const { data: conns } = await admin.from("connection").select("id,token_enc,status").eq("workspace_id", workspaceId).eq("platform", "google").neq("status", "needs_reauth");
+    if (!conns?.length || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) return { volumes: [], error: "No Google Ads connection" };
+    let lastError: string | null = null;
+    for (const c of conns) {
+      try {
+        const accessToken = await refreshGoogleAccessToken({ clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET, refreshToken: decryptToken(c.token_enc as string) });
+        const o = { accessToken, version: process.env.GOOGLE_ADS_API_VERSION || undefined };
+        const { data: picked } = await admin.from("ad_account").select("external_id").eq("connection_id", c.id);
+        const ids = (picked ?? []).map((r) => String(r.external_id).replace("google-acct-", ""));
+        const accounts = await listGoogleAdAccounts(o);
+        const account = accounts.find((a) => ids.includes(a.id)) ?? accounts[0];
+        if (!account) continue;
+        return { volumes: await fetchKeywordVolumes(o, account, keywords), error: null };
+      } catch (e) { lastError = e instanceof Error ? e.message : String(e); }
+    }
+    return { volumes: [], error: lastError ?? "No readable Google Ads account" };
+  } catch (e) { return { volumes: [], error: e instanceof Error ? e.message : String(e) }; }
+}
+
 /** Everything the weekly job does for one workspace: fetch signals, score 26 weeks, draft budget ideas, judge past calls. */
 export async function runTrendJob(workspaceId: string): Promise<{ categories: number; scores: number; drafts: number; judged: number }> {
   const admin = createAdminClient();
@@ -182,6 +209,9 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
   // TikTok trending hashtags are read for all of Poland at once, not per niche; each niche picks the hashtags that match its keywords.
   const { data: tt } = await admin.from("market_snapshot").select("week,offers").eq("workspace_id", workspaceId).eq("marketplace", "tiktok").order("scanned_at").limit(500);
   const tiktokSnaps = (tt ?? []).map((s) => ({ week: s.week as string, tags: ((s.offers as { id: string; views?: number | null }[]) ?? []).map((o) => ({ tag: o.id, views: o.views ?? null })) }));
+  const kp = await keywordVolumes(admin, workspaceId, cats.flatMap((c) => c.keywords));
+  if (kp.error) console.warn("[trends] Keyword Planner unavailable:", kp.error.slice(0, 200));
+  const kpByKeyword = new Map(kp.volumes.map((v) => [v.keyword.toLowerCase(), v]));
   let scoreCount = 0;
   const latestByCat = new Map<string, WeekScore>();
   for (const c of cats) {
@@ -199,7 +229,14 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
     const allegro = demand("allegro"), amazon = demand("amazon"), ali = demand("aliexpress");
     const meta = weeklyLevel((snaps ?? []).filter((s) => s.marketplace === "meta_ads").map((s) => ({ keyword: s.keyword as string, week: s.week as string, total: s.offer_total === null ? null : Number(s.offer_total) })));
     const tiktok = nicheHashtagViews(tiktokSnaps, c.keywords);
-    bySource = { allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, meta_ad_library: meta, tiktok_trends: tiktok, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
+    // Google searches in Poland: each keyword's monthly volume spread over weeks, keywords added up.
+    const searchDemand: Series = new Map();
+    for (const k of c.keywords) {
+      const v = kpByKeyword.get(k.trim().toLowerCase());
+      if (!v) continue;
+      for (const [w, n] of monthlyToWeekly(v.months, from, lastWeek)) searchDemand.set(w, (searchDemand.get(w) ?? 0) + n);
+    }
+    bySource = { google_keywords: searchDemand, allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, meta_ad_library: meta, tiktok_trends: tiktok, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
     const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
     const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
     const hist = scoreHistory(inputs, lastWeek);

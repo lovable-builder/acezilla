@@ -98,3 +98,28 @@ test("one consent screen can ask for several scopes, each separated by a space",
   assert.equal(u.searchParams.get("access_type"), "offline");
   assert.equal(u.searchParams.get("prompt"), "consent");
 });
+
+import { fetchKeywordVolumes } from "./google";
+
+test("keyword volumes: asks Keyword Planner for Poland in Polish, through the manager account, and reads monthly searches", async () => {
+  const r = router(() => ok({ results: [
+    { text: "wentylator sufitowy", keywordMetrics: { monthlySearchVolumes: [{ year: "2026", month: "JUNE", monthlySearches: "5400" }, { year: "2026", month: "JULY", monthlySearches: "8100" }, { year: "2026", month: "BOGUS", monthlySearches: "1" }] } },
+    { text: "rare phrase", keywordMetrics: {} },
+  ] }));
+  const v = await fetchKeywordVolumes({ accessToken: "AT", fetch: r.f }, { id: "123-456-7890", name: "A", currency: "PLN", loginCustomerId: "999" }, ["Wentylator sufitowy", "wentylator sufitowy ", "x"]);
+  assert.match(r.calls[0]!.url, /customers\/1234567890:generateKeywordHistoricalMetrics$/);
+  assert.equal(r.calls[0]!.headers["login-customer-id"], "999");
+  const body = JSON.parse(String(r.calls[0]!.body));
+  assert.deepEqual(body.keywords, ["wentylator sufitowy"]);
+  assert.deepEqual(body.geoTargetConstants, ["geoTargetConstants/2616"]);
+  assert.equal(body.language, "languageConstants/1030");
+  assert.deepEqual(v, [
+    { keyword: "wentylator sufitowy", months: [{ year: 2026, month: 6, searches: 5400 }, { year: 2026, month: 7, searches: 8100 }] },
+    { keyword: "rare phrase", months: [] },
+  ]);
+});
+
+test("keyword volumes: API errors surface with Google's message", async () => {
+  const r = router(() => err(403, { error: { message: "The caller does not have permission" } }));
+  await assert.rejects(fetchKeywordVolumes({ accessToken: "AT", fetch: r.f, maxRetries: 0 }, { id: "1", name: "A", currency: "PLN" }, ["led"]), /does not have permission/);
+});

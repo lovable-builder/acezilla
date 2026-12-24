@@ -152,3 +152,24 @@ export function nicheHashtagViews(snapshots: { week: string; tags: { tag: string
   for (const [week, m] of perWeek) out.set(week, [...m.values()].reduce((a, b) => a + b, 0));
   return out;
 }
+
+/**
+ * Monthly search counts (Keyword Planner) spread over Monday weeks: each day gets its month's count divided by the days in that month,
+ * and a week sums its seven days. Weeks that touch a month with no figure are left out rather than guessed.
+ */
+export function monthlyToWeekly(months: { year: number; month: number; searches: number }[], fromWeek: string, toWeek: string): WeeklySeries {
+  const byMonth = new Map(months.map((m) => [`${m.year}-${m.month}`, m.searches]));
+  const out: WeeklySeries = new Map();
+  for (let t = Date.parse(`${fromWeek}T00:00:00Z`); t <= Date.parse(`${toWeek}T00:00:00Z`); t += 7 * 86400000) {
+    let sum = 0, complete = true;
+    for (let d = 0; d < 7; d++) {
+      const day = new Date(t + d * 86400000);
+      const y = day.getUTCFullYear(), m = day.getUTCMonth() + 1;
+      const v = byMonth.get(`${y}-${m}`);
+      if (v === undefined) { complete = false; break; }
+      sum += v / new Date(Date.UTC(y, m, 0)).getUTCDate();
+    }
+    if (complete) out.set(new Date(t).toISOString().slice(0, 10), Math.round(sum));
+  }
+  return out;
+}

@@ -87,3 +87,14 @@ test("niche hashtag views: matches folded keywords inside hashtags, ignores shor
   ], ["led lights", "Wentylator sufitowy", "led"]);
   assert.deepEqual([...s.entries()], [["2026-11-02", 1050], ["2026-11-09", 0]]);
 });
+
+import { monthlyToWeekly } from "./signals";
+
+test("monthly searches become weekly: days carry their month's daily share, weeks with a missing month are skipped", () => {
+  // June 2026 has 30 days (3000 searches = 100 a day), July has 31 (3100 = 100 a day). 2026-06-29 is a Monday spanning both months.
+  const s = monthlyToWeekly([{ year: 2026, month: 6, searches: 3000 }, { year: 2026, month: 7, searches: 3100 }], "2026-06-22", "2026-07-27");
+  assert.equal(s.get("2026-06-22"), 700);
+  assert.equal(s.get("2026-06-29"), 700);
+  assert.equal(s.get("2026-07-20"), 700);
+  assert.equal(s.has("2026-07-27"), false); // runs into August, which has no figure
+});
