@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelAssumptions, forecastAds, TYPICAL, type ChannelForecast, type ProductEconomics } from "./ad-economics";
+import { adviseBudget, channelAssumptions, forecastAds, TYPICAL, type ChannelForecast, type ProductEconomics } from "./ad-economics";
 import type { BudgetPlan } from "./media-plan";
 
 const budget: BudgetPlan = { monthly: 3000, reserve: 0, notes: [], breakEvenCpa: null, lines: [
@@ -276,4 +276,60 @@ test("invariants over 500 random scenarios", () => {
     if (f.total.spend > 0 && f.total.acos! <= e.margin) assert.ok(f.total.profit >= -1, `ACOS under margin never loses ${ctx}`);
     assert.ok(f.catalog.productsCovered <= e.products);
   }
+});
+
+/* ---- Margin where the buyer pays, and modelled vs platform ROAS ---- */
+test("margin per platform: Allegro judged on the Allegro margin, Google on the website margin", () => {
+  // Price 200: website keeps 40%, Allegro (its fee taken) 30%. Google 1.00/2% → ACOS 25%; Allegro 0.50/2% → ACOS 12.5%.
+  const e: ProductEconomics = { ...econ, margin: 0.4, marginBy: { google_search: 0.4, allegro_ads: 0.3 } };
+  const f = forecastAds(budget, e, typical);
+  const g = f.lines.find((l) => l.channel === "google_search")!, a = f.lines.find((l) => l.channel === "allegro_ads")!;
+  assert.equal(g.margin, 0.4); assert.equal(a.margin, 0.3);
+  assert.equal(g.profit, 6000 * 0.4 - 1500);
+  assert.equal(a.profit, 12000 * 0.3 - 1500);
+  assert.equal(a.breakEvenCpc, 1.2);      // 200 × 2% × 30%
+  assert.equal(f.total.profit, g.profit + a.profit);
+});
+
+test("margin per platform: a 24% target on the website is 18% on Allegro with the same aim (24% × 30/40)", () => {
+  const e: ProductEconomics = { ...econ, margin: 0.4, targetAcos: 0.24, marginBy: { google_search: 0.4, allegro_ads: 0.3 } };
+  const f = forecastAds(budget, e, typical);
+  assert.equal(f.lines.find((l) => l.channel === "allegro_ads")!.targetAcos, 0.18);
+  // Google's 25% ACOS is above 24%: cut. Allegro's 12.5% is inside 18%: funded.
+  assert.equal(f.lines.find((l) => l.channel === "google_search")!.verdict, "cut");
+  assert.notEqual(f.lines.find((l) => l.channel === "allegro_ads")!.verdict, "cut");
+});
+
+test("a typed target per platform wins (the website's break-even learning line)", () => {
+  const e: ProductEconomics = { ...econ, margin: 0.4, targetAcos: 0.2, targetAcosBy: { google_search: 0.4 } };
+  const f = forecastAds(budget, e, typical);
+  assert.notEqual(f.lines.find((l) => l.channel === "google_search")!.verdict, "cut");
+});
+
+test("incremental: modelled sales are the platform's × the share ads really cause; platform ROAS shown next to it", () => {
+  const e: ProductEconomics = { ...econ, incremental: { google_search: 0.9 } };
+  const g = forecastAds(budget, e, typical).lines.find((l) => l.channel === "google_search")!;
+  assert.equal(g.orders, 27);              // 1500 clicks × 2% × 0.9
+  assert.equal(g.roas, 3.6);               // 5400 ÷ 1500
+  assert.equal(g.platformRoas, 4);         // what Google Ads will report
+  const plain = forecastAds(budget, econ, typical).lines.find((l) => l.channel === "google_search")!;
+  assert.equal(plain.platformRoas, plain.roas); // no factor: the same
+});
+
+test("budget advice: minimum covers the paying platforms' learning minimums, max where extra money stops paying", () => {
+  // Typical: Google 1.00/2% (ACOS 25%), Allegro 0.50/2% (12.5%). Target 30%: both pay. Meta, assumed dearer, is checked too.
+  const e: ProductEconomics = { ...econ, products: 20, price: 200, margin: 0.4, targetAcos: 0.3 };
+  const a = { ...typical, google_search: { ...typical.google_search, depth: 2000 }, allegro_ads: { ...typical.allegro_ads, depth: 1000 } };
+  const mins = { google_search: 15, google_shopping: 15, meta: 20, allegro_ads: 10, tiktok: 80, youtube: 30 };
+  const adv = adviseBudget(e, a, ["google_search", "allegro_ads"], "launch", mins);
+  assert.deepEqual(adv.paying, ["google_search", "allegro_ads"]);
+  assert.equal(adv.minimum, 900);           // (450 + 300) ÷ 0.9 = 833, rounded up to 900
+  assert.ok(adv.minimum <= adv.recommended && adv.recommended <= adv.maxUseful);
+  // maxUseful: Google 2000 × 0.30 ÷ 0.25 = 2400, Allegro 1000 × 0.30 ÷ 0.125 = 2400 → 4800 ÷ 0.9 = 5333 → 5300
+  assert.equal(adv.maxUseful, 5300);
+});
+
+test("budget advice: nothing pays, nothing suggested", () => {
+  const adv = adviseBudget({ ...econ, margin: 0.05, targetAcos: 0.05 }, typical, ["google_search", "allegro_ads"], "scale", { google_search: 15, google_shopping: 15, meta: 20, allegro_ads: 10, tiktok: 80, youtube: 30 });
+  assert.deepEqual(adv, { paying: [], minimum: 0, maxUseful: 0, recommended: 0, catalogBudget: 0 });
 });

@@ -12,7 +12,10 @@ export const CHANNEL_NAME: Record<AdChannel, string> = {
   allegro_ads: "Allegro Ads", tiktok: "TikTok", youtube: "YouTube",
 };
 /** Smallest daily budget (PLN) that lets the platform learn anything in a few weeks. TikTok's ad-group minimum is about 20 USD/day. */
-export const MIN_DAILY: Record<AdChannel, number> = { google_search: 30, google_shopping: 25, meta: 30, allegro_ads: 10, tiktok: 80, youtube: 30 };
+export const MIN_DAILY: Record<AdChannel, number> = { google_search: 15, google_shopping: 15, meta: 20, allegro_ads: 10, tiktok: 80, youtube: 30 };
+/** Where each platform's buyers pay: Google, Meta and YouTube send them to your website, Allegro Ads to Allegro, TikTok to TikTok (Shop). */
+export type Destination = "allegro" | "website" | "tiktok";
+export const DESTINATION: Record<AdChannel, Destination> = { google_search: "website", google_shopping: "website", meta: "website", youtube: "website", allegro_ads: "allegro", tiktok: "tiktok" };
 
 export interface ShopRead { topPieces: number | null; sponsoredShare: number | null; medianPrice: number | null; offers: number | null }
 export interface PlanSignals {
@@ -56,6 +59,7 @@ export function scoreChannels(s: PlanSignals): ChannelScore[] {
   { // Google Search: people already looking for it.
     const r: string[] = []; let sc = 35;
     if (d.recent !== null) { sc += clamp(d.recent / 60, 0, 1) * 25; r.push(`Google interest ${d.recent}/100 of its 5-year peak`); }
+    else { sc += 12; r.push("Google demand not checked yet: a middle value is used"); }
     if (d.growthPct !== null) { sc += clamp(d.growthPct / 4, -10, 15); r.push(`${d.growthPct >= 0 ? "+" : ""}${d.growthPct}% searches vs a year ago`); }
     if (d.autocomplete) { sc += clamp(d.autocomplete / 3, 0, 10); r.push(`${d.autocomplete} autocomplete phrases: many long-tail keywords`); }
     if (s.googleAdvertisers !== null) { if (s.googleAdvertisers > 0 && s.googleAdvertisers <= 20) { sc += 5; r.push("Competitors bid on Google: buyers are there"); } else if (s.googleAdvertisers > 50) { sc -= 5; r.push("Crowded auction"); } }
@@ -66,7 +70,7 @@ export function scoreChannels(s: PlanSignals): ChannelScore[] {
     const r: string[] = []; let sc = 30;
     if (!s.hasShop) { r.push("Needs your own shop and a Merchant Center feed"); add("google_shopping", 10, r); }
     else {
-      if (d.recent !== null) sc += clamp(d.recent / 60, 0, 1) * 20;
+      sc += d.recent !== null ? clamp(d.recent / 60, 0, 1) * 20 : 10;
       if (p !== null && p >= 80) { sc += 12; r.push(`Price around ${Math.round(p)} PLN suits Shopping`); }
       if (proven > 0) { sc += clamp(lg(proven, 2000) * 15, 0, 15); r.push(`Proven product: top sellers moved ${proven} pieces`); }
       sc += ownEffect(s, "google", []) / 2;
@@ -115,74 +119,119 @@ export function scoreChannels(s: PlanSignals): ChannelScore[] {
 }
 
 export interface MediaAllocation { channel: AdChannel; role: ChannelScore["role"]; share: number; monthly: number; daily: number }
-export interface BudgetPlan { monthly: number; lines: MediaAllocation[]; reserve: number; notes: string[]; breakEvenCpa: number | null }
+/** Why a platform got no money: it does not pay at your margin, or the budget cannot cover its learning minimum. */
+export type DropReason = "uneconomic" | "min_total" | "min_share";
+export interface BudgetPlan {
+  monthly: number; lines: MediaAllocation[]; reserve: number; notes: string[]; breakEvenCpa: number | null;
+  dropped?: { channel: AdChannel; reason: DropReason }[];
+  /** The platform that carries your website's learning line, if any. */
+  website?: AdChannel | null;
+}
+export interface SplitOptions {
+  /** Whether a platform's expected cost per sale is within your limit there. Platforms that don't pay are left out first. */
+  pays?: (ch: AdChannel) => boolean;
+  /** You have your own shop: the best paying Google platform gets a learning line (at least 35% of the pool) from 900 PLN up. */
+  website?: boolean;
+}
+/** Share of the pool the website's learning line gets at least. */
+export const WEBSITE_SHARE = 0.35;
 
 /**
- * Splits a monthly budget. Core channels get weight score², tests are capped at 20% each, every funded channel gets at least its
- * learning minimum; if the budget cannot cover a channel's minimum, the weakest channels are dropped (and the note says so).
+ * Splits a monthly budget. Platforms that don't pay at your margin are left out first. With your own shop the best paying Google
+ * platform carries a website learning line (at least 35% of the pool), so the plan never sends everything to a marketplace.
+ * The rest: weight score², tests capped at 20% each while a core platform exists, every funded platform at least its learning
+ * minimum; when the budget can't cover the minimums, the platform with the least score per złoty of minimum goes first.
  * At launch 10% is held back to move to the winner after two weeks.
  */
-export function allocateMediaBudget(scores: ChannelScore[], monthly: number, phase: "launch" | "scale", money: PlanSignals["money"]): BudgetPlan {
+export function allocateMediaBudget(scores: ChannelScore[], monthly: number, phase: "launch" | "scale", money: PlanSignals["money"], opts: SplitOptions = {}): BudgetPlan {
   const notes: string[] = [];
+  const dropped: NonNullable<BudgetPlan["dropped"]> = [];
+  const days = 30;
+  const min = (c: ChannelScore) => MIN_DAILY[c.channel] * days;
+  const pays = (ch: AdChannel) => (opts.pays ? opts.pays(ch) : true);
   const reserve = phase === "launch" ? Math.round(monthly * 0.1) : 0;
   if (reserve) notes.push(`${reserve} held back for 2 weeks, then moved to the channel with the best cost per sale.`);
-  let pool = monthly - reserve;
-  let funded = scores.filter((s) => s.role !== "later");
+  const pool = monthly - reserve;
+
+  // The website's learning line: the best paying Google platform, from 900 PLN of pool.
+  const web = opts.website && pool >= 900
+    ? scores.filter((c) => (c.channel === "google_shopping" || c.channel === "google_search") && pays(c.channel)).sort((a, b) => b.score - a.score)[0] ?? null
+    : null;
+  const webFloor = web ? Math.max(min(web), Math.round(pool * WEBSITE_SHARE)) : 0;
+
+  let funded = scores.filter((s) => s.role !== "later" || s === web);
   if (!funded.length) funded = scores.slice(0, 1);
-  const days = 30;
-  for (;;) {
-    const need = funded.reduce((s, c) => s + MIN_DAILY[c.channel] * days, 0);
-    if (need <= pool || funded.length === 1) break;
-    const dropped = funded.pop()!;
-    notes.push(`${CHANNEL_NAME[dropped.channel]} left out: the budget cannot cover its minimum of ${MIN_DAILY[dropped.channel]} PLN/day yet.`);
+  if (opts.pays) {
+    const paying = funded.filter((c) => c === web || pays(c.channel));
+    if (paying.length) {
+      for (const c of funded.filter((c) => !paying.includes(c))) {
+        dropped.push({ channel: c.channel, reason: "uneconomic" });
+        notes.push(`${CHANNEL_NAME[c.channel]} left out: at the expected click price and conversion rate a sale there costs more than your limit.`);
+      }
+      funded = paying;
+    }
   }
+  const keepAtLeast = web ? 0 : 1;
+  const others = () => funded.filter((c) => c !== web);
+  const value = (c: ChannelScore) => c.score / min(c);
+  const drop = (c: ChannelScore, reason: DropReason) => {
+    dropped.push({ channel: c.channel, reason });
+    notes.push(reason === "min_total"
+      ? `${CHANNEL_NAME[c.channel]} left out: the budget cannot cover its minimum of ${MIN_DAILY[c.channel]} PLN/day next to the others yet.`
+      : `${CHANNEL_NAME[c.channel]} left out: its share would be below its minimum of ${MIN_DAILY[c.channel]} PLN/day.`);
+    funded = funded.filter((x) => x !== c);
+  };
+  for (;;) {
+    const need = funded.reduce((s, c) => s + (c === web ? webFloor : min(c)), 0);
+    const cand = others();
+    if (need <= pool || cand.length <= keepAtLeast) break;
+    drop(cand.reduce((a, b) => (value(b) < value(a) ? b : a)), "min_total");
+  }
+
   const split = (list: ChannelScore[]) => {
-    const total = list.reduce((a, c) => a + c.score ** 2, 0) || 1;
-    let ls = list.map((c) => ({ c, amt: (c.score ** 2 / total) * pool }));
-    // The 20% test cap protects proven (core) channels. Without one there is nothing to protect and nowhere for the excess
-    // to go, so capping would leave money unplanned: the tests share the whole pool instead.
-    if (!ls.some((l) => l.c.role === "core")) return ls;
-    // Tests capped at 20% of the pool each; the excess goes back to core channels.
-    const cap = pool * 0.2;
-    const excess = ls.filter((l) => l.c.role === "test" && l.amt > cap).reduce((a, l) => a + (l.amt - cap), 0);
-    ls = ls.map((l) => (l.c.role === "test" && l.amt > cap ? { ...l, amt: cap } : l));
-    const coreSum = ls.filter((l) => l.c.role === "core").reduce((a, l) => a + l.amt, 0);
-    if (excess && coreSum) ls = ls.map((l) => (l.c.role === "core" ? { ...l, amt: l.amt + excess * (l.amt / coreSum) } : l));
+    const rest = list.filter((c) => c !== web);
+    const restPool = web ? Math.max(0, pool - webFloor) : pool;
+    const total = rest.reduce((a, c) => a + c.score ** 2, 0) || 1;
+    let ls = rest.map((c) => ({ c, amt: (c.score ** 2 / total) * restPool }));
+    if (ls.some((l) => l.c.role === "core")) {
+      // Tests capped at 20% of the pool each; the excess goes back to core channels.
+      const cap = pool * 0.2;
+      const excess = ls.filter((l) => l.c.role === "test" && l.amt > cap).reduce((a, l) => a + (l.amt - cap), 0);
+      ls = ls.map((l) => (l.c.role === "test" && l.amt > cap ? { ...l, amt: cap } : l));
+      const coreSum = ls.filter((l) => l.c.role === "core").reduce((a, l) => a + l.amt, 0);
+      if (excess && coreSum) ls = ls.map((l) => (l.c.role === "core" ? { ...l, amt: l.amt + excess * (l.amt / coreSum) } : l));
+    }
+    if (web) ls.push({ c: web, amt: ls.length ? webFloor : pool });
     return ls;
   };
-  // A test whose learning minimum alone is more than the 20% test cap would crowd out proven channels: leave it for later.
-  for (const t of funded.some((c) => c.role === "core") ? funded.filter((c) => c.role === "test" && MIN_DAILY[c.channel] * days > pool * 0.2) : []) {
-    if (funded.length === 1) break;
-    notes.push(`${CHANNEL_NAME[t.channel]} left out: its minimum of ${MIN_DAILY[t.channel]} PLN/day is more than a test should take from this budget.`);
-    funded = funded.filter((c) => c !== t);
-  }
   let lines = split(funded);
-  // A channel whose share is below its learning minimum is dropped (weakest first) and the budget is split again.
   for (;;) {
-    // First try to top short channels up from the lines that have room above their own minimum.
+    // First top short platforms up from the ones with room above their own minimum (the website line keeps its floor).
     for (const l of [...lines].sort((a, b) => b.c.score - a.c.score)) {
-      const gap = MIN_DAILY[l.c.channel] * days - l.amt;
+      const gap = min(l.c) - l.amt;
       if (gap <= 0) continue;
-      const donors = lines.filter((x) => x !== l).map((x) => ({ x, room: x.amt - MIN_DAILY[x.c.channel] * days })).filter((d) => d.room > 0);
+      const donors = lines.filter((x) => x !== l).map((x) => ({ x, room: x.amt - (x.c === web ? webFloor : min(x.c)) })).filter((d) => d.room > 0);
       const room = donors.reduce((a, d) => a + d.room, 0);
       if (room < gap) continue;
       for (const d of donors) d.x.amt -= gap * (d.room / room);
       l.amt += gap;
     }
-    const short = lines.filter((l) => l.amt < MIN_DAILY[l.c.channel] * days - 0.5);
-    if (!short.length || lines.length === 1) break;
-    const drop = short.reduce((a, b) => (b.c.score < a.c.score ? b : a));
-    notes.push(`${CHANNEL_NAME[drop.c.channel]} left out: its share would be below its minimum of ${MIN_DAILY[drop.c.channel]} PLN/day.`);
-    funded = funded.filter((c) => c !== drop.c);
+    const short = lines.filter((l) => l.c !== web && l.amt < min(l.c) - 0.5);
+    if (!short.length || others().length <= keepAtLeast) break;
+    drop(short.map((l) => l.c).reduce((a, b) => (value(b) < value(a) ? b : a)), "min_share");
     lines = split(funded);
   }
-  if (funded.length === 1 && funded[0] && pool < MIN_DAILY[funded[0].channel] * days) notes.push(`The budget is below ${CHANNEL_NAME[funded[0].channel]}'s learning minimum; results will be slow and noisy.`);
-  pool = Math.round(pool);
-  const out = lines.map((l) => { const m = Math.round(l.amt); return { channel: l.c.channel, role: l.c.role, share: pool ? Math.round((m / monthly) * 100) : 0, monthly: m, daily: Math.round(m / days) }; });
+  if (web) notes.push(`${CHANNEL_NAME[web.channel]} carries your website's learning line (${Math.round(lines.find((l) => l.c === web)!.amt)} PLN): your own shop keeps more per sale than a marketplace and builds customers you own.`);
+  if (funded.length === 1 && funded[0] && pool < min(funded[0])) notes.push(`The budget is below ${CHANNEL_NAME[funded[0].channel]}'s learning minimum; results will be slow and noisy.`);
+  const order = new Map(scores.map((c, i) => [c.channel, i]));
+  const out = lines.sort((a, b) => (order.get(a.c.channel) ?? 0) - (order.get(b.c.channel) ?? 0)).map((l) => {
+    const m = Math.round(l.amt);
+    return { channel: l.c.channel, role: l.c === web && l.c.role === "later" ? "test" as const : l.c.role, share: monthly ? Math.round((m / monthly) * 100) : 0, monthly: m, daily: Math.round(m / days) };
+  });
   const breakEvenCpa = money.aov && money.breakEvenRoas ? Math.round(money.aov / money.breakEvenRoas) : null;
   if (breakEvenCpa) notes.push(`Break-even cost per sale ≈ ${breakEvenCpa} ${money.currency} (average order ${Math.round(money.aov!)} ÷ break-even ROAS ${money.breakEvenRoas}).`);
   else notes.push("Set your margin and average order in Money to get break-even cost per sale; without it the plan is provisional.");
-  return { monthly, lines: out, reserve, notes, breakEvenCpa };
+  return { monthly, lines: out, reserve, notes, breakEvenCpa, dropped, website: web?.channel ?? null };
 }
 
 /* ---------------- AI campaign plan ---------------- */

@@ -77,9 +77,9 @@ test("budget: when every platform is only a test (no core), the whole budget is 
       assert.ok(b.lines.every((l) => l.role !== "later"));
     }
   }
-  // 2,000 PLN at launch: 200 reserve, 1,800 shared by the platforms whose minimums fit (Shopping 750 + Allegro 300; Meta's 900 does not).
+  // 2,000 PLN at launch: 200 reserve, 1,800 covers all three minimums (Shopping 450 + Allegro 300 + Meta 600 = 1,350).
   const b = allocateMediaBudget([...tests, ...later], 2000, "launch", base.money);
-  assert.deepEqual(b.lines.map((l) => l.channel).sort(), ["allegro_ads", "google_shopping"]);
+  assert.deepEqual(b.lines.map((l) => l.channel).sort(), ["allegro_ads", "google_shopping", "meta"]);
 });
 
 test("budget: whatever the scores, lines plus reserve always add up to the budget", () => {
@@ -92,4 +92,60 @@ test("budget: whatever the scores, lines plus reserve always add up to the budge
     const total = b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve;
     assert.ok(Math.abs(total - monthly) <= b.lines.length, `case ${i}: ${monthly} planned ${total} ${JSON.stringify(scores.map((s) => s.score))}`);
   }
+});
+
+/* ---- Website funding (media-buyer audit) ---- */
+const fans = () => [
+  { channel: "allegro_ads" as const, score: 82, role: "core" as const, reasons: [] },
+  { channel: "meta" as const, score: 55, role: "test" as const, reasons: [] },
+  { channel: "google_search" as const, score: 52, role: "test" as const, reasons: [] },
+  { channel: "google_shopping" as const, score: 45, role: "test" as const, reasons: [] },
+  { channel: "tiktok" as const, score: 30, role: "later" as const, reasons: [] },
+  { channel: "youtube" as const, score: 25, role: "later" as const, reasons: [] },
+];
+
+test("website: with your own shop a Google platform is funded from 1,000 PLN, at least 35% of the pool", () => {
+  for (const monthly of [1000, 2000, 3000, 6000, 15000]) {
+    for (const phase of ["launch", "scale"] as const) {
+      const b = allocateMediaBudget(fans(), monthly, phase, base.money, { website: true });
+      const pool = monthly - b.reserve;
+      const web = b.lines.find((l) => l.channel === "google_search" || l.channel === "google_shopping");
+      assert.ok(web, `${monthly} ${phase}: no website line`);
+      assert.equal(b.website, web!.channel);
+      assert.ok(web!.monthly >= Math.round(pool * 0.35) - 1, `${monthly} ${phase}: website ${web!.monthly} of ${pool}`);
+      const total = b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve;
+      assert.ok(Math.abs(total - monthly) <= b.lines.length, `${monthly} ${phase}: planned ${total}`);
+    }
+  }
+});
+
+test("website: the learning line goes to the best Google platform that pays, never to one that doesn't", () => {
+  const b = allocateMediaBudget(fans(), 3000, "launch", base.money, { website: true, pays: (ch) => ch !== "google_search" });
+  assert.equal(b.website, "google_shopping");
+  assert.ok(!b.lines.some((l) => l.channel === "google_search"));
+  assert.ok(b.dropped!.some((d) => d.channel === "google_search" && d.reason === "uneconomic"));
+});
+
+test("split: a platform that does not pay is left out first and never pushes out one that does", () => {
+  // Meta does not pay: Allegro (paying) must stay, Meta is dropped as uneconomic, not for the budget.
+  const b = allocateMediaBudget(fans(), 2000, "launch", base.money, { website: true, pays: (ch) => ch !== "meta" });
+  assert.ok(b.lines.some((l) => l.channel === "allegro_ads"));
+  assert.ok(!b.lines.some((l) => l.channel === "meta"));
+  assert.deepEqual(b.dropped!.find((d) => d.channel === "meta"), { channel: "meta", reason: "uneconomic" });
+});
+
+test("split: a paying Allegro is never dropped while a platform with a bigger minimum stays", () => {
+  for (const monthly of [600, 900, 1000, 1500, 2000]) {
+    const b = allocateMediaBudget(fans(), monthly, "launch", base.money, { website: true });
+    const big = b.lines.filter((l) => l.channel !== "allegro_ads" && l.channel !== b.website && MIN_DAILY[l.channel] > MIN_DAILY.allegro_ads);
+    if (big.length) assert.ok(b.lines.some((l) => l.channel === "allegro_ads"), `${monthly}: Allegro dropped while ${big.map((l) => l.channel)} stay`);
+  }
+});
+
+test("scores: Google demand not checked yet scores the middle, not as if nobody searched", () => {
+  const s = { ...base, hasShop: true, demand: { ...base.demand, recent: null } };
+  const sc = scoreChannels(s);
+  const search = sc.find((c) => c.channel === "google_search")!;
+  assert.ok(search.reasons.some((r) => r.includes("not checked yet")));
+  assert.ok(search.score >= 40, `search ${search.score}`);
 });

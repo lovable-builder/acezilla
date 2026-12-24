@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { allocateMediaBudget, buildMediaPrompt, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { adviseBudget, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
@@ -83,7 +83,7 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     // The plan is built from the market (competitors' ads, what sells, search demand), never from your own ad history.
     own: [],
     money: { aov: money.averageOrder, breakEvenRoas: money.breakEvenRoas, targetRoas: money.targetRoas, maxCpa: money.maxCpa, currency: money.currency },
-    hasShop: active.has("woocommerce") || active.has("merchant"), sellsOnAllegro: active.has("allegro"),
+    hasShop: (conns ?? []).some((c) => c.platform === "woocommerce") || active.has("merchant"), sellsOnAllegro: active.has("allegro"),
   };
   return {
     signals, label: subject, storeMonthly: orders30.length ? Math.round(orders30.reduce((a, o) => a + o.revenue, 0)) : null,
@@ -106,9 +106,18 @@ export const AIM_LABEL: Record<Aim, string> = { profit: "Profit on every order",
 const AIM_SHARE: Record<Aim, number> = { profit: 0.7, breakeven: 1, growth: 1.25 };
 
 /** The answers to the media buyer's questions, and where each one came from (you, your data, or an assumption). */
+/** Typical fees per place you sell (% of the price): Allegro's commission, your website's payment fees, TikTok Shop's commission. */
+export const DEFAULT_FEES: Record<Destination, number> = { allegro: 11, website: 2, tiktok: 9 };
+export const DESTINATION_NAME: Record<Destination, string> = { allegro: "Allegro", website: "your website", tiktok: "TikTok" };
 export interface EconInput {
   econ: ProductEconomics; assume: Record<AdChannel, ChannelAssumption>; aim: Aim;
   keepPerOrder: number; costsTyped: boolean;
+  /** Fees, margin and what you keep per order where the buyer pays. */
+  places: Record<Destination, { fee: number; feeTyped: boolean; margin: number; keep: number }>;
+  /** The platforms you want to advertise on (null = all). */
+  channels: AdChannel[] | null;
+  /** Where a single typed margin applies: Allegro when you sell there, else your website. */
+  marginBase: "allegro" | "website";
   from: { products: string; price: string; margin: string; organic: string };
 }
 
@@ -121,24 +130,38 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
   const s = ctx.signals;
   const niche = nicheRead(s);
   const n = numIn(q.n, 1, 100000), pr = numIn(q.pr, 1, 1e6), m = numIn(q.m, 1, 95), org = numIn(q.org, 0, 1e9), goal = numIn(q.goal, 1, 1e9);
-  const cost = numIn(q.cost, 0, 1e6), ship = numIn(q.ship, 0, 1e5), fee = numIn(q.fee, 0, 60), stock = numIn(q.stock, 1, 1e7);
+  const cost = numIn(q.cost, 0, 1e6), ship = numIn(q.ship, 0, 1e5), stock = numIn(q.stock, 1, 1e7);
+  // One fee per place you sell. "fee" is the older single field: it was the Allegro fee.
+  const feeTyped: Record<Destination, number | null> = { allegro: numIn(q.fee_a ?? q.fee, 0, 60), website: numIn(q.fee_w, 0, 60), tiktok: numIn(q.fee_t, 0, 60) };
+  const fees = Object.fromEntries((Object.keys(DEFAULT_FEES) as Destination[]).map((d) => [d, feeTyped[d] ?? DEFAULT_FEES[d]])) as Record<Destination, number>;
   const aim: Aim = q.aim === "profit" || q.aim === "growth" ? q.aim : "breakeven";
   const typed: Partial<Record<AdChannel, { cpc?: number | null; cr?: number | null }>> = {};
   for (const ch of CHANNELS) { const cpc = numIn(q[`cpc_${ch}`], 0.01, 100), cr = numIn(q[`cr_${ch}`], 0.01, 50); if (cpc || cr) typed[ch] = { cpc, cr: cr === null ? null : cr / 100 }; }
   const price = Math.round(pr ?? niche.price ?? s.money.aov ?? 100);
   const marginSaved = s.money.breakEvenRoas ? 1 / s.money.breakEvenRoas : null;
   const costsTyped = cost !== null;
-  const fromCosts = costsTyped ? (price - cost! - (ship ?? 0) - price * ((fee ?? 0) / 100)) / price : null;
-  const margin = Math.min(0.95, Math.max(0.01, fromCosts ?? (m !== null ? m / 100 : marginSaved ?? 0.3)));
+  const clampM = (x: number) => Math.min(0.95, Math.max(0.01, x));
+  // From your costs: (price − product cost − shipping − that place's fee) ÷ price. A single margin is the one where you sell
+  // most (Allegro when you sell there, its fee already taken); the other places keep more or less by the difference in fees.
+  const base: "allegro" | "website" = s.sellsOnAllegro ? "allegro" : "website";
+  const single = m !== null ? m / 100 : marginSaved ?? 0.3;
+  const marginAt = (d: Destination) => clampM(costsTyped ? (price - cost! - (ship ?? 0) - price * (fees[d] / 100)) / price : single + (fees[base] - fees[d]) / 100);
+  const places = Object.fromEntries((Object.keys(DEFAULT_FEES) as Destination[]).map((d) => [d, { fee: fees[d], feeTyped: feeTyped[d] !== null, margin: marginAt(d), keep: Math.round(price * marginAt(d)) }])) as EconInput["places"];
+  const fromCosts = costsTyped ? marginAt(s.hasShop || !s.sellsOnAllegro ? "website" : "allegro") : null;
+  // The headline margin is where most of your money is made: your website when you have one, else Allegro.
+  const margin = places[s.hasShop || !s.sellsOnAllegro ? "website" : "allegro"].margin;
+  const marginBy = Object.fromEntries(CHANNELS.map((ch) => [ch, places[DESTINATION[ch]].margin])) as Record<AdChannel, number>;
+  const picked = String(q.ch ?? "").split(",").filter((c): c is AdChannel => (CHANNELS as string[]).includes(c));
   return {
-    econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock },
+    places, marginBase: base, channels: picked.length ? picked : null,
+    econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock, marginBy, incremental: INCREMENTAL },
     // The estimates follow the price you sell at: a dearer order converts less often per click and its clicks cost more.
     assume: channelAssumptions(s.own, typed, { ...niche, price }), aim, costsTyped,
     keepPerOrder: Math.round(price * margin),
     from: {
       products: n ? "your number" : "not answered yet: 10 assumed",
       price: pr ? "your number" : niche.price ? "typical price in this niche (your scans)" : s.money.aov ? "your shop's average order" : "assumed",
-      margin: fromCosts !== null ? (fromCosts <= 0.01 ? "your costs leave nothing for ads" : "from your costs") : m !== null ? "your number" : marginSaved ? "your margin in Money" : "assumed 30%",
+      margin: fromCosts !== null ? (fromCosts <= 0.01 ? "your costs leave nothing for ads" : "from your costs and fees") : m !== null ? "your number" : marginSaved ? "your margin in Money" : "assumed 30%",
       organic: org !== null ? "your number" : ctx.storeMonthly !== null ? "your shop, last 30 days" : "no shop data yet",
     },
   };
@@ -146,12 +169,12 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
 
 /** The economics answers that are set, as query parameters (to keep them in links, the download and the AI plan). */
 export function econQuery(q: Q): Record<string, string> {
-  const keys = ["n", "pr", "cost", "ship", "fee", "m", "aim", "org", "goal", "stock", ...CHANNELS.flatMap((c) => [`cpc_${c}`, `cr_${c}`])];
-  return Object.fromEntries(keys.filter((k) => q[k] !== undefined && q[k] !== "").map((k) => [k, String(q[k]).slice(0, 20)]));
+  const keys = ["n", "pr", "cost", "ship", "fee", "fee_a", "fee_w", "fee_t", "m", "ch", "aim", "org", "goal", "stock", ...CHANNELS.flatMap((c) => [`cpc_${c}`, `cr_${c}`])];
+  return Object.fromEntries(keys.filter((k) => q[k] !== undefined && q[k] !== "").map((k) => [k, String(q[k]).slice(0, k === "ch" ? 120 : 20)]));
 }
 
 /** Ranking, split and forecast are plain maths over the evidence: instant, no AI. */
-export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals } {
+export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals; advice: BudgetAdvice | null } {
   // The price and margin on the form are the ones the whole plan uses, so break-even numbers never disagree on one page.
   let signals = ctx.signals;
   if (input) {
@@ -161,11 +184,36 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
     signals = { ...ctx.signals, money: { ...m, aov: e.price, breakEvenRoas: be, targetRoas: Math.round(be * cushion * 100) / 100, maxCpa: Math.round(e.price * e.margin) } };
   }
   const scores = scoreChannels(signals);
-  const budget = allocateMediaBudget(scores, monthly, phase, signals.money);
-  return { scores, budget, signals, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
+  let pays: ((ch: AdChannel) => boolean) | undefined;
+  if (input) {
+    const e = input.econ, share = AIM_SHARE[input.aim];
+    // Each platform's limit is your aim applied to the margin where its buyers pay. While testing, the website platforms
+    // may spend up to break-even: the first month buys what your shop needs to learn (search terms, which products sell).
+    e.targetAcosBy = Object.fromEntries(CHANNELS.map((ch) => {
+      const mm = e.marginBy?.[ch] ?? e.margin;
+      return [ch, phase === "launch" && DESTINATION[ch] === "website" && signals.hasShop ? Math.max(mm * share, mm) : mm * share];
+    })) as Record<AdChannel, number>;
+    pays = (ch) => { const a = input.assume[ch], cr = a.cr * (INCREMENTAL[ch] ?? 1); return cr > 0 && a.cpc / (cr * e.price) <= (e.targetAcosBy?.[ch] ?? e.margin) + 1e-9; };
+  }
+  // Only the platforms you ticked take part; the others show as switched off.
+  const on = (ch: AdChannel) => !input?.channels || input.channels.includes(ch);
+  const budget = allocateMediaBudget(scores.filter((c) => on(c.channel)), monthly, phase, signals.money, { pays, website: signals.hasShop });
+  // The platforms the plan would consider: those with signs of buyers, plus Google for your own shop.
+  const candidates = scores.filter((c) => on(c.channel)).filter((c) => c.role !== "later" || (signals.hasShop && (c.channel === "google_shopping" || c.channel === "google_search"))).map((c) => c.channel);
+  const advice = input ? adviseBudget(input.econ, input.assume, candidates, phase, MIN_DAILY) : null;
+  return { scores, budget, signals, advice, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
 }
 
-export async function writeCampaigns(ctx: PlanContext, scores: ChannelScore[], budget: BudgetPlan, econ?: ProductEconomics, forecast?: AdForecast | null): Promise<MediaPlan> {
+/** What the AI writes campaigns for: the forecast's spend per platform (moved money in, cut platforms out), not the raw split. */
+export function budgetFromForecast(budget: BudgetPlan, forecast: AdForecast | null | undefined): BudgetPlan {
+  if (!forecast) return budget;
+  const role = new Map(budget.lines.map((l) => [l.channel, l.role]));
+  const lines = forecast.lines.filter((l) => l.spend > 0).map((l) => ({ channel: l.channel, role: role.get(l.channel) ?? "test" as const, share: budget.monthly ? Math.round((l.spend / budget.monthly) * 100) : 0, monthly: l.spend, daily: Math.round(l.spend / 30) }));
+  return { ...budget, lines, reserve: 0 };
+}
+
+export async function writeCampaigns(ctx: PlanContext, scores: ChannelScore[], split: BudgetPlan, econ?: ProductEconomics, forecast?: AdForecast | null): Promise<MediaPlan> {
+  const budget = budgetFromForecast(split, forecast);
   return getLlm().generateJson({
     system: MEDIA_SYSTEM, user: buildMediaPrompt(ctx.signals, scores, budget, { topSellers: ctx.topSellers, autocomplete: ctx.autocomplete, competitors: ctx.competitors, economics: econ, forecast: forecast ?? undefined }),
     schema: MEDIA_SCHEMA as unknown as JsonSchema, maxOutputTokens: MEDIA_MAX_TOKENS, temperature: 0.3, validate: (raw: unknown) => parseMediaPlan(raw, budget),

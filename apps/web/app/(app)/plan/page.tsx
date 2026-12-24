@@ -3,7 +3,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { CHANNEL_NAME, type AdChannel } from "@acezilla/models";
 import { buildPlanContext, clampBudget, computePlan, econQuery, loadMediaPlan, parseScope, readEconomics, scopeKey, type Phase, type Scope } from "@/lib/media-plan";
-import { Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
+import { BudgetAdviceBar, Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
 import { WritePlanButton } from "@/components/plan/write-button";
 import { PlanWizard, type WizardDefaults } from "@/components/plan/wizard";
 import { int, x } from "@/lib/format";
@@ -40,7 +40,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   if (!ctx || !scope) return <>{head}<section className="card"><p>Check a keyword in the <Link href="/trends/explore">Keyword explorer</Link> or add a niche first; the plan is built from that evidence.</p></section></>;
 
   const input = readEconomics(sp, ctx);
-  const { scores, budget, forecast, signals } = computePlan(ctx, monthly, phase, input);
+  const { scores, budget, forecast, signals, advice } = computePlan(ctx, monthly, phase, input);
   const e = input.econ;
   const saved = await loadMediaPlan(supabase, current.id, scope);
   const cur = current.currency;
@@ -48,14 +48,17 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   const funded = new Set<string>(budget.lines.map((l) => l.channel));
   const stale = saved && (saved.monthly !== monthly || saved.phase !== phase);
   const key = scopeKey(scope);
-  const status = platformStatus(scores, budget, forecast, e, cur);
+  const status = platformStatus(scores, budget, forecast, e, cur, input.assume, input.channels);
 
   // What the step-by-step questions start from: the grey defaults and the blended click estimate.
   const basis = (src: string, why = "") => src === "niche estimate" ? `estimate for this niche: ${why}` : src === "your ads" ? "your last 90 days of ads" : src === "you" ? "your number" : "typical starting numbers (scan this niche to adapt them)";
   const spendSum = budget.lines.reduce((t, l) => t + l.monthly, 0);
   const blend = (f: (c: AdChannel) => number) => spendSum > 0 ? budget.lines.reduce((t, l) => t + f(l.channel) * l.monthly, 0) / spendSum : 0;
   const wizard: WizardDefaults = {
-    products: e.products, price: e.price, margin: e.margin, organic: e.organicMonthly, budget: monthly, phase, from: input.from,
+    products: e.products, price: e.price, margin: input.places[input.marginBase].margin, marginBase: input.marginBase, organic: e.organicMonthly, budget: monthly, phase, from: input.from,
+    allChannels: scores.map((c) => ({ key: c.channel, name: CHANNEL_NAME[c.channel], score: c.score })),
+    advice: advice && advice.paying.length ? { minimum: advice.minimum, maxUseful: advice.maxUseful, recommended: advice.recommended } : null,
+    fees: { allegro: input.places.allegro.fee, website: input.places.website.fee, tiktok: input.places.tiktok.fee },
     cpc: blend((c) => input.assume[c].cpc) || 1, cr: blend((c) => input.assume[c].cr) || 0.01,
     channels: budget.lines.map((l) => { const a = input.assume[l.channel]; return { key: l.channel, name: CHANNEL_NAME[l.channel], cpc: a.cpc, cr: a.cr, basis: basis(a.source, a.why) }; }),
   };
@@ -75,13 +78,14 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
 
       <div id="results" className="az-kpis">
         <div className="az-kpi"><span>Search demand (Google, 12 wk)</span><b className="tabnum">{s.demand.recent === null ? "—" : int(s.demand.recent)}</b><small className="muted">{s.demand.growthPct === null ? "Check the keyword for 5-year data" : `${s.demand.growthPct >= 0 ? "+" : ""}${s.demand.growthPct}% vs a year ago`}</small></div>
-        <div className="az-kpi"><span>You keep per order</span><b className="tabnum">{int(input.keepPerOrder)} {cur}</b><small className="muted tabnum">{Math.round(e.margin * 100)}% of {int(e.price)} {cur} · break-even ROAS {x(1 / e.margin)}</small></div>
-        <div className="az-kpi"><span>Most to pay per sale</span><b className="tabnum">{int(e.price * (e.targetAcos ?? e.margin))} {cur}</b><small className="muted tabnum">target ACOS {Math.round((e.targetAcos ?? e.margin) * 100)}% · ROAS {x(1 / (e.targetAcos ?? e.margin))}</small></div>
+        <div className="az-kpi"><span>You keep per order</span><b className="tabnum">{int(input.places.website.keep)} {cur} <small className="muted">website</small></b><small className="muted tabnum">Allegro {int(input.places.allegro.keep)} · TikTok {int(input.places.tiktok.keep)} {cur} · after each place's fees</small></div>
+        <div className="az-kpi"><span>Most to pay per sale</span><b className="tabnum">{int(e.price * (e.targetAcosBy?.google_shopping ?? e.targetAcos ?? e.margin))} {cur}</b><small className="muted tabnum">on your website{e.targetAcosBy?.allegro_ads ? ` · Allegro ${int(e.price * e.targetAcosBy.allegro_ads)} ${cur}` : ""} · target ROAS {x(1 / (e.targetAcosBy?.google_shopping ?? e.targetAcos ?? e.margin))}</small></div>
         <div className="az-kpi"><span>Competitors advertising</span><b className="tabnum">{s.meta?.activeAds ?? s.googleAdvertisers ?? "—"}</b><small className="muted">{s.meta ? `${s.meta.longRunning} Meta ads running 30+ days` : "Scan Meta Ad Library for this"}</small></div>
       </div>
 
       <section className="card">
         <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">Each platform: spend on it, or why not</small></div>
+        {advice && <BudgetAdviceBar advice={advice} monthly={monthly} currency={cur} href={(b) => `/plan?${new URLSearchParams({ s: key, ...eq, b: String(b), p: phase }).toString()}#results`} />}
         <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} />
       </section>
 
@@ -92,13 +96,13 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
         </section>
         <section className="card">
           <div className="az-card-head"><h3>The words, simply</h3></div>
-          <Glossary econ={e} currency={cur} />
+          <Glossary econ={e} currency={cur} places={input.places} />
         </section>
       </div>
 
       {forecast && (
         <section className="card">
-          <div className="az-card-head"><h3>What this budget returns</h3><small className="muted">One month at {int(e.products)} products, {int(e.price)} {cur} average price, {Math.round(e.margin * 100)}% margin</small></div>
+          <div className="az-card-head"><h3>What this budget returns</h3><small className="muted">One month at {int(e.products)} products, {int(e.price)} {cur} average price; each platform judged on what you keep where its buyers pay</small></div>
           <Forecast f={forecast} econ={e} currency={cur} />
         </section>
       )}

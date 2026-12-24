@@ -6,6 +6,14 @@ import { useRouter } from "next/navigation";
 export interface WizardDefaults {
   products: number; price: number; margin: number; organic: number; budget: number; phase: "launch" | "scale";
   from: { products: string; price: string; margin: string; organic: string };
+  /** Fee % per place you sell, as used now (typed or typical). */
+  fees: { allegro: number; website: number; tiktok: number };
+  /** Every platform, best first, for the "where to advertise" step. */
+  allChannels: { key: string; name: string; score: number }[];
+  /** Fair budget range from the current answers (null when no platform pays). */
+  advice: { minimum: number; maxUseful: number; recommended: number } | null;
+  /** Where a single margin applies: Allegro when you sell there, else your website. */
+  marginBase: "allegro" | "website";
   /** Blended estimate over the platforms the budget funds, for the live numbers in the questions. */
   cpc: number; cr: number;
   channels: { key: string; name: string; cpc: number; cr: number; basis: string }[];
@@ -17,7 +25,7 @@ const AIMS = [
   { key: "breakeven", share: 1, title: "Break even while I learn", text: "Ads may take everything you keep per order. You earn nothing on ad sales but learn what sells." },
   { key: "growth", share: 1.25, title: "Win customers, accept a loss", text: "Ads may take up to 125% of what you keep. You lose on the first order and win it back on repeat orders." },
 ] as const;
-const KEYS = ["n", "pr", "cost", "ship", "fee", "m", "aim", "org", "b", "p", "goal", "stock"];
+const KEYS = ["n", "pr", "cost", "ship", "fee_a", "fee_w", "fee_t", "m", "ch", "aim", "org", "b", "p", "goal", "stock"];
 
 const num = (v: string | undefined) => { if (v === undefined || v.trim() === "") return null; const n = Number(v.replace(",", ".")); return Number.isFinite(n) ? n : null; };
 
@@ -35,10 +43,17 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
   const products = num(a.n) ?? defaults.products;
   const price = num(a.pr) ?? defaults.price;
   const cost = num(a.cost);
-  const margin = cost !== null ? Math.max(0, (price - cost - (num(a.ship) ?? 0) - price * ((num(a.fee) ?? 0) / 100)) / price) : num(a.m) !== null ? num(a.m)! / 100 : defaults.margin;
+  // One fee per place you sell. A single margin is the one where you sell most (Allegro, its fee taken); the other places
+  // keep more or less by the difference in fees.
+  const fee = { allegro: num(a.fee_a ?? a.fee) ?? defaults.fees.allegro, website: num(a.fee_w) ?? defaults.fees.website, tiktok: num(a.fee_t) ?? defaults.fees.tiktok };
+  const single = num(a.m) !== null ? num(a.m)! / 100 : defaults.margin;
+  const marginAt = (d: keyof typeof fee) => Math.max(0, cost !== null ? (price - cost - (num(a.ship) ?? 0) - price * (fee[d] / 100)) / price : single + (fee[defaults.marginBase] - fee[d]) / 100);
+  const margin = marginAt("website");
   const keep = price * margin;
+  const keepA = price * marginAt("allegro"), keepT = price * marginAt("tiktok");
   const aim = AIMS.find((x) => x.key === a.aim) ?? AIMS[1];
   const budget = num(a.b) ?? defaults.budget;
+  const chosen = a.ch ? a.ch.split(",").filter(Boolean) : defaults.allChannels.map((c) => c.key);
   const clicks = budget / Math.max(defaults.cpc, 0.01);
   const judge = Math.ceil(2 / Math.max(defaults.cr, 0.001));
   const testAll = products * judge * defaults.cpc;
@@ -67,19 +82,24 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
       hint: defaults.from.price,
     },
     {
-      key: "cost", title: "What does one order cost you?",
-      why: "What you keep per order is the most a sale can cost in ads before you lose money. Everything else in the plan (break-even ROAS, the most to pay per click) comes from this number.",
+      key: "cost", title: "What does one order cost you, and what does each place you sell take?",
+      why: "What you keep per order is the most a sale can cost in ads before you lose money. Allegro, your website and TikTok each take different fees, so the same product leaves you a different amount on each. Google and Meta ads send buyers to your website, Allegro Ads to Allegro, TikTok ads to TikTok: each platform is judged on what you keep there.",
       body: (
         <>
           <div className="wz-row3">
             {F({ k: "cost", label: "Product cost", placeholder: "buy price" })}
             {F({ k: "ship", label: "Shipping", placeholder: "0" })}
-            {F({ k: "fee", label: "Fees %", placeholder: "~10" })}
           </div>
-          {cost === null && <div className="wz-alt">{F({ k: "m", label: "…or just your margin %", placeholder: Math.round(defaults.margin * 100) })}</div>}
+          <div className="wz-row3 wz-fees">
+            {F({ k: "fee_a", label: "Allegro fee %", placeholder: defaults.fees.allegro })}
+            {F({ k: "fee_w", label: "Website fee %", placeholder: defaults.fees.website })}
+            {F({ k: "fee_t", label: "TikTok fee %", placeholder: defaults.fees.tiktok })}
+          </div>
+          <small className="muted">Allegro: commission + delivery fees. Website (WooCommerce): payment fees (Przelewy24, card). TikTok: TikTok Shop commission. The grey numbers are typical; type yours.</small>
+          {cost === null && <div className="wz-alt">{F({ k: "m", label: defaults.marginBase === "allegro" ? "…or just your margin on Allegro % (after its fee)" : "…or just your margin on your website %", placeholder: Math.round(defaults.margin * 100) })}</div>}
         </>
       ),
-      live: <>You keep <b className={keep > 0 ? "pos" : "neg"}>{money(keep)}</b> per order ({Math.round(margin * 100)}% margin). Break-even ROAS: <b>{margin > 0 ? (1 / margin).toFixed(2) : "—"}x</b>.</>,
+      live: <>You keep <b className={keep > 0 ? "pos" : "neg"}>{money(keep)}</b> on your website, <b className={keepA > 0 ? "pos" : "neg"}>{money(keepA)}</b> on Allegro and <b className={keepT > 0 ? "pos" : "neg"}>{money(keepT)}</b> on TikTok per order. Break-even ROAS on your website: <b>{margin > 0 ? (1 / margin).toFixed(2) : "—"}x</b>.</>,
       hint: cost !== null ? "from your costs" : num(a.m) !== null ? "your margin" : defaults.from.margin,
     },
     {
@@ -89,12 +109,34 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
         <div className="wz-choices">
           {AIMS.map((x) => (
             <button type="button" key={x.key} className={`wz-choice${aim.key === x.key ? " on" : ""}`} onClick={() => set("aim", x.key)}>
-              <b>{x.title}</b><span>{x.text}</span><em>pay at most {money(keep * x.share)} per sale</em>
+              <b>{x.title}</b><span>{x.text}</span><em>at most {money(keep * x.share)} per sale on your website, {money(keepA * x.share)} on Allegro</em>
             </button>
           ))}
         </div>
       ),
       live: <>Target ACOS <b>{Math.round(margin * aim.share * 100)}%</b>. At today's estimates a typical platform here runs at about <b>{Math.round(acos * 100)}%</b>: {acos <= margin * aim.share ? "inside your limit." : "above your limit, so expect some platforms to be cut."}</>,
+    },
+    {
+      key: "ch", title: "Where do you want to advertise?",
+      why: "Untick a platform you don't want to use (no account, no time for video, no TikTok Shop…). The plan then splits the money only across the ticked ones, and still skips any that would cost more per sale than your limit.",
+      body: (
+        <div className="wz-pick">
+          {defaults.allChannels.map((c) => {
+            const on = chosen.includes(c.key);
+            return (
+              <label key={c.key} className={`wz-tick${on ? " on" : ""}`}>
+                <input type="checkbox" checked={on} onChange={() => {
+                  if (on && chosen.length === 1) return; // at least one platform stays ticked
+                  const next = on ? chosen.filter((x) => x !== c.key) : [...chosen, c.key];
+                  set("ch", next.length === defaults.allChannels.length ? "" : defaults.allChannels.map((x) => x.key).filter((k) => next.includes(k)).join(","));
+                }} />
+                <b>{c.name}</b><span className="muted tabnum">score {c.score}</span>
+              </label>
+            );
+          })}
+        </div>
+      ),
+      live: <>{chosen.length} of {defaults.allChannels.length} platforms ticked. Best first by the evidence for this niche.</>,
     },
     {
       key: "org", title: "How much do you sell today without ads?",
@@ -109,6 +151,13 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
       body: (
         <>
           {F({ k: "b", label: `Ad budget / month (${currency})`, placeholder: defaults.budget })}
+          {defaults.advice && (
+            <div className="wz-advice tabnum">
+              Fair for this niche: <b>{money(defaults.advice.minimum)} – {money(defaults.advice.maxUseful)}</b>. Suggested <b>{money(defaults.advice.recommended)}</b>.{" "}
+              {budget < defaults.advice.minimum ? "Yours is too low for the paying platforms to learn." : budget > defaults.advice.maxUseful ? "Above the range, the extra stays unspent." : "Yours is inside the range."}{" "}
+              {budget !== defaults.advice.recommended && <button type="button" className="link" onClick={() => set("b", String(defaults.advice!.recommended))}>Use {money(defaults.advice.recommended)}</button>}
+            </div>
+          )}
           <div className="wz-choices wz-choices-2">
             {([["launch", "Testing", "First months: keep a 10% reserve for the winner."], ["scale", "Scaling", "Proven ads: spend the whole budget."]] as const).map(([k, t, d]) => (
               <button type="button" key={k} className={`wz-choice${(a.p ?? defaults.phase) === k ? " on" : ""}`} onClick={() => set("p", k)}><b>{t}</b><span>{d}</span></button>
@@ -137,9 +186,10 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
         <>
           <ul className="wz-review">
             {[
-              [0, "Products", products.toLocaleString("pl-PL")], [1, "Order value", money(price)], [2, "You keep per order", `${money(keep)} (${Math.round(margin * 100)}%)`],
-              [3, "Aim", aim.title], [4, "Sales without ads", money(num(a.org) ?? defaults.organic)], [5, "Ad budget", `${money(budget)} · ${(a.p ?? defaults.phase) === "scale" ? "scaling" : "testing"}`],
-              [6, "Goal", num(a.goal) ? money(num(a.goal)!) : "none"], [7, "Stock", num(a.stock) ? `${num(a.stock)} units` : "no limit"],
+              [0, "Products", products.toLocaleString("pl-PL")], [1, "Order value", money(price)], [2, "You keep per order", `website ${money(keep)} · Allegro ${money(keepA)} · TikTok ${money(keepT)}`],
+              [3, "Aim", aim.title], [4, "Platforms", chosen.length === defaults.allChannels.length ? "all" : defaults.allChannels.filter((c) => chosen.includes(c.key)).map((c) => c.name.split(" ")[0]).join(", ")],
+              [5, "Sales without ads", money(num(a.org) ?? defaults.organic)], [6, "Ad budget", `${money(budget)} · ${(a.p ?? defaults.phase) === "scale" ? "scaling" : "testing"}`],
+              [7, "Goal", num(a.goal) ? money(num(a.goal)!) : "none"], [8, "Stock", num(a.stock) ? `${num(a.stock)} units` : "no limit"],
             ].map(([i, k, v]) => <li key={k as string}><button type="button" onClick={() => setStep(i as number)}><span>{k}</span><b>{v}</b></button></li>)}
           </ul>
           {defaults.channels.length > 0 && (
@@ -178,7 +228,7 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
     return (
       <div className="wz-summary">
         <div className="wz-chips">
-          <span>{products.toLocaleString("pl-PL")} products</span><span>{money(price)} per order</span><span>keep {money(keep)}</span>
+          <span>{products.toLocaleString("pl-PL")} products</span><span>{money(price)} per order</span><span>keep {money(keep)} web · {money(keepA)} Allegro</span>
           <span>{aim.title}</span><span>{money(budget)}/month</span>
         </div>
         <button type="button" className="btn btn-sm" onClick={() => { setStep(0); setOpen(true); }}>Change answers</button>

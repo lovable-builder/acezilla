@@ -922,6 +922,7 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .wz-field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wz-row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .wz-row3 .wz-field { max-width: none; }
+.wz-fees { margin-top: 10px; }
 .wz-alt { padding-top: 4px; }
 .wz-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .wz-choices-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 520px; }
@@ -957,6 +958,8 @@ table.t tbody tr:hover td { background: var(--surface2); }
   .wz-field { max-width: none; }
   .wz-row3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .wz-row3 > .wz-field:first-child { grid-column: 1 / -1; }
+  .wz-row3.wz-fees { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .wz-row3.wz-fees > .wz-field:first-child { grid-column: auto; }
   .wz-choices, .wz-choices-2 { grid-template-columns: 1fr; }
   .wz-nav .btn { flex: 1; min-width: 0; }
   .wz-adv table { display: block; overflow-x: auto; }
@@ -994,3 +997,19 @@ table.t tbody tr:hover td { background: var(--surface2); }
   .ms-head div:first-child { grid-column: 1 / -1; }
   .ms-head b { font-size: 19px; }
 }
+
+/* Budget advice */
+.ms-advice { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; background: var(--surface); }
+.ms-advice.low, .ms-advice.high { border-color: var(--warn); }
+.ms-advice-head { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: baseline; }
+.ms-advice-head > span:first-child { color: var(--ink3); }
+.ms-advice p { margin: 8px 0 0; }
+.ms-range { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin-top: 10px; }
+.ms-range i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); opacity: .45; }
+.ms-range s { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1px; border-radius: 2px; background: var(--ink); }
+.wz-advice { margin-top: 8px; font-size: 13px; }
+.wz-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wz-tick { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; cursor: pointer; background: var(--surface); }
+.wz-tick.on { border-color: var(--accent); background: var(--accent-soft); }
+.wz-tick span { margin-left: auto; font-size: 12px; }
+@media (max-width: 640px) { .wz-pick { grid-template-columns: minmax(0, 1fr); } }
