@@ -18,7 +18,10 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
   const [extra, setExtra] = useState<{ keyword: string; categoryId: string }[]>([]);
   // Which market each phrase was already read on in the last 7 days, so it is not scanned twice by accident.
   const recentSet = new Set(recent);
-  const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
+  const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"], ["meta_ads", "Meta"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
+  const [domains, setDomains] = useState("");
+  const [domainCat, setDomainCat] = useState(categories[0]?.id ?? "");
+  const queue = (list: ScanItem[], after?: () => void) => start(async () => { const r = await requestScan(list); setNote(r.ok ? { kind: "ok", text: `${r.queued} searches queued. They run while Chrome is open.` } : { kind: "err", text: r.error }); if (r.ok && after) after(); });
   const key = (cat: string, kw: string) => `${cat}\u0000${kw}`;
   const toggle = (k: string) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; });
   const items = (): ScanItem[] => {
@@ -56,7 +59,7 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
         </div>
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", fontSize: 14 }}>
           <span className="muted">Search on:</span>
-          {([["allegro", "Allegro"], ["amazon", "Amazon.pl"], ["aliexpress", "AliExpress"]] as const).map(([m, label]) => (
+          {([["allegro", "Allegro"], ["amazon", "Amazon.pl"], ["aliexpress", "AliExpress (ships from Poland)"], ["meta_ads", "Meta ads running in Poland"]] as const).map(([m, label]) => (
             <label key={m} style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={markets.has(m)} onChange={() => toggleMarket(m)} style={{ accentColor: "var(--accent)" }} />{label}</label>
           ))}
         </div>
@@ -65,6 +68,20 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
             {picked.size === 0 ? "Scan selected" : `Scan ${items().length} search${items().length === 1 ? "" : "es"}`}
           </Button>
         </div>
+      </div>
+      <div className="panel">
+        <h3>Competitor ads on Google</h3>
+        <p className="muted" style={{ fontSize: 14 }}>Type competitor websites, one per line or separated by commas. The scanner opens Google&apos;s public Ads Transparency Center for Poland and counts their ads.</p>
+        <textarea className="field" rows={3} placeholder={"lampy.pl\nrofhaus.com"} value={domains} onChange={(e) => setDomains(e.target.value)} aria-label="Competitor websites" />
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <select className="field" style={{ width: "auto" }} value={domainCat} onChange={(e) => setDomainCat(e.target.value)} aria-label="Niche for these competitors">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <Button size="sm" variant="outline" disabled={pending || !domains.trim()} onClick={() => queue(domains.split(/[\s,;]+/).filter(Boolean).map((d) => ({ keyword: d, categoryId: domainCat, marketplace: "google_ads" as const })), () => setDomains(""))}>Check their Google ads</Button>
+        </div>
+      </div>
+      <div className="panel">
+        <h3>TikTok trending in Poland</h3>
+        <p className="muted" style={{ fontSize: 14 }}>Reads TikTok Creative Center&apos;s trending hashtags for Poland (posts and views, last 30 days). Stay logged in to TikTok Creative Center in Chrome to get the full list. The radar picks the hashtags that match each niche&apos;s keywords.</p>
+        <div><Button size="sm" variant="outline" disabled={pending || !categories[0]} onClick={() => queue([{ keyword: "tiktok", categoryId: categories[0]!.id, marketplace: "tiktok" }])}>Read TikTok trends now</Button></div>
       </div>
       {token && (
         <div className="panel" style={{ background: "var(--accent-soft)" }}>

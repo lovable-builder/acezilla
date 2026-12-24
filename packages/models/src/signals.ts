@@ -115,3 +115,40 @@ export function weeklySoldGain(snapshots: ScanSnapshot[]): WeeklySeries {
   }
   return out;
 }
+
+/** A count read once per scan (active ads for a keyword, ads of a competitor). Per week each keyword keeps its highest reading; keywords add up. */
+export function weeklyLevel(readings: { keyword: string; week: string; total: number | null }[]): WeeklySeries {
+  const best = new Map<string, number>();
+  for (const r of readings) {
+    if (r.total === null || !Number.isFinite(r.total)) continue;
+    const k = `${r.week}\u0000${r.keyword.toLowerCase()}`;
+    best.set(k, Math.max(best.get(k) ?? 0, r.total));
+  }
+  const out: WeeklySeries = new Map();
+  for (const [k, v] of best) { const week = k.split("\u0000")[0]!; out.set(week, (out.get(week) ?? 0) + v); }
+  return out;
+}
+
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/[^a-z0-9]/g, "");
+
+/**
+ * Views of trending TikTok hashtags in Poland that belong to a niche. A hashtag belongs when it contains one of the niche's
+ * keywords with the spaces taken out ("#ledlights" matches "led lights"; "#wentylatorsufitowy" matches "wentylator sufitowy").
+ * Keywords shorter than 4 letters are ignored so "led" does not match every hashtag that happens to contain those letters.
+ */
+export function nicheHashtagViews(snapshots: { week: string; tags: { tag: string; views: number | null }[] }[], keywords: string[]): WeeklySeries {
+  const keys = [...new Set(keywords.map(fold).filter((k) => k.length >= 4))];
+  const perWeek = new Map<string, Map<string, number>>();
+  for (const s of snapshots) {
+    const m = perWeek.get(s.week) ?? new Map<string, number>();
+    for (const t of s.tags) {
+      const f = fold(t.tag);
+      if (t.views === null || !keys.some((k) => f.includes(k))) continue;
+      m.set(f, Math.max(m.get(f) ?? 0, t.views));
+    }
+    perWeek.set(s.week, m);
+  }
+  const out: WeeklySeries = new Map();
+  for (const [week, m] of perWeek) out.set(week, [...m.values()].reduce((a, b) => a + b, 0));
+  return out;
+}

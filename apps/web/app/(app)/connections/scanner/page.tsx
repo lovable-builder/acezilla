@@ -14,7 +14,7 @@ export default async function ScannerPage() {
   if (!current) return <Card>Create a workspace first.</Card>;
   const [{ data: requests }, { data: snaps }] = await Promise.all([
     supabase.from("scan_request").select("id,keyword,marketplace,status,error,created_at,completed_at").eq("workspace_id", current.id).order("created_at", { ascending: false }).limit(12),
-    supabase.from("market_snapshot").select("keyword,marketplace,week,scanned_at,offer_total,cards,median_price,sponsored_share").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(12),
+    supabase.from("market_snapshot").select("keyword,marketplace,week,scanned_at,offer_total,cards,median_price,sponsored_share,offers").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(12),
   ]);
   // Tokens are not readable from the browser, so ask through a count the server can see.
   const { data: live } = await createAdminClient().from("scanner_token").select("last_used_at").eq("workspace_id", current.id).is("revoked_at", null).order("last_used_at", { ascending: false, nullsFirst: false });
@@ -47,13 +47,16 @@ export default async function ScannerPage() {
       <div className="panel">
         <h3>Requests</h3>
         {(requests ?? []).length === 0 ? <span className="muted">None yet.</span> : (requests ?? []).map((r) => (
-          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress" } as Record<string, string>)[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span></div>
+          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok" } as Record<string, string>)[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span></div>
         ))}
       </div>
       <div className="panel">
         <h3>What the scanner saw</h3>
         {(snaps ?? []).length === 0 ? <span className="muted">Nothing yet.</span> : (snaps ?? []).map((s, i) => (
-          <div key={i} className="rowline"><span><b>{s.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress" } as Record<string, string>)[s.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(s.scanned_at as string)}</span></span><span className="tabnum">{s.offer_total ? `${int(s.offer_total as number)} offers · ` : ""}{int(s.cards as number)} read · median {s.median_price ? money(Number(s.median_price), current.currency) : "—"} · {Math.round(Number(s.sponsored_share ?? 0) * 100)}% sponsored</span></div>
+          <div key={i} className="rowline"><span><b>{s.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok" } as Record<string, string>)[s.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(s.scanned_at as string)}</span></span><span className="tabnum">{s.marketplace === "meta_ads" ? `${int(Number(s.offer_total ?? 0))} active ads in Poland · ${int(s.cards as number)} read`
+            : s.marketplace === "google_ads" ? `${int(Number(s.offer_total ?? 0))} ads in Poland · ${[...new Set(((s.offers as { name: string }[]) ?? []).map((o) => o.name).filter(Boolean))].slice(0, 3).join(", ")}`
+            : s.marketplace === "tiktok" ? `${int(s.cards as number)} hashtags · top: ${((s.offers as { id: string }[]) ?? []).slice(0, 3).map((o) => o.id).join(" ")}`
+            : `${s.offer_total ? `${int(Number(s.offer_total))} offers · ` : ""}${int(s.cards as number)} read · median ${s.median_price ? money(Number(s.median_price), current.currency) : "—"} · ${Math.round(Number(s.sponsored_share ?? 0) * 100)}% sponsored`}</span></div>
         ))}
       </div>
     </>

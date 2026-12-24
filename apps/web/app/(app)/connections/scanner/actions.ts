@@ -28,7 +28,11 @@ export async function revokeScannerTokens(): Promise<{ ok: boolean }> {
   } catch { return { ok: false }; }
 }
 
-export interface ScanItem { keyword: string; categoryId: string; marketplace: "allegro" | "amazon" | "aliexpress" }
+const MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "google_ads", "tiktok"] as const;
+export interface ScanItem { keyword: string; categoryId: string; marketplace: (typeof MARKETS)[number] }
+/** "https://www.Lampy.pl/sklep" -> "lampy.pl"; anything that is not a plain domain -> null. */
+const asDomain = (s: string) => { const d = s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0] ?? ""; return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? d : null; };
+const TIKTOK_KEYWORD = "Trending hashtags in Poland";
 
 /** Queues exactly the searches the person ticked. The browser scanner picks them up while Chrome is open. */
 export async function requestScan(items: ScanItem[]): Promise<Result> {
@@ -39,15 +43,16 @@ export async function requestScan(items: ScanItem[]): Promise<Result> {
     const valid = new Set(cats.map((c) => c.id));
     const seen = new Set<string>();
     const rows = items.flatMap((i) => {
-      const keyword = String(i.keyword ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
-      const marketplace = i.marketplace === "amazon" || i.marketplace === "aliexpress" ? i.marketplace : "allegro";
+      const marketplace = (MARKETS as readonly string[]).includes(i.marketplace) ? i.marketplace : "allegro";
+      // Google Ads Transparency is searched by competitor website; TikTok reads one list for all of Poland.
+      const keyword = marketplace === "google_ads" ? asDomain(String(i.keyword ?? "")) ?? "" : marketplace === "tiktok" ? TIKTOK_KEYWORD : String(i.keyword ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
       const key = `${marketplace}|${keyword.toLowerCase()}`;
       if (keyword.length < 2 || !valid.has(i.categoryId) || seen.has(key)) return [];
       seen.add(key);
       return [{ workspace_id: workspace.id, category_id: i.categoryId, keyword, marketplace }];
     });
-    if (!rows.length) return { ok: false, error: "Tick at least one search first." };
-    if (rows.length > MAX_PENDING * 2) return { ok: false, error: `Pick at most ${MAX_PENDING * 2} searches at a time.` };
+    if (!rows.length) return { ok: false, error: items.some((i) => i.marketplace === "google_ads") ? "Type a website like lampy.pl." : "Tick at least one search first." };
+    if (rows.length > MAX_PENDING * 4) return { ok: false, error: `Pick at most ${MAX_PENDING * 4} searches at a time.` };
     // New searches join the queue behind the ones still running; the same search is never queued twice.
     const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
     const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));

@@ -4,7 +4,7 @@ import {
   actualDirection, addWeeks, buildAttribution, buildDashboard, composite, confidenceOf, directionOf, scoreSeries, suggestShifts, targets, weekStart,
   type Confidence, type Direction, type SignalScore, type SignalSource,
 } from "@acezilla/models";
-import { weeklySoldGain, type ScanSnapshot } from "@acezilla/models";
+import { weeklySoldGain, weeklyLevel, nicheHashtagViews, type ScanSnapshot } from "@acezilla/models";
 import { googleSuggestions, googleTrendsWeekly, newsWeekly, youtubeWeekly } from "@/lib/signals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadAdRows, loadOrders, loadVatRate } from "@/lib/data";
@@ -179,6 +179,9 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
   const classify = classifier(cats);
   const adRows = await loadAdRows(admin, workspaceId);
 
+  // TikTok trending hashtags are read for all of Poland at once, not per niche; each niche picks the hashtags that match its keywords.
+  const { data: tt } = await admin.from("market_snapshot").select("week,offers").eq("workspace_id", workspaceId).eq("marketplace", "tiktok").order("scanned_at").limit(500);
+  const tiktokSnaps = (tt ?? []).map((s) => ({ week: s.week as string, tags: ((s.offers as { id: string; views?: number | null }[]) ?? []).map((o) => ({ tag: o.id, views: o.views ?? null })) }));
   let scoreCount = 0;
   const latestByCat = new Map<string, WeekScore>();
   for (const c of cats) {
@@ -191,10 +194,12 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
       youtubeWeekly(kw, lastWeek),
     ]);
     const own = ownAdsWeekly(adRows, c.id, classify);
-    const { data: snaps } = await admin.from("market_snapshot").select("keyword,week,scanned_at,offers,marketplace").eq("workspace_id", workspaceId).eq("category_id", c.id).order("scanned_at").limit(3000);
+    const { data: snaps } = await admin.from("market_snapshot").select("keyword,week,scanned_at,offers,marketplace,offer_total").eq("workspace_id", workspaceId).eq("category_id", c.id).order("scanned_at").limit(3000);
     const demand = (market: string) => weeklySoldGain((snaps ?? []).filter((s) => s.marketplace === market).map((s) => ({ keyword: s.keyword as string, week: s.week as string, scannedAt: s.scanned_at as string, offers: ((s.offers as { id: string; sold: number | null; kind?: "recent" | "total" | null }[]) ?? []).map((o) => ({ id: o.id, sold: o.sold, kind: o.kind ?? null })) })) as ScanSnapshot[]);
     const allegro = demand("allegro"), amazon = demand("amazon"), ali = demand("aliexpress");
-    bySource = { allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
+    const meta = weeklyLevel((snaps ?? []).filter((s) => s.marketplace === "meta_ads").map((s) => ({ keyword: s.keyword as string, week: s.week as string, total: s.offer_total === null ? null : Number(s.offer_total) })));
+    const tiktok = nicheHashtagViews(tiktokSnaps, c.keywords);
+    bySource = { allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, meta_ad_library: meta, tiktok_trends: tiktok, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
     const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
     const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
     const hist = scoreHistory(inputs, lastWeek);

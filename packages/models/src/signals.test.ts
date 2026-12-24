@@ -66,3 +66,24 @@ test("weekly demand: running totals use growth, recent-purchase figures use thei
   const two = weeklySoldGain([snap("2026-11-02", [["a", 1]], "x"), snap("2026-11-09", [["a", 4]], "x"), snap("2026-11-02", [["z", 10]], "y"), snap("2026-11-09", [["z", 20]], "y")]);
   assert.equal(two.get("2026-11-09"), 13);
 });
+
+import { weeklyLevel, nicheHashtagViews } from "./signals";
+
+test("weekly level: highest reading per keyword per week, keywords add up, empty readings skipped", () => {
+  const s = weeklyLevel([
+    { keyword: "fan", week: "2026-11-02", total: 5 },
+    { keyword: "Fan", week: "2026-11-02", total: 8 },
+    { keyword: "lamp", week: "2026-11-02", total: 2 },
+    { keyword: "fan", week: "2026-11-09", total: null },
+    { keyword: "fan", week: "2026-11-16", total: 3 },
+  ]);
+  assert.deepEqual([...s.entries()], [["2026-11-02", 10], ["2026-11-16", 3]]);
+});
+
+test("niche hashtag views: matches folded keywords inside hashtags, ignores short keywords, keeps weeks without matches at zero", () => {
+  const s = nicheHashtagViews([
+    { week: "2026-11-02", tags: [{ tag: "#LEDLights", views: 1000 }, { tag: "#wentylatorsufitowy", views: 50 }, { tag: "#vlogmas", views: 9e9 }] },
+    { week: "2026-11-09", tags: [{ tag: "#vlogmas", views: 1 }] },
+  ], ["led lights", "Wentylator sufitowy", "led"]);
+  assert.deepEqual([...s.entries()], [["2026-11-02", 1050], ["2026-11-09", 0]]);
+});

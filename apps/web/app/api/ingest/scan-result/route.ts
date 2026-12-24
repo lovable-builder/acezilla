@@ -27,11 +27,13 @@ export async function POST(req: Request) {
   const raw = Array.isArray(body.offers) ? body.offers.slice(0, 60) : [];
   const offers = raw.flatMap((o) => {
     const r = o as Record<string, unknown>;
-    const id = typeof r.id === "string" && /^[0-9A-Za-z_-]{3,40}$/.test(r.id) ? r.id : null;
+    const id = typeof r.id === "string" && /^[\p{L}\p{N}_#.-]{2,60}$/u.test(r.id) ? r.id : null;
     if (!id) return [];
-    return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true }];
+    return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true, views: int(r.views, 1e13), started: typeof r.started === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.started) ? r.started : null }];
   });
-  if (!offers.length) {
+  // Ad pages can honestly show zero ads; a count alone is still a reading.
+  const total = int(body.offerTotal, 1e13);
+  if (!offers.length && total === null) {
     await admin.from("scan_request").update({ status: "failed", error: "No offers were read from the page", completed_at: new Date().toISOString() }).eq("id", request.id);
     return NextResponse.json({ ok: true });
   }
@@ -39,7 +41,7 @@ export async function POST(req: Request) {
   const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
   await admin.from("market_snapshot").insert({
     workspace_id: ws, category_id: request.category_id, marketplace: request.marketplace, keyword: request.keyword, week: weekStart(new Date()),
-    offer_total: int(body.offerTotal), cards: offers.length, median_price: median, sponsored_share: Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100, offers,
+    offer_total: total, cards: offers.length, median_price: median, sponsored_share: offers.length ? Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100 : null, offers,
   });
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
   return NextResponse.json({ ok: true });

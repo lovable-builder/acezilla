@@ -6,7 +6,8 @@ export const SOURCE_LABEL: Record<string, { name: string; own: boolean }> = {
   allegro_market: { name: "Allegro market sales (scanner)", own: false },
   news_pl: { name: "Polish news coverage", own: false },
   google_keywords: { name: "Search demand (Google)", own: false },
-  meta_ad_library: { name: "Competitor ads (Meta)", own: false },
+  meta_ad_library: { name: "Active ads in Poland (Meta Ad Library, scanner)", own: false },
+  tiktok_trends: { name: "TikTok hashtag views in Poland (scanner)", own: false },
   tiktok_own_ads: { name: "Your ads", own: true },
   youtube: { name: "Video interest (YouTube)", own: false },
 };

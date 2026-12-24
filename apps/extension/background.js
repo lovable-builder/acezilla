@@ -7,7 +7,7 @@ const GAP_MS = [20000, 45000] // pause between two searches
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', tiktok: 'TikTok Creative Center' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -62,7 +62,7 @@ async function poll() {
         await set({ cooldownUntil: Date.now() + COOLDOWN_MS })
         return status('Blocked: paused for 30 minutes')
       }
-      if (!out.offers.length) { await report(r.id, false, 'No offers could be read from the page'); continue }
+      if (!out.offers.length && out.offerTotal == null) { await report(r.id, false, out.error || 'Nothing could be read from the page'); continue }
       await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers }) })
       await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
@@ -88,15 +88,23 @@ async function scan(keyword, marketplace) {
   const amazon = marketplace === 'amazon'
   const ali = marketplace === 'aliexpress'
   const aliSlug = keyword.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
-  const url = amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
+  const q = encodeURIComponent(keyword)
+  const PAGES = {
+    meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
+    google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
+    tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
+  }
+  const page = PAGES[marketplace]
+  const url = page ? page[0] : amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
     : ali ? `https://pl.aliexpress.com/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=PL` // only offers shipped from Poland: what a Polish buyer competes with
     : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
   const tab = await chrome.tabs.create({ url, active: false })
   try {
     const loaded = await waitForLoad(tab.id)
     if (!loaded) return { blocked: false, offers: [], offerTotal: null }
-    await sleep(3000 + Math.random() * 3000) // let the cards render like a person waiting for the page
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: amazon ? readAmazon : ali ? readAliExpress : readListing })
+    // Let the cards render like a person waiting for the page; the ad and trend pages are slower to fill in.
+    await sleep(page ? 7000 + Math.random() * 4000 : 3000 + Math.random() * 3000)
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   } catch (e) {
     return { blocked: false, offers: [], offerTotal: null }
@@ -211,4 +219,87 @@ function readAliExpress() {
     if (offers.length >= 48) break
   }
   return { blocked: false, offers, offerTotal: null }
+}
+
+// ---- Public ad and trend pages. Each reader runs inside its page and is self-contained. ----
+
+// Meta Ad Library: how many ads are active in Poland for the keyword, and for each ad its advertiser and start date.
+function readMeta() {
+  const num = (raw, suffix) => {
+    const s = String(raw || '').trim()
+    if (!suffix) return parseInt(s.replace(/[^\d]/g, ''), 10)
+    const base = parseFloat(s.replace(/[\s\u00a0]/g, '').replace(',', '.'))
+    return Math.round(base * (/^(tys|k)/i.test(suffix) ? 1e3 : 1e6))
+  }
+  const text = (document.body && document.body.innerText) || ''
+  if (/checkpoint|login/.test(location.pathname) || /Tymczasowo zablokowano|temporarily blocked|Too many requests|Musisz się zalogować|You must log in/i.test(text.slice(0, 5000))) {
+    return { blocked: true, reason: 'Meta check page', offers: [], offerTotal: null }
+  }
+  let total = null
+  const m1 = text.match(/Liczba wyników\s*[:~]?\s*~?\s*([\d\s\u00a0.,]+)\s*(tys\.?|mln)?/i)
+  const m2 = text.match(/~\s*([\d.,\s\u00a0]+)\s*(K|M)?\s*results?/i)
+  if (m1) total = num(m1[1], m1[2]); else if (m2) total = num(m2[1], m2[2])
+  else if (/Brak reklam|No ads match|0 wyników|0 results/i.test(text)) total = 0
+  const MONTHS = { sty: 0, lut: 1, mar: 2, kwi: 3, maj: 4, cze: 5, lip: 6, sie: 7, wrz: 8, paź: 9, paz: 9, lis: 10, gru: 11, jan: 0, feb: 1, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
+  const offers = []
+  const marks = [...text.matchAll(/(?:Identyfikator biblioteki|Library ID):\s*(\d{6,})/g)]
+  for (let i = 0; i < marks.length && offers.length < 48; i++) {
+    const seg = text.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : text.length)
+    let started = null
+    const d = seg.match(/(?:Rozpoczęcie wyświetlania|Started running on)\s+(\d{1,2})\s+([A-Za-ząćęłńóśźż]+)\.?\s+(\d{4})/i)
+    if (d) { const mo = MONTHS[d[2].toLowerCase().slice(0, 3)]; if (mo !== undefined) started = `${d[3]}-${String(mo + 1).padStart(2, '0')}-${String(d[1]).padStart(2, '0')}` }
+    const lines = seg.split('\n').map((l) => l.trim()).filter(Boolean)
+    const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored)$/i.test(l))
+    const name = sp > 0 ? lines[sp - 1] : ''
+    const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
+    offers.push({ id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+  }
+  return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
+}
+
+// Google Ads Transparency Center: how many ads a competitor's website has in Poland, and which advertiser accounts run them.
+function readGoogleAds() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  let total = null
+  const m = text.match(/~?\s*([\d\s\u00a0.,]+)\s*(tys\.?|K|mln|M)?\s*(?:reklam\w*|ads)\b/i)
+  if (m && /\d/.test(m[1])) { const s = m[1].trim(); total = m[2] ? Math.round(parseFloat(s.replace(/[\s\u00a0]/g, '').replace(',', '.')) * (/^(tys|k)/i.test(m[2]) ? 1e3 : 1e6)) : parseInt(s.replace(/[^\d]/g, ''), 10) }
+  else if (/Brak reklam|No ads|Nie znaleziono/i.test(text)) total = 0
+  const offers = []
+  const seen = new Set()
+  for (const a of document.querySelectorAll('a[href*="/creative/CR"]')) {
+    const id = ((a.getAttribute('href') || '').match(/(CR\d{10,})/) || [])[1]
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    let box = a, name = ''
+    for (let up = 0; up < 5 && box; up++) {
+      box = box.parentElement
+      const lines = ((box && box.innerText) || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(Zweryfikowano|Verified|Niezweryfikowano|videocam|_videocam_)$/i.test(l))
+      if (lines.length) { name = lines[0]; break }
+    }
+    offers.push({ id, name: name.slice(0, 120), price: null, sold: null, soldKind: null, reviews: null, sponsored: true })
+    if (offers.length >= 48) break
+  }
+  return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
+}
+
+// TikTok Creative Center: trending hashtags in Poland with posts and views. Without a login TikTok may show the US list instead.
+function readTikTok() {
+  const n = (raw, suffix) => Math.round(parseFloat(String(raw).replace(',', '.')) * ({ K: 1e3, M: 1e6, B: 1e9 }[String(suffix || '').toUpperCase()] || 1))
+  const text = (document.body && document.body.innerText) || ''
+  const head = text.slice(0, 600)
+  if (/United States|Stany Zjednoczone/i.test(head) && !/Poland|Polska/i.test(head)) {
+    return { blocked: false, offers: [], offerTotal: null, error: 'TikTok showed the US list, not Poland. Log in to TikTok Creative Center in Chrome, then scan again.' }
+  }
+  const offers = []
+  const seen = new Set()
+  const re = /#([\p{L}\p{N}_]{2,60})[^#]{0,300}?([\d.,]+)\s*([KMB])?\s*(?:Posts?|Posty|Postów)[^#]{0,40}?([\d.,]+)\s*([KMB])?\s*(?:Views?|Wyświetle\w*)/gu
+  for (const m of text.matchAll(re)) {
+    const tag = '#' + m[1]
+    if (seen.has(tag.toLowerCase())) continue
+    seen.add(tag.toLowerCase())
+    offers.push({ id: tag, name: tag, price: null, sold: n(m[2], m[3]), soldKind: null, reviews: null, sponsored: false, views: n(m[4], m[5]) })
+    if (offers.length >= 100) break
+  }
+  return { blocked: false, offers, offerTotal: null, error: offers.length ? null : 'No hashtags could be read. Log in to TikTok Creative Center in Chrome.' }
 }
