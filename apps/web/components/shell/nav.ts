@@ -1,16 +1,42 @@
-export interface NavTab { href: string; name: string }
-export interface NavItem { href: string; name: string; /** Pages that share this entry, shown as tabs at the top of each of them. */ tabs?: NavTab[] }
+export type IconName = "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users";
+export interface NavItem { href: string; name: string; icon: IconName; /** Shown only when the page has data (see lib/presence). */ needsData?: boolean; /** Other paths that belong to this entry. */ match?: string[] }
+export interface NavGroup { label: string; items: NavItem[] }
 
-/** The loop: Home, Trends (radar), Decisions, Sales, Setup (signals). Nothing else is in the menu. */
-export const NAV: NavItem[] = [
-  { href: "/dashboard", name: "Home" },
-  { href: "/trends", name: "Trends" },
-  { href: "/decisions", name: "Decisions", tabs: [{ href: "/decisions", name: "Drafts" }, { href: "/decisions/history", name: "History" }] },
-  { href: "/sales", name: "Sales", tabs: [{ href: "/sales", name: "By category" }, { href: "/sales/hit-rate", name: "Hit rate" }, { href: "/attribution", name: "Ads vs real sales" }, { href: "/products", name: "Products" }] },
-  { href: "/connections", name: "Setup", tabs: [{ href: "/connections", name: "Connections" }, { href: "/setup", name: "Categories" }, { href: "/strategy", name: "Money" }, { href: "/workspace", name: "Workspace" }] },
+/** The menu. Entries marked needsData stay hidden until their table has rows, so nothing in the menu opens on an empty page. */
+export const NAV: NavGroup[] = [
+  { label: "Intelligence", items: [
+    { href: "/dashboard", name: "Overview", icon: "home" },
+    { href: "/trends", name: "Trends", icon: "trend", needsData: true },
+    { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
+    { href: "/connections/scanner", name: "Market scanner", icon: "radar" },
+  ] },
+  { label: "Growth", items: [
+    { href: "/seo", name: "SEO & AI search", icon: "search", needsData: true },
+    { href: "/decisions", name: "Budget drafts", icon: "check", needsData: true, match: ["/decisions/history"] },
+    { href: "/sales", name: "Sales", icon: "chart", needsData: true, match: ["/sales/hit-rate"] },
+    { href: "/attribution", name: "Ads vs real sales", icon: "target", needsData: true },
+    { href: "/products", name: "Products", icon: "box", needsData: true },
+  ] },
+  { label: "Setup", items: [
+    { href: "/connections", name: "Connections", icon: "plug" },
+    { href: "/setup", name: "Categories", icon: "tag" },
+    { href: "/strategy", name: "Money", icon: "coins" },
+    { href: "/workspace", name: "Workspace", icon: "users" },
+  ] },
 ];
 
-/** The menu entry a path belongs to, if any. */
+/** Sub-pages shown as tabs at the top of a section, only those with data. */
+export const TABS: Record<string, { href: string; name: string }[]> = {
+  "/sales": [{ href: "/sales", name: "By category" }, { href: "/sales/hit-rate", name: "Hit rate" }],
+  "/decisions": [{ href: "/decisions", name: "Drafts" }, { href: "/decisions/history", name: "History" }],
+};
+
+const under = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+
+/** The menu entry a path belongs to: the longest matching href wins, so /trends/best-sellers is not Trends. */
 export function itemFor(path: string): NavItem | undefined {
-  return NAV.find((i) => (i.tabs ?? [{ href: i.href }]).some((t) => path === t.href || path.startsWith(`${t.href}/`)));
+  const all = NAV.flatMap((g) => g.items);
+  return all
+    .filter((i) => under(path, i.href) || (i.match ?? []).some((m) => under(path, m)))
+    .sort((a, b) => b.href.length - a.href.length)[0];
 }

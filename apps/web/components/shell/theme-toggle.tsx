@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 type Theme = "light" | "dark";
 const KEY = "az-theme";
-const THEME_COLOR: Record<Theme, string> = { light: "#F6F5F2", dark: "#111015" };
+const THEME_COLOR: Record<Theme, string> = { light: "#F7F7F8", dark: "#09090B" };
 
 /** Read the theme the no-flash script in the root layout already applied. */
 function readTheme(): Theme {

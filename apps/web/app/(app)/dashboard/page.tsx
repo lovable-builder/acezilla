@@ -1,54 +1,108 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { loadBoard } from "@/lib/trends";
-import { loadLoop } from "@/lib/loop";
-import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
+import { loadOrders, todayUtc } from "@/lib/data";
+import { loadBestSellers } from "@/lib/best-sellers";
+import { shiftDate } from "@acezilla/models";
+import { DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
+import { SellerList } from "@/components/trends/sellers";
+import { int, money } from "@/lib/format";
 
-export const metadata = { title: "Home · acezilla" };
+export const metadata = { title: "Overview · acezilla" };
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+const SHOPS = new Set(["allegro", "amazon", "aliexpress"]);
+const pct = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
+
+function Delta({ v }: { v: number | null }) {
+  if (v === null) return null;
+  return <small className={`az-delta ${v >= 0 ? "up" : "down"}`}>{v >= 0 ? "▲" : "▼"} {Math.abs(v)}% vs previous 30 days</small>;
+}
+
+export default async function Overview() {
   const { supabase, current } = await getWorkspaceContext();
-  if (!current) return <div className="empty"><b>No workspace yet</b>Create one in Setup.</div>;
-  const [{ rows, week }, loop, { data: drafts }] = await Promise.all([
+  if (!current) return <div className="empty"><b>No workspace yet</b>Create one in Workspace.</div>;
+  const today = todayUtc();
+  const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }] = await Promise.all([
     loadBoard(supabase, current.id),
-    loadLoop(supabase, current.id),
+    loadOrders(supabase, current.id, shiftDate(today, -60)),
+    loadBestSellers(supabase, current.id, 30),
     supabase.from("budget_recommendations").select("id,platform,suggested_shift_pct,rationale,status,categories(name)").eq("workspace_id", current.id).eq("status", "draft").order("created_at", { ascending: false }).limit(20),
+    supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
   ]);
-  const list = (drafts ?? []) as unknown as { id: string; platform: string; suggested_shift_pct: number; rationale: string; status: "draft"; categories: { name: string } | null }[];
+  const cut = shiftDate(today, -30);
+  const recent = orders.filter((o) => o.createdAt.slice(0, 10) > cut);
+  const before = orders.filter((o) => o.createdAt.slice(0, 10) <= cut);
+  const rev = recent.reduce((s, o) => s + o.revenue, 0), revBefore = before.reduce((s, o) => s + o.revenue, 0);
+  const aov = recent.length ? rev / recent.length : 0, aovBefore = before.length ? revBefore / before.length : 0;
+  const daily = Array.from({ length: 30 }, (_, i) => { const d = shiftDate(today, i - 29); return recent.filter((o) => o.createdAt.slice(0, 10) === d).reduce((s, o) => s + o.revenue, 0); });
+
+  const list = (drafts ?? []) as unknown as { id: string; platform: string; suggested_shift_pct: number; rationale: string; categories: { name: string } | null }[];
   const top = [...list].sort((a, b) => Math.abs(Number(b.suggested_shift_pct)) - Math.abs(Number(a.suggested_shift_pct)))[0];
   const scored = rows.filter((r) => r.latest).sort((a, b) => b.latest!.score - a.latest!.score);
-  const next = loop.nodes.find((n) => n.state === "problem" || n.state === "needs");
+  const best = sellers.filter((r) => SHOPS.has(r.market) && r.units !== null).sort((a, b) => b.units! - a.units!).slice(0, 5);
+  const seo = (sites ?? []).map((s) => ({ id: s.id as string, host: s.host as string, scores: ((s.seo_audit as { scores: { seo: number; geo: number; aeo: number } | null; status: string }[] | null) ?? []).find((a) => a.status === "done")?.scores ?? null })).filter((s) => s.scores);
+
   return (
     <>
-      <div className="hero">
-        <h1>{top ? `${top.categories?.name ?? "A niche"}: move ${Math.abs(Number(top.suggested_shift_pct))}% ${Number(top.suggested_shift_pct) < 0 ? "away from" : "to"} ${PLATFORM_NAME[top.platform] ?? top.platform}` : scored[0] ? `${scored[0].category.name} leads this week` : "Find what will sell next"}</h1>
-        <p>{top ? top.rationale : scored.length ? "No budget change is needed this week. The scores below show where interest is moving." : "Connect your sources, then refresh the radar to score your four niches."}</p>
-        {top ? <div style={{ background: "var(--surface)", color: "var(--ink)", borderRadius: 14, padding: 14, width: "fit-content" }}><DraftButtons id={top.id} status="draft" /></div> : !scored.length ? <RefreshButton label="Score my niches" /> : null}
-        {list.length > 1 && <Link href="/decisions" className="link" style={{ color: "#c9d3ff" }}>{list.length - 1} more draft{list.length - 1 === 1 ? "" : "s"} in Decisions →</Link>}
+      <header className="az-pagehead">
+        <div>
+          <h1 className="page">Overview</h1>
+          <p className="sub">{top ? `${top.categories?.name ?? "A niche"}: move ${Math.abs(Number(top.suggested_shift_pct))}% ${Number(top.suggested_shift_pct) < 0 ? "away from" : "to"} ${PLATFORM_NAME[top.platform] ?? top.platform}. ${top.rationale}` : scored[0] ? `${scored[0].category.name} leads the radar${week ? ` for the week of ${week}` : ""}.` : "Your shops, the market and your search visibility in one place."}</p>
+        </div>
+        <RefreshButton label="Refresh the radar" />
+      </header>
+
+      {top && <div className="card az-callout"><b>Budget draft waiting</b><DraftButtons id={top.id} status="draft" /></div>}
+
+      {orders.length > 0 && (
+        <div className="az-kpis">
+          <div className="az-kpi"><span>Revenue, last 30 days</span><b className="tabnum">{money(rev, current.currency)}</b><Delta v={pct(rev, revBefore)} /></div>
+          <div className="az-kpi"><span>Orders</span><b className="tabnum">{int(recent.length)}</b><Delta v={pct(recent.length, before.length)} /></div>
+          <div className="az-kpi"><span>Average order</span><b className="tabnum">{money(aov, current.currency)}</b><Delta v={pct(aov, aovBefore)} /></div>
+          <div className="az-kpi az-kpi-chart"><span>Revenue per day</span><Sparkline points={daily} width={220} height={44} /></div>
+        </div>
+      )}
+
+      <div className="az-grid-main">
+        {scored.length > 0 && (
+          <section className="card">
+            <div className="az-card-head"><h3>Trend radar</h3><Link href="/trends" className="link">All trends →</Link></div>
+            <div className="az-rows">
+              {scored.map(({ category: c, latest, history }) => (
+                <Link key={c.id} href={`/trends/${c.slug}`} className="az-row">
+                  <ScoreRing score={latest!.score} />
+                  <div className="az-row-main"><b>{c.name}</b><small className="muted">{latest!.sources_used} source{latest!.sources_used === 1 ? "" : "s"}</small></div>
+                  <DirectionTag direction={latest!.direction} />
+                  {history.length > 1 ? <Sparkline points={history.map((h) => h.score)} width={96} height={28} /> : <span />}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+        {seo.length > 0 && (
+          <section className="card">
+            <div className="az-card-head"><h3>Search visibility</h3><Link href="/seo" className="link">SEO & AI search →</Link></div>
+            <div className="az-rows">
+              {seo.map((s) => (
+                <Link key={s.id} href={`/seo/${s.id}`} className="az-row az-row-seo">
+                  <div className="az-row-main"><b>{s.host}</b><small className="muted">SEO · GEO · AEO</small></div>
+                  {(["seo", "geo", "aeo"] as const).map((k) => <span key={k} className={`az-score ${s.scores![k] >= 70 ? "good" : s.scores![k] >= 45 ? "mid" : "low"}`}>{s.scores![k]}</span>)}
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
       </div>
-      <div className="stat-row">
-        {loop.nodes.map((n, i) => (
-          <Link key={n.key} href={n.href} className="stat"><span>{i + 1} · {n.label}</span><b style={{ fontSize: 18 }}>{n.text}</b><span>{n.state === "ok" ? "● ok" : n.state === "needs" ? "◉ needs you" : n.state === "problem" ? "▲ problem" : "○ waiting"}</span></Link>
-        ))}
-        <div className="stat"><span>Hit rate</span><b>{loop.hitRate === null ? "Too early" : `${Math.round(loop.hitRate * 100)}%`}</b><span>trend calls that matched sales</span></div>
-      </div>
-      {next && <p className="muted" style={{ margin: 0 }}>Next step: <Link href={next.href} className="link">{next.label}: {next.text}</Link></p>}
-      <div className="section-head"><h2>Trend radar {week ? `· week of ${week}` : ""}</h2><Link href="/trends" className="link">All trends →</Link></div>
-      <div className="trend-list">
-        {rows.map(({ category: c, latest, history }) => (
-          <Link key={c.id} href={`/trends/${c.slug}`} className="trend-row">
-            {latest ? <ScoreRing score={latest.score} /> : <span className="score" aria-hidden="true" />}
-            <div><h3>{c.name}</h3><small>{latest ? `${latest.sources_used} source${latest.sources_used === 1 ? "" : "s"}` : "No score yet"}</small></div>
-            <span>{latest ? <DirectionTag direction={latest.direction} /> : <span className="muted">—</span>}</span>
-            <span>{latest ? <ConfidenceMeter level={latest.confidence} /> : <span className="muted">—</span>}</span>
-            <Sparkline points={history.map((h) => h.score)} />
-            <span className="go" aria-hidden="true">›</span>
-          </Link>
-        ))}
-      </div>
+
+      {best.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Top sellers in your markets</h3><Link href="/trends/best-sellers" className="link">All best sellers →</Link></div>
+          <SellerList rows={best} currency={current.currency} />
+        </section>
+      )}
     </>
   );
 }

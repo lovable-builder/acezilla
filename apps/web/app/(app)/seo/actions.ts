@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { assertSafeUrl, UnsafeUrlError } from "@acezilla/seo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createAudit, LIMITS, runAudit } from "@/lib/seo-runner";
-import { requireWriter } from "@/lib/workspace";
+import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
+import { buildSeoEvidence, writeSeoPlan } from "@/lib/seo-brief";
+import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 
 const back = (qs: string) => redirect(`/seo?${qs}`);
 
@@ -94,4 +96,23 @@ export async function setFixStatus(formData: FormData) {
   const { supabase } = await requireWriter();
   await supabase.from("seo_fix").update({ status }).eq("id", id);
   revalidatePath(`/seo/${siteId}`);
+}
+
+/** Asks the AI for a ranked SEO/GEO plan from everything acezilla has on this site. Stored per day; the page and the .md file read it. */
+export async function writeSeoRecommendations(siteId: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { workspace } = await requireWriter();
+    const { supabase, current } = await getWorkspaceContext();
+    if (!current || current.id !== workspace.id) return { ok: false, message: "No workspace" };
+    const evidence = await buildSeoEvidence(supabase, workspace.id, siteId);
+    if (!evidence) return { ok: false, message: "Unknown website" };
+    if (!evidence.audit.scores) return { ok: false, message: "Run an audit first." };
+    if (!(await takeAiQuota(workspace.id, "seo"))) return { ok: false, message: "Today's limit of AI SEO plans is reached. Try again tomorrow." };
+    try {
+      const plan = await writeSeoPlan(evidence);
+      await createAdminClient().from("ai_summary").upsert({ workspace_id: workspace.id, kind: `seo:${siteId}`, day: new Date().toISOString().slice(0, 10), content: { plan }, created_at: new Date().toISOString() }, { onConflict: "workspace_id,kind,day" });
+    } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
+    revalidatePath(`/seo/${siteId}`);
+    return { ok: true, message: "Plan written." };
+  } catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not write the plan" }; }
 }

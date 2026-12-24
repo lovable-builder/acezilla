@@ -19,3 +19,5 @@ export * from "./strategy";
 export * from "./vat";
 export * from "./trend";
 export * from "./signals";
+export * from "./market-brief";
+export * from "./seo-brief";

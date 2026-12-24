@@ -2,7 +2,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveDraft, markApplied, rejectDraft } from "@/app/(app)/decisions/actions";
-import { refreshTrends } from "@/app/(app)/trends/actions";
+import { generateMarketBrief, refreshTrends } from "@/app/(app)/trends/actions";
 
 export function RefreshButton({ label = "Refresh now" }: { label?: string }) {
   const [pending, start] = useTransition();
@@ -48,5 +48,17 @@ export function DraftButtons({ id, status }: { id: string; status: "draft" | "ap
       )}
       {err && <span className="neg" role="alert">{err}</span>}
     </div>
+  );
+}
+
+export function BriefButton({ categoryId, label }: { categoryId: string; label: string }) {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const router = useRouter();
+  return (
+    <span className="inline-actions">
+      <button className="btn btn-sm" disabled={pending} onClick={() => start(async () => { const r = await generateMarketBrief(categoryId); setMsg(r.ok ? null : r.message); router.refresh(); })}>{pending ? "Reading the market…" : label}</button>
+      {msg && <span className="muted" role="status">{msg}</span>}
+    </span>
   );
 }

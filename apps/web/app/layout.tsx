@@ -1,15 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { SITE } from "@/lib/legal";
-import { Manrope, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-const ui = Manrope({ subsets: ["latin"], variable: "--font-ui" });
-const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono" });
+const ui = Geist({ subsets: ["latin", "latin-ext"], variable: "--font-ui" });
+const mono = Geist_Mono({ subsets: ["latin", "latin-ext"], weight: ["400", "500"], variable: "--font-mono" });
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#111015" },
-    { media: "(prefers-color-scheme: light)", color: "#F6F5F2" },
+    { media: "(prefers-color-scheme: dark)", color: "#09090B" },
+    { media: "(prefers-color-scheme: light)", color: "#F7F7F8" },
   ],
 };
 

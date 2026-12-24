@@ -125,11 +125,18 @@ function readListing() {
   const offerTotal = totalM ? parseInt(totalM[1].replace(/[\s\u00a0]/g, ''), 10) : null
   const num = (s) => parseFloat(s.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'))
   // Sponsored cards link through a click-tracking address that carries the real offer in its query, so look in the decoded link as well.
+  // Product cards carry ?offerId=; sponsored cards go through /events/clicks?redirect=/oferta/<id>. Never fall back to other
+  // digits in the link: the click tracker's "ts" is a 13-digit timestamp that once got stored as the offer id.
   const offerId = (card) => {
     for (const a of card.querySelectorAll('a[href]')) {
-      let h = a.getAttribute('href') || ''
-      try { h = decodeURIComponent(decodeURIComponent(h)) } catch (_e) { try { h = decodeURIComponent(h) } catch (_e2) { /* keep raw */ } }
-      const m = h.match(/\/(?:oferta|produkt)\/[^\s&?"]*?-(\d{8,})/) || h.match(/(?:offerId|offer_id|offer|id)=(\d{8,})/) || h.match(/(\d{9,})/)
+      let u
+      try { u = new URL(a.getAttribute('href') || '', 'https://allegro.pl') } catch (_e) { continue }
+      const direct = u.searchParams.get('offerId')
+      if (direct && /^\d{8,12}$/.test(direct)) return direct
+      let path = u.pathname
+      const redirect = u.searchParams.get('redirect')
+      if (redirect) { try { const r = new URL(redirect, 'https://allegro.pl'); path = r.pathname; const o = r.searchParams.get('offerId'); if (o && /^\d{8,12}$/.test(o)) return o } catch (_e) { /* ignore */ } }
+      const m = path.match(/\/oferta\/(?:[^/]*-)?(\d{8,12})$/)
       if (m) return m[1]
     }
     return null
@@ -142,16 +149,21 @@ function readListing() {
     seen.add(id)
     const t = (card.innerText || '').replace(/\s+/g, ' ')
     const name = ((card.querySelector('h2') || card.querySelector('a') || {}).innerText || '').trim().slice(0, 120)
-    const priceM = t.match(/PLN\s*(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:[,.]\d{2}))/i) || t.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:[,.]\d{2}))\s*zł/i)
+    // "-5% PLN 349.99 price from 30 days | PLN 332.49": drop the old 30-day price so the current one is read.
+    const tp = t.replace(/PLN\s*[\d\s\u00a0\u202f.,]+\s*(?:price from 30 days|najniższa cena z 30 dni|cena z 30 dni)/gi, '').replace(/[\d\s\u00a0\u202f.,]+\s*zł\s*(?:najniższa cena z 30 dni|cena z 30 dni)/gi, '')
+    const priceM = tp.match(/PLN\s*(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:[,.]\d{2}))/i) || tp.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:[,.]\d{2}))\s*zł/i)
     const soldM = t.match(/Sprzedano\s+([\d\s\u00a0,.]+(?:\s*tys\.?)?)\s*szt/i)
       || t.match(/(\d[\d\s\u00a0]*)\s*(?:osób|osoby|osoba|people|persons?)\s*(?:ostatnio\s*)?(?:recently\s*)?(?:kupi|purchased|bought)/i)
     let sold = null
     let soldKind = null
     if (soldM) { soldKind = /Sprzedano/i.test(soldM[0]) ? 'total' : 'recent'; const raw = soldM[1]; sold = /tys/i.test(soldM[0]) ? Math.round(num(raw) * 1000) : parseInt(raw.replace(/[\s\u00a0,.]/g, ''), 10) }
     const revM = t.match(/\((\d{1,6})\)/) || t.match(/(\d{1,6})\s*(?:opini[ai]|recenzj[ai]|reviews?|ratings?)/i)
+    const rateM = t.match(/\b([1-5][,.]\d{1,2})\s*\(\s*\d{1,6}\s*\)/)
+    const img = card.querySelector('img')
     offers.push({
+      url: `https://allegro.pl/oferta/${id}`, image: img ? (img.getAttribute('src') || img.getAttribute('data-src') || '') : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
       id, name, price: priceM ? num(priceM[1]) : null, sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? soldKind : null,
-      reviews: revM ? parseInt(revM[1], 10) : null, sponsored: /Sponsorowane|Sponsored/i.test(t),
+      reviews: revM ? parseInt(revM[1], 10) : null, sponsored: /Sponsorowane|Sponsored|Promowane|Promoted/i.test(t),
     })
     if (offers.length >= 48) break
   }
@@ -180,7 +192,11 @@ function readAmazon() {
     const revNum = revEl ? parseInt((revEl.getAttribute('aria-label') || '').replace(/[^\d]/g, ''), 10) : null
     const t = (card.innerText || '').replace(/\s+/g, ' ')
     const h2 = card.querySelector('h2')
+    const rateEl = card.querySelector('[aria-label*=" z 5"], [aria-label*="out of 5"], .a-icon-alt')
+    const rateM = ((rateEl && (rateEl.getAttribute('aria-label') || rateEl.textContent)) || '').match(/([1-5][,.]\d)/)
+    const img = card.querySelector('img.s-image')
     offers.push({
+      url: `https://www.amazon.pl/dp/${id}`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
       id, name: ((h2 && h2.innerText) || '').trim().slice(0, 120), price: Number.isFinite(price) ? price : null,
       sold: Number.isFinite(revNum) ? revNum : null, soldKind: Number.isFinite(revNum) ? 'total' : null,
       reviews: Number.isFinite(revNum) ? revNum : null, sponsored: /Sponsorowane|Sponsored/i.test(t),
@@ -211,10 +227,13 @@ function readAliExpress() {
     let sold = null
     if (soldM) { const base = parseInt(soldM[1].replace(/[\s\u00a0.,]/g, ''), 10); sold = soldM[2] ? Math.round(num(soldM[1]) * 1000) : base }
     const title = a.querySelector('h1, h2, h3, [title]')
+    const rateM = t.match(/(?:sprzedano|sold)\s*([1-5][.,]\d)\s*\((\d{1,7})\)/i) || t.match(/\b([1-5][.,]\d)\s*\((\d{1,7})\)/)
+    const img = a.querySelector('img')
     offers.push({
+      url: `https://pl.aliexpress.com/item/${m[1]}.html`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
       id: m[1], name: (((title && (title.getAttribute('title') || title.innerText)) || t).trim()).slice(0, 120),
       price: priceM ? num(priceM[1]) : null, sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? 'total' : null,
-      reviews: null, sponsored: /Reklama|\bAd\b|Sponsored/i.test(t),
+      reviews: rateM ? parseInt(rateM[2], 10) : null, sponsored: /Reklama|\bAd\b|Sponsored/i.test(t),
     })
     if (offers.length >= 48) break
   }
@@ -252,7 +271,7 @@ function readMeta() {
     const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored)$/i.test(l))
     const name = sp > 0 ? lines[sp - 1] : ''
     const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
-    offers.push({ id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+    offers.push({ url: `https://www.facebook.com/ads/library/?id=${marks[i][1]}`, id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
 }
@@ -277,7 +296,8 @@ function readGoogleAds() {
       const lines = ((box && box.innerText) || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(Zweryfikowano|Verified|Niezweryfikowano|videocam|_videocam_)$/i.test(l))
       if (lines.length) { name = lines[0]; break }
     }
-    offers.push({ id, name: name.slice(0, 120), price: null, sold: null, soldKind: null, reviews: null, sponsored: true })
+    const img = a.querySelector('img')
+    offers.push({ id, url: a.href, image: img ? img.getAttribute('src') || '' : '', name: name.slice(0, 120), price: null, sold: null, soldKind: null, reviews: null, sponsored: true })
     if (offers.length >= 48) break
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
@@ -298,7 +318,7 @@ function readTikTok() {
     const tag = '#' + m[1]
     if (seen.has(tag.toLowerCase())) continue
     seen.add(tag.toLowerCase())
-    offers.push({ id: tag, name: tag, price: null, sold: n(m[2], m[3]), soldKind: null, reviews: null, sponsored: false, views: n(m[4], m[5]) })
+    offers.push({ id: tag, url: `https://www.tiktok.com/tag/${encodeURIComponent(m[1])}`, name: tag, price: null, sold: n(m[2], m[3]), soldKind: null, reviews: null, sponsored: false, views: n(m[4], m[5]) })
     if (offers.length >= 100) break
   }
   return { blocked: false, offers, offerTotal: null, error: offers.length ? null : 'No hashtags could be read. Log in to TikTok Creative Center in Chrome.' }
