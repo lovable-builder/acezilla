@@ -73,7 +73,7 @@ export function Campaigns({ plan, currency }: { plan: MediaPlan; currency: strin
 }
 
 const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
-const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" } };
+const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" }, cut: { label: "Not funded: misses your target", cls: "muted" } };
 
 /** What the budget buys and returns: per platform and in total, against your break-even, plus how much of the catalog it can test. */
 export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEconomics; currency: string }) {
@@ -86,7 +86,8 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
         <div className="az-kpi"><span>Expected ROAS</span><b className={`tabnum ${f.total.roas !== null && f.total.roas >= f.breakEven.roas ? "pos" : "neg"}`}>{f.total.roas === null ? "—" : `${f.total.roas.toFixed(2)}x`}</b><small className="muted tabnum">break-even {f.breakEven.roas.toFixed(2)}x</small></div>
         <div className="az-kpi"><span>ACOS (ad spend ÷ ad sales)</span><b className={`tabnum ${f.total.acos !== null && f.total.acos <= f.breakEven.acos ? "pos" : "neg"}`}>{pct(f.total.acos)}</b><small className="muted tabnum">break-even {pct(f.breakEven.acos)} = your margin</small></div>
         <div className="az-kpi"><span>TACOS (ad spend ÷ all sales)</span><b className="tabnum">{pct(f.total.tacos)}</b><small className="muted tabnum">with {m(econ.organicMonthly)} of sales without ads</small></div>
-        <div className="az-kpi"><span>Profit after ads</span><b className={`tabnum ${f.total.profit >= 0 ? "pos" : "neg"}`}>{f.total.profit >= 0 ? "" : "−"}{m(Math.abs(f.total.profit))}</b><small className="muted tabnum">ad sales × {pct(econ.margin)} margin − {m(f.total.spend)} spend</small></div>
+        <div className="az-kpi"><span>Profit after ads</span><b className={`tabnum ${f.total.profit >= 0 ? "pos" : "neg"}`}>{f.total.profit >= 0 ? "" : "−"}{m(Math.abs(f.total.profit))}</b><small className="muted tabnum">ad sales × {pct(econ.margin)} margin − {m(f.total.spend)} spend{f.total.held > 0 ? ` (${m(f.total.held)} held back)` : ""}</small></div>
+        <div className="az-kpi"><span>Whole month profit</span><b className={`tabnum ${f.total.businessProfit >= 0 ? "pos" : "neg"}`}>{f.total.businessProfit >= 0 ? "" : "−"}{m(Math.abs(f.total.businessProfit))}</b><small className="muted tabnum">(ad sales + {m(econ.organicMonthly)} without ads) × {pct(econ.margin)} − ad spend</small></div>
       </div>
 
       <div className="mp-cov">
@@ -101,7 +102,7 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
           {f.lines.map((l) => (
             <tr key={l.channel}>
               <td>{CHANNEL_NAME[l.channel]} <span className="tag" title="Where the CPC and conversion rate come from">{l.source}</span></td>
-              <td className="num">{int(l.spend)}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{l.orders}</td><td className="num">{int(l.sales)}</td>
+              <td className="num">{int(l.spend)}{l.planned !== l.spend ? <small className="muted"> of {int(l.planned)}</small> : null}</td><td className="num">{l.cpc.toFixed(2)}</td><td className="num">{pct(l.cr)}</td><td className="num">{int(l.clicks)}</td><td className="num">{l.orders}</td><td className="num">{int(l.sales)}</td>
               <td className="num">{l.roas === null ? "—" : `${l.roas.toFixed(2)}x`}</td><td className="num">{pct(l.acos)}</td><td className="num">{l.breakEvenCpc.toFixed(2)}</td>
               <td className={`num ${l.profit >= 0 ? "pos" : "neg"}`}>{int(l.profit)}</td><td style={{ textAlign: "left" }}><span className={VERDICT[l.verdict].cls}>{VERDICT[l.verdict].label}</span></td>
             </tr>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { channelAssumptions, forecastAds, TYPICAL, type ProductEconomics } from "./ad-economics";
+import { channelAssumptions, forecastAds, TYPICAL, type ChannelForecast, type ProductEconomics } from "./ad-economics";
 import type { BudgetPlan } from "./media-plan";
 
 const budget: BudgetPlan = { monthly: 3000, reserve: 0, notes: [], breakEvenCpa: null, lines: [
@@ -45,12 +45,21 @@ test("100 vs 1000 products: the same budget tests all of a small catalog but onl
   assert.equal(big.catalog.budgetForAll, Math.round((1000 * big.catalog.costToJudge) / 10) * 10);
 });
 
-test("a click price above break-even is flagged as a loss", () => {
-  const f = forecastAds(budget, { ...econ, price: 40, margin: 0.2 }, typical); // break-even CPC on Google = 40 × 2% × 20% = 0.16
-  const g = f.lines.find((l) => l.channel === "google_search")!;
-  assert.equal(g.verdict, "loss");
-  assert.ok(g.profit < 0);
-  assert.ok(f.notes.some((n) => n.includes("Google Search") && n.includes("break-even")));
+test("a click price above break-even is not funded at break-even, and is a loss only when you choose growth", () => {
+  // Break-even CPC on Google = 40 × 2% × 20% = 0.16; its ACOS = 1.00 ÷ (2% × 40) = 125%.
+  const be = forecastAds(budget, { ...econ, price: 40, margin: 0.2 }, typical);
+  const g = be.lines.find((l) => l.channel === "google_search")!;
+  assert.equal(g.verdict, "cut");
+  assert.equal(g.spend, 0);
+  assert.equal(g.profit, 0);
+  assert.equal(g.acos, 1.25);
+  assert.ok(be.notes.some((n) => n.includes("Google Search is not funded")));
+  // Growth accepts ACOS up to 125% of margin: a channel at 22% ACOS with a 20% margin is funded and loses money.
+  const growth = forecastAds({ ...budget, lines: [budget.lines[1]!] }, { ...econ, price: 114, margin: 0.2, targetAcos: 0.25 }, typical);
+  const a = growth.lines[0]!; // 0.50 ÷ (2% × 114) = 21.9%
+  assert.equal(a.verdict, "loss");
+  assert.ok(a.profit < 0);
+  assert.ok(growth.notes.some((n) => n.includes("growth")));
 });
 
 test("sales goal: spend needed at the blended CPC and conversion rate", () => {
@@ -97,9 +106,145 @@ test("niche estimate: a dear, crowded niche gets dearer clicks and fewer sales p
   assert.equal(Math.round(mid.cr * 10000) / 10000, TYPICAL.allegro_ads.cr);
 });
 
-test("target ACOS and stock: a profit target tighter than break-even, and a stock limit, are both reported", () => {
+test("target ACOS and stock: a strict target cuts platforms, and stock caps the orders", () => {
   const f = forecastAds(budget, { ...econ, targetAcos: 0.15, stockMonthly: 20 }, typical);
   assert.deepEqual(f.target, { acos: 0.15, roas: 6.67, cpa: 30 });
-  assert.ok(f.notes.some((n) => n.includes("you can ship 20")));
-  assert.ok(f.notes.some((n) => n.includes("above your 15% target")));
+  // Google 25% and Allegro 12.5% ACOS: only Allegro meets 15%.
+  assert.equal(f.lines.find((l) => l.channel === "google_search")!.verdict, "cut");
+  assert.equal(f.total.orders, 20);                  // stock, not the 30 Allegro would sell
+  assert.equal(f.total.spend, 500);                  // 20 orders ÷ 2% = 1000 clicks × 0.50
+  assert.equal(f.total.held, 2500);
+  assert.ok(f.notes.some((n) => n.includes("ship 20 units")));
+});
+
+// ---------- Scenarios: change one answer at a time and check the result moves the right way ----------
+
+const split3: BudgetPlan = { monthly: 3000, reserve: 300, notes: [], breakEvenCpa: null, lines: [
+  { channel: "google_search", role: "core", share: 40, monthly: 1080, daily: 36 },
+  { channel: "allegro_ads", role: "core", share: 40, monthly: 1080, daily: 36 },
+  { channel: "meta", role: "test", share: 20, monthly: 540, daily: 18 },
+] };
+const fans: ProductEconomics = { products: 50, price: 279, margin: 0.35, organicMonthly: 10000, goalMonthly: null, targetAcos: 0.35 };
+const run = (e: Partial<ProductEconomics> = {}, b: BudgetPlan = split3) => forecastAds(b, { ...fans, ...e }, typical);
+const scaled = (k: number): BudgetPlan => ({ ...split3, monthly: split3.monthly * k, reserve: split3.reserve * k, lines: split3.lines.map((l) => ({ ...l, monthly: l.monthly * k })) });
+
+test("scenario, worked by hand: ceiling fans at 279 PLN, 35% margin, 3000 PLN split three ways", () => {
+  const f = run();
+  // ACOS from rates: Google 1.00 ÷ (2% × 279) = 17.9%; Allegro 0.50 ÷ (2% × 279) = 9.0%; Meta 0.70 ÷ (1% × 279) = 25.1%. All ≤ 35%.
+  const [g, a, m] = f.lines as [ChannelForecast, ChannelForecast, ChannelForecast];
+  assert.deepEqual([g.acos, a.acos, m.acos], [0.179, 0.09, 0.251]);
+  // The 300 reserve goes to Allegro (best ACOS): 1380 spend → 2760 clicks → 55.2 orders → 15,401 PLN.
+  assert.equal(a.spend, 1380); assert.equal(a.clicks, 2760); assert.equal(a.orders, 55.2); assert.equal(a.sales, 15401);
+  assert.equal(g.spend, 1080); assert.equal(g.orders, 21.6); assert.equal(g.sales, 6026);
+  assert.equal(m.spend, 540); assert.equal(m.orders, 7.7); assert.equal(m.sales, 2152); // 771.4 clicks × 1% × 279, unrounded
+  assert.equal(f.total.spend, 3000);
+  assert.equal(f.total.held, 0);
+  assert.equal(f.total.sales, 6026 + 15401 + 2152);
+  assert.equal(f.total.profit, Math.round(23579 * 0.35 - 3000));            // 5253
+  assert.equal(f.total.businessProfit, Math.round((23579 + 10000) * 0.35 - 3000));
+  assert.equal(f.total.tacos, Math.round((3000 / 33579) * 1000) / 1000);
+});
+
+test("scenario: a bigger budget spends more and earns more when every platform is profitable", () => {
+  const a = run(), b = run({}, scaled(2));
+  assert.equal(b.total.spend, a.total.spend * 2);
+  assert.ok(b.total.profit > a.total.profit);
+  assert.ok(Math.abs(b.total.profit - 2 * a.total.profit) <= 2, "linear: double the money, double the profit");
+});
+
+test("scenario: a higher price raises profit; a higher margin raises profit; costs that leave less margin lower it", () => {
+  assert.ok(run({ price: 400 }).total.profit > run().total.profit);
+  assert.ok(run({ margin: 0.5, targetAcos: 0.5 }).total.profit > run().total.profit);
+  assert.ok(run({ margin: 0.25, targetAcos: 0.25 }).total.profit < run().total.profit);
+});
+
+test("scenario: the aim decides what gets funded: profit spends least, growth most", () => {
+  const profit = run({ targetAcos: 0.35 * 0.7 }), even = run({ targetAcos: 0.35 }), growth = run({ targetAcos: 0.35 * 1.25 });
+  assert.ok(profit.total.spend <= even.total.spend && even.total.spend <= growth.total.spend);
+  // Profit aim (24.5%): Meta at 25.1% is cut, its 540 PLN held back; the others stay.
+  assert.equal(profit.lines.find((l) => l.channel === "meta")!.verdict, "cut");
+  assert.equal(profit.total.held, 540);
+  assert.equal(profit.total.spend, 2460);
+  assert.notEqual(profit.total.profit, even.total.profit);
+});
+
+test("scenario: stock caps orders and spend; a generous stock changes nothing", () => {
+  const capped = run({ stockMonthly: 30 });
+  assert.equal(capped.total.orders, 30);
+  assert.ok(capped.total.spend < 3000);
+  assert.ok(capped.total.profit < run().total.profit);
+  assert.deepEqual(run({ stockMonthly: 10000 }).total, run().total);
+});
+
+test("scenario: sales without ads change TACOS and the whole-month profit, never the ad profit", () => {
+  const a = run({ organicMonthly: 0 }), b = run({ organicMonthly: 50000 });
+  assert.equal(a.total.profit, b.total.profit);
+  assert.ok(b.total.tacos! < a.total.tacos!);
+  assert.equal(b.total.businessProfit - a.total.businessProfit, Math.round(50000 * 0.35));
+  assert.equal(a.total.tacos, a.total.acos); // with no other sales TACOS equals ACOS
+});
+
+test("scenario: products change how many can be tested, not the profit", () => {
+  const few = run({ products: 10 }), many = run({ products: 2000 });
+  assert.equal(few.total.profit, many.total.profit);
+  assert.equal(few.catalog.productsCovered, 10);
+  assert.ok(many.catalog.productsCovered < 2000);
+});
+
+test("scenario: typed CPC and conversion rate replace the estimates and move the result", () => {
+  const dear = forecastAds(split3, fans, channelAssumptions([], { allegro_ads: { cpc: 2 } }));
+  const better = forecastAds(split3, fans, channelAssumptions([], { allegro_ads: { cr: 0.05 } }));
+  assert.ok(dear.total.profit < run().total.profit);
+  assert.ok(better.total.profit > run().total.profit);
+  // Allegro at 2.00 per click: ACOS 2 ÷ (2% × 279) = 35.8% > 35% → cut; the reserve moves to Google instead.
+  assert.equal(dear.lines.find((l) => l.channel === "allegro_ads")!.verdict, "cut");
+  assert.equal(dear.lines.find((l) => l.channel === "google_search")!.spend, 1380);
+});
+
+test("scenario: when nothing meets the target, nothing is spent and the whole budget is held back", () => {
+  const f = run({ price: 30, margin: 0.2, targetAcos: 0.2 });
+  assert.equal(f.total.spend, 0);
+  assert.equal(f.total.held, 3000);
+  assert.equal(f.total.profit, 0);
+  assert.ok(f.notes[0]!.startsWith("No platform reaches"));
+});
+
+test("price you type drives the niche estimate: dearer orders convert less per click", () => {
+  const cheap = channelAssumptions([], {}, { price: 100, allegroSponsored: 0.25, metaAds: null, googleAdvertisers: null });
+  const dear = channelAssumptions([], {}, { price: 400, allegroSponsored: 0.25, metaAds: null, googleAdvertisers: null });
+  assert.ok(dear.allegro_ads.cr < cheap.allegro_ads.cr);
+  assert.ok(dear.allegro_ads.cpc > cheap.allegro_ads.cpc);
+});
+
+// ---------- Rules that must hold for any answers ----------
+
+test("invariants over 500 random scenarios", () => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const chans = ["google_search", "google_shopping", "meta", "allegro_ads", "tiktok", "youtube"] as const;
+  for (let i = 0; i < 500; i++) {
+    const n = 1 + Math.floor(rnd() * 4);
+    const lines = chans.slice(0, n).map((c) => ({ channel: c, role: "core" as const, share: 0, monthly: Math.round(100 + rnd() * 3000), daily: 0 }));
+    const reserve = rnd() < 0.5 ? Math.round(rnd() * 500) : 0;
+    const b: BudgetPlan = { monthly: 0, reserve, notes: [], breakEvenCpa: null, lines };
+    const margin = 0.05 + rnd() * 0.6;
+    const e: ProductEconomics = { products: 1 + Math.floor(rnd() * 3000), price: 10 + rnd() * 2000, margin, organicMonthly: Math.round(rnd() * 80000), goalMonthly: rnd() < 0.3 ? 1000 + rnd() * 50000 : null, targetAcos: margin * [0.7, 1, 1.25][Math.floor(rnd() * 3)]!, stockMonthly: rnd() < 0.3 ? 1 + Math.floor(rnd() * 100) : null };
+    const typed = Object.fromEntries(chans.map((c) => [c, rnd() < 0.3 ? { cpc: 0.1 + rnd() * 4, cr: 0.002 + rnd() * 0.08 } : {}]));
+    const f = forecastAds(b, e, channelAssumptions([], typed));
+    const budgetTotal = lines.reduce((s, l) => s + l.monthly, 0) + reserve;
+    const ctx = JSON.stringify({ i, e, lines, reserve });
+    assert.ok(Math.abs(f.total.spend + f.total.held - budgetTotal) <= lines.length + 1, `spend + held = budget ${ctx}`);
+    assert.ok(Math.abs(f.total.profit - (f.total.sales * e.margin - f.total.spend)) <= 1, `profit = sales × margin − spend ${ctx}`);
+    assert.ok(Math.abs(f.total.businessProfit - f.total.profit - e.organicMonthly * e.margin) <= 1, `whole month = ad profit + organic × margin ${ctx}`);
+    if (e.stockMonthly) assert.ok(f.total.orders <= e.stockMonthly + 0.15, `orders ≤ stock ${ctx}`);
+    for (const l of f.lines) {
+      if (l.spend > 0) assert.ok(l.acos! <= e.targetAcos! + 0.001, `funded only within target ${ctx}`);
+      if (l.verdict === "cut") assert.equal(l.spend, 0);
+      if (l.roas && l.acos && l.acos >= 0.05 && l.roas >= 0.5) assert.ok(Math.abs(l.roas * l.acos - 1) < 0.02, `ROAS × ACOS = 1 ${ctx}`);
+      assert.ok(l.spend <= l.planned + 1);
+    }
+    if (f.total.acos !== null && f.total.tacos !== null) assert.ok(f.total.tacos <= f.total.acos + 1e-9, `TACOS ≤ ACOS ${ctx}`);
+    if (f.total.spend > 0 && f.total.acos! <= e.margin) assert.ok(f.total.profit >= -1, `ACOS under margin never loses ${ctx}`);
+    assert.ok(f.catalog.productsCovered <= e.products);
+  }
 });

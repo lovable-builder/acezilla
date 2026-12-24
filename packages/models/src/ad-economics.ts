@@ -109,15 +109,29 @@ export function channelAssumptions(own: PlanSignals["own"], typed: Partial<Recor
   return out;
 }
 
-export type ChannelVerdict = "profitable" | "thin" | "loss";
+/**
+ * profitable: ACOS well under break-even · thin: profitable but close to it · loss: every sale costs more in ads than it earns ·
+ * cut: not funded, because its expected ACOS is above the target for your aim (the money is held back, not spent).
+ */
+export type ChannelVerdict = "profitable" | "thin" | "loss" | "cut";
 export interface ChannelForecast {
   channel: AdChannel; spend: number; cpc: number; cr: number; source: AssumptionSource;
   clicks: number; orders: number; sales: number; roas: number | null; acos: number | null; profit: number;
   breakEvenCpc: number; verdict: ChannelVerdict;
+  /** What the budget split gave this platform; spend is lower when it is cut or stock runs out. */
+  planned: number;
 }
 export interface AdForecast {
   lines: ChannelForecast[];
-  total: { spend: number; clicks: number; orders: number; sales: number; roas: number | null; acos: number | null; tacos: number | null; profit: number };
+  total: {
+    spend: number; clicks: number; orders: number; sales: number; roas: number | null; acos: number | null; tacos: number | null;
+    /** Contribution of the ad sales: ad sales × margin − ad spend. */
+    profit: number;
+    /** Budget not spent: platforms cut for missing the target, or stock that would run out. */
+    held: number;
+    /** The whole month: (ad sales + sales without ads) × margin − ad spend. */
+    businessProfit: number;
+  };
   breakEven: { acos: number; roas: number; cpa: number };
   target: { acos: number; roas: number; cpa: number };
   catalog: { products: number; clicksToJudge: number; costToJudge: number; productsCovered: number; budgetForAll: number; clicksPerProduct: number };
@@ -131,40 +145,65 @@ const round = (n: number, d = 0) => { const f = 10 ** d; return Math.round(n * f
 const judgeClicks = (cr: number) => Math.ceil(2 / Math.max(cr, 0.001));
 
 /**
- * Forecasts one month. The launch reserve is assumed to go to the best line (it is moved to the winner after two weeks).
- * Profit is contribution after ads: ad sales × margin − ad spend.
+ * Forecasts one month the way a media buyer runs it:
+ *  1. Each platform's ACOS follows from its rates alone: ACOS = CPC ÷ (conversion rate × price).
+ *  2. A platform is funded only if that ACOS is within the target for your aim (profit 70% of margin, break even = margin,
+ *     growth 125% of margin). Otherwise its money is held back, not spent at a loss.
+ *  3. The launch reserve goes to the funded platform with the best ROAS.
+ *  4. Orders are capped at the units you can ship; spend stops when stock runs out.
+ * Profit is the contribution of ad sales: ad sales × margin − ad spend. businessProfit adds the sales you make without ads.
  */
 export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: Record<AdChannel, ChannelAssumption>, currency = "PLN"): AdForecast {
   const price = Math.max(1, econ.price), margin = Math.min(0.95, Math.max(0.01, econ.margin));
   const products = Math.max(1, Math.round(econ.products));
+  const organic = Math.max(0, econ.organicMonthly || 0);
+  const tAcos = econ.targetAcos && econ.targetAcos > 0 ? Math.min(2, econ.targetAcos) : margin;
+  const money = (n: number) => `${Math.round(n).toLocaleString("en-US")} ${currency}`;
+  const notes: string[] = [];
+
+  // 1–2. Fund only the platforms that meet the target.
+  const planned = new Map(budget.lines.map((l) => [l.channel, l.monthly]));
+  const rateAcos = (ch: AdChannel) => { const a = assume[ch]; return a.cr > 0 ? a.cpc / (a.cr * price) : Infinity; };
+  const kept = budget.lines.filter((l) => rateAcos(l.channel) <= tAcos + 1e-9).map((l) => l.channel);
+  // 3. The reserve goes to the best funded platform.
+  const best = [...kept].sort((a, b) => rateAcos(a) - rateAcos(b))[0];
+  const spendOf = (ch: AdChannel) => (kept.includes(ch) ? (planned.get(ch) ?? 0) + (ch === best ? budget.reserve : 0) : 0);
+  // 4. Stock: scale every funded platform down by the same share when the orders would exceed what you can ship.
+  const raw = budget.lines.map((l) => { const a = assume[l.channel]; const sp = spendOf(l.channel); return (sp / Math.max(a.cpc, 0.01)) * a.cr; });
+  const rawOrders = sum(raw);
+  const stockShare = econ.stockMonthly && econ.stockMonthly > 0 && rawOrders > econ.stockMonthly ? econ.stockMonthly / rawOrders : 1;
+
   const lines: ChannelForecast[] = budget.lines.map((l) => {
     const a = assume[l.channel];
-    return line(l.channel, l.monthly, a, price, margin);
+    const p = (planned.get(l.channel) ?? 0) + (l.channel === best ? budget.reserve : 0);
+    return line(l.channel, spendOf(l.channel) * stockShare, p, a, price, margin, kept.includes(l.channel));
   });
-  // The reserve goes to whichever line earns most per złoty.
-  if (budget.reserve > 0 && lines.length) {
-    const best = [...lines].sort((a, b) => (b.roas ?? 0) - (a.roas ?? 0))[0]!;
-    const i = lines.indexOf(best);
-    lines[i] = line(best.channel, best.spend + budget.reserve, assume[best.channel], price, margin);
-  }
+
   const spend = sum(lines.map((l) => l.spend));
   const clicks = sum(lines.map((l) => l.clicks));
   const orders = round(sum(lines.map((l) => l.orders)), 1);
   const sales = round(sum(lines.map((l) => l.sales)));
+  const budgetTotal = sum(budget.lines.map((l) => l.monthly)) + budget.reserve;
   const total = {
     spend, clicks, orders, sales,
     roas: spend > 0 ? round(sales / spend, 2) : null,
     acos: sales > 0 ? round(spend / sales, 3) : null,
-    tacos: sales + econ.organicMonthly > 0 ? round(spend / (sales + Math.max(0, econ.organicMonthly)), 3) : null,
+    tacos: sales + organic > 0 ? round(spend / (sales + organic), 3) : null,
     profit: round(sales * margin - spend),
+    held: Math.max(0, Math.round(budgetTotal - spend)),
+    businessProfit: round((sales + organic) * margin - spend),
   };
   const breakEven = { acos: round(margin, 3), roas: round(1 / margin, 2), cpa: round(price * margin) };
-  const tAcos = econ.targetAcos && econ.targetAcos > 0 ? Math.min(2, econ.targetAcos) : margin;
   const target = { acos: round(tAcos, 3), roas: round(1 / tAcos, 2), cpa: round(price * tAcos) };
 
-  // Catalog coverage: a product needs about two expected sales' worth of clicks before you can judge it.
-  const cpc = clicks > 0 ? spend / clicks : 1;
-  const cr = clicks > 0 ? orders / clicks : 0.01;
+  // Catalog coverage: a product needs about two expected sales' worth of clicks before you can judge it. Rates come from the
+  // funded platforms, or from the whole split when none is funded.
+  const basis = lines.filter((l) => l.spend > 0).length ? lines.filter((l) => l.spend > 0) : lines;
+  const bSpend = sum(basis.map((l) => (l.spend > 0 ? l.spend : l.planned)));
+  const bClicks = sum(basis.map((l) => (l.spend > 0 ? l.clicks : l.planned / Math.max(l.cpc, 0.01))));
+  const bOrders = sum(basis.map((l) => (l.spend > 0 ? l.orders : (l.planned / Math.max(l.cpc, 0.01)) * l.cr)));
+  const cpc = bClicks > 0 ? bSpend / bClicks : 1;
+  const cr = bClicks > 0 ? bOrders / bClicks : 0.01;
   const clicksToJudge = judgeClicks(cr);
   const costToJudge = round(clicksToJudge * cpc);
   const productsCovered = Math.min(products, Math.floor(spend / Math.max(costToJudge, 1)));
@@ -178,27 +217,32 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assume: 
     goal = { sales: round(econ.goalMonthly), orders: round(gOrders, 1), clicks: Math.round(gClicks), spend: round(gSpend, -1), affordable: gSpend <= econ.goalMonthly * margin };
   }
 
-  const notes: string[] = [];
-  const money = (n: number) => `${Math.round(n).toLocaleString("en-US")} ${currency}`;
-  if (productsCovered < products) notes.push(`This budget can properly test about ${productsCovered} of your ${products} products (${clicksToJudge} clicks ≈ ${money(costToJudge)} each before a product can be judged). Advertise your best sellers or highest-margin products first; testing all ${products} needs about ${money(catalog.budgetForAll)} a month.`);
-  else notes.push(`The budget covers all ${products} products with at least ${clicksToJudge} clicks each, enough to see which ones sell.`);
-  for (const l of lines.filter((x) => x.verdict === "loss")) notes.push(`${CHANNEL_NAME[l.channel]}: an expected ${l.cpc.toFixed(2)} ${currency} per click is above the break-even ${l.breakEvenCpc.toFixed(2)}. At this price and margin every sale there loses money unless the conversion rate is better than ${(l.cr * 100).toFixed(1)}%.`);
-  if (econ.stockMonthly && econ.stockMonthly > 0 && total.orders > econ.stockMonthly) notes.push(`The forecast is ${total.orders} orders but you can ship ${econ.stockMonthly} a month: spend about ${money(spend * (econ.stockMonthly / total.orders))} is enough until stock grows.`);
-  if (total.acos !== null && total.acos <= margin && total.acos > tAcos) notes.push(`Expected ACOS ${(total.acos * 100).toFixed(0)}% is profitable but above your ${(tAcos * 100).toFixed(0)}% target: keep only the channels whose ACOS is under the target, or raise the price.`);
-  if (total.acos !== null && total.acos > margin) notes.push(`Expected ACOS ${(total.acos * 100).toFixed(0)}% is above your ${(margin * 100).toFixed(0)}% margin: the ads would lose ${money(-total.profit)} a month. Raise the price or margin, cut the weakest channel, or start with a smaller test.`);
+  const cut = lines.filter((l) => l.verdict === "cut");
+  if (!kept.length) notes.push(`No platform reaches your target ACOS of ${(tAcos * 100).toFixed(0)}% at these numbers, so nothing is spent. Raise the price or margin, choose a less strict aim, or type better CPC and conversion rates if you know them.`);
+  for (const l of cut) notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above your ${(tAcos * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * l.cr * tAcos).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * tAcos)) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is held back.`);
+  if (stockShare < 1) notes.push(`You can ship ${econ.stockMonthly} units a month, so the forecast stops there: about ${money(spend)} of spend sells them all; the other ${money(budgetTotal - spend - sum(cut.map((l) => l.planned)))} is held back until stock grows.`);
+  if (spend > 0) {
+    if (productsCovered < products) notes.push(`This budget can properly test about ${productsCovered} of your ${products} products (${clicksToJudge} clicks ≈ ${money(costToJudge)} each before a product can be judged). Advertise your best sellers or highest-margin products first; testing all ${products} needs about ${money(catalog.budgetForAll)} a month.`);
+    else notes.push(`The budget covers all ${products} products with at least ${clicksToJudge} clicks each, enough to see which ones sell.`);
+  }
+  if (total.acos !== null && total.acos > margin) notes.push(`Expected ACOS ${(total.acos * 100).toFixed(0)}% is above your ${(margin * 100).toFixed(0)}% margin: the ads lose ${money(-total.profit)} a month on the first order. That is the cost of your “growth” aim; it pays only if customers come back.`);
   if (goal && !goal.affordable) notes.push(`Reaching ${money(goal.sales)} of ad sales would need about ${money(goal.spend)} of spend, more than the ${money(goal.sales * margin)} gross profit it brings.`);
-  if (lines.some((l) => l.source === "typical" || l.source === "niche estimate")) notes.push("CPC and conversion rates marked “niche estimate” or “typical” are planning estimates from this niche’s price and competition, not quotes. Run a 2-week test or type the real numbers to replace them.");
+  if (lines.some((l) => l.source === "typical" || l.source === "niche estimate")) notes.push("CPC and conversion rates marked “niche estimate” or “typical” are planning estimates from the price and the niche’s competition, not quotes. Run a 2-week test or type the real numbers to replace them.");
   return { lines, total, breakEven, target, catalog, goal, notes };
 }
 
-function line(channel: AdChannel, spend: number, a: ChannelAssumption, price: number, margin: number): ChannelForecast {
+const pctTxt = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(0)}%`);
+
+/** One platform. ROAS and ACOS come from its rates, so they are right even when nothing is spent there. */
+function line(channel: AdChannel, spend: number, planned: number, a: ChannelAssumption, price: number, margin: number, funded: boolean): ChannelForecast {
   const clicks = Math.round(spend / Math.max(a.cpc, 0.01));
-  const orders = round(clicks * a.cr, 1);
-  const sales = round(orders * price);
+  const orders = round((spend / Math.max(a.cpc, 0.01)) * a.cr, 1);
+  const sales = round((spend / Math.max(a.cpc, 0.01)) * a.cr * price);
   const breakEvenCpc = round(price * a.cr * margin, 2);
-  const acos = sales > 0 ? round(spend / sales, 3) : null;
-  const verdict: ChannelVerdict = acos === null || acos > margin ? "loss" : acos > margin * 0.8 ? "thin" : "profitable";
-  return { channel, spend: Math.round(spend), cpc: a.cpc, cr: a.cr, source: a.source, clicks, orders, sales, roas: spend > 0 ? round(sales / spend, 2) : null, acos, profit: round(sales * margin - spend), breakEvenCpc, verdict };
+  const roas = a.cpc > 0 ? round((a.cr * price) / a.cpc, 2) : null;
+  const acos = a.cr > 0 ? round(a.cpc / (a.cr * price), 3) : null;
+  const verdict: ChannelVerdict = !funded ? "cut" : acos === null || acos > margin ? "loss" : acos > margin * 0.8 ? "thin" : "profitable";
+  return { channel, spend: Math.round(spend), planned: Math.round(planned), cpc: a.cpc, cr: a.cr, source: a.source, clicks, orders, sales, roas, acos, profit: round(sales * margin - spend), breakEvenCpc, verdict };
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

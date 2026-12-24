@@ -64,7 +64,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
             <fieldset className="mp-q">
               <legend><span className="mp-qn">1</span>How many products will you advertise in {ctx.label}?</legend>
               <label>Products<input name="n" type="number" min={1} max={100000} step={1} defaultValue={sp.n ?? ""} placeholder={String(e.products)} className="tabnum" /></label>
-              <small className={sp.n ? "" : "mp-ask"}>{input.from.products}. Each product needs its own clicks to prove itself, so 1,000 products need far more budget than 100.</small>
+              <small className={sp.n ? "" : "mp-ask"}>{input.from.products}. Each product needs its own clicks to prove itself, so 1,000 products need far more budget than 100. This changes how many products the budget can test, not the profit per złoty spent.</small>
             </fieldset>
             <fieldset className="mp-q">
               <legend><span className="mp-qn">2</span>What does a typical order sell for?</legend>
@@ -86,7 +86,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
               <div className="mp-radios">
                 {(Object.keys(AIM_LABEL) as Aim[]).map((a) => <label key={a} className="mp-radio"><input type="radio" name="aim" value={a} defaultChecked={input.aim === a} />{AIM_LABEL[a]}</label>)}
               </div>
-              <small className="mp-out tabnum">Pay at most <b>{int(e.price * (e.targetAcos ?? e.margin))} {cur}</b> per sale: target ACOS {Math.round((e.targetAcos ?? e.margin) * 100)}%, ROAS {x(1 / (e.targetAcos ?? e.margin))}.</small>
+              <small className="mp-out tabnum">Platforms whose expected ACOS is above this are not funded. Pay at most <b>{int(e.price * (e.targetAcos ?? e.margin))} {cur}</b> per sale: target ACOS {Math.round((e.targetAcos ?? e.margin) * 100)}%, ROAS {x(1 / (e.targetAcos ?? e.margin))}.</small>
             </fieldset>
             <fieldset className="mp-q">
               <legend><span className="mp-qn">5</span>How much do you sell today without ads?</legend>
@@ -107,7 +107,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
             <fieldset className="mp-q">
               <legend><span className="mp-qn">7</span>How many units can you ship per month?</legend>
               <label>Units<input name="stock" type="number" min={1} step={1} defaultValue={sp.stock ?? ""} placeholder="no limit" className="tabnum" /></label>
-              <small>Optional. The plan warns when it would sell more than you can deliver.</small>
+              <small>Optional. The forecast stops at this many orders and holds back the spend it would not need.</small>
             </fieldset>
           </div>
           <details className="mp-assume" open={Object.keys(eq).some((k) => k.startsWith("cpc_") || k.startsWith("cr_"))}>

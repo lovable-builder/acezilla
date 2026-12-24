@@ -135,7 +135,8 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
   const margin = Math.min(0.95, Math.max(0.01, fromCosts ?? (m !== null ? m / 100 : marginSaved ?? 0.3)));
   return {
     econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock },
-    assume: channelAssumptions(s.own, typed, niche), aim, costsTyped,
+    // The estimates follow the price you sell at: a dearer order converts less often per click and its clicks cost more.
+    assume: channelAssumptions(s.own, typed, { ...niche, price }), aim, costsTyped,
     keepPerOrder: Math.round(price * margin),
     from: {
       products: n ? "your number" : "not answered yet: 10 assumed",
