@@ -35,6 +35,11 @@ export interface ProductEconomics {
    * dashboard will report. Defaults to 1.
    */
   incremental?: Partial<Record<AdChannel, number>>;
+  /**
+   * Capped tests (PLN a month): platforms just past your limit at the estimated rates still get this much in month one, to
+   * replace the estimates with real numbers. A test spends at most its cap and never takes moved money.
+   */
+  tests?: Partial<Record<AdChannel, number>>;
 }
 
 /** Typical share of reported sales the ads really cause, per platform (planning values; a lift test replaces them). */
@@ -173,7 +178,7 @@ export function channelAssumptions(own: PlanSignals["own"], typed: Partial<Recor
  * profitable: ACOS well under break-even · thin: profitable but close to it · loss: every sale costs more in ads than it earns ·
  * cut: not funded, because its expected ACOS is above the target for your aim (the money is held back, not spent).
  */
-export type ChannelVerdict = "profitable" | "thin" | "loss" | "cut";
+export type ChannelVerdict = "profitable" | "thin" | "loss" | "cut" | "test";
 export interface ChannelForecast {
   channel: AdChannel; spend: number; cpc: number; cr: number; source: AssumptionSource;
   clicks: number; orders: number; sales: number; roas: number | null; acos: number | null; profit: number;
@@ -254,7 +259,9 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   const sMax = (ch: AdChannel) => maxSpendAt(depthOf(ch), tOf(ch), Math.max(rateAcos(ch), 1e-9));
   const baseOf = (ch: AdChannel) => Math.min(spendOf(ch), sMax(ch));
   const overflow = sum(kept.map((ch) => spendOf(ch) - baseOf(ch)));
-  const pool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly)) + overflow;
+  // Capped tests: not funded at your limit, but given a small fixed amount to learn real rates.
+  const testOf = (ch: AdChannel) => (!kept.includes(ch) && (econ.tests?.[ch] ?? 0) > 0 ? Math.min(planned.get(ch) ?? 0, econ.tests![ch]!) : 0);
+  const pool = sum(budget.lines.filter((l) => !kept.includes(l.channel)).map((l) => l.monthly - testOf(l.channel))) + overflow;
   const room = new Map(kept.map((ch) => { const b0 = baseOf(ch); return [ch, b0 > 0 ? Math.max(0, Math.min(b0, sMax(ch) - b0)) : 0]; }));
   const roomSum = sum([...room.values()]);
   let extraOf = (ch: AdChannel) => (roomSum > 0 && pool > 0 ? (room.get(ch) ?? 0) * Math.min(1, pool / roomSum) : 0);
@@ -275,9 +282,10 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   const lines: ChannelForecast[] = budget.lines.map((l) => {
     const a = assume[l.channel];
     const p = (planned.get(l.channel) ?? 0) + (l.channel === best ? budget.reserve : 0);
-    const funded = kept.includes(l.channel);
-    const base = funded ? baseOf(l.channel) * stockShare : 0, extra = funded ? extraOf(l.channel) * stockShare : 0;
-    const ln = line(l.channel, base, extra, clicksFor(l.channel, base + extra), p, a, price, mOf(l.channel), funded, tOf(l.channel), incOf(l.channel));
+    const funded = kept.includes(l.channel), test = testOf(l.channel);
+    const base = funded ? baseOf(l.channel) * stockShare : test, extra = funded ? extraOf(l.channel) * stockShare : 0;
+    const ln = line(l.channel, base, extra, clicksFor(l.channel, base + extra), test ? planned.get(l.channel) ?? 0 : p, a, price, mOf(l.channel), funded || test > 0, tOf(l.channel), incOf(l.channel));
+    if (test) return { ...ln, verdict: "test" as const, limitedBy: null, maxSpend: Math.round(test) };
     return { ...ln, limitedBy: !funded ? null : stockShare < 1 ? "stock" : spendOf(l.channel) > baseOf(l.channel) + 0.5 ? "depth" : null, maxSpend: funded ? Math.round(sMax(l.channel)) : 0 };
   });
 
@@ -320,6 +328,7 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   }
 
   const cut = lines.filter((l) => l.verdict === "cut");
+  for (const l of lines.filter((x) => x.verdict === "test")) notes.push(`${CHANNEL_NAME[l.channel]} gets a capped test of ${money(l.spend)}: at the estimated rates a sale costs a little more than your limit there, and two weeks of real clicks will show whether it pays. Stop it if a sale still costs more than you keep.`);
   if (!kept.length) notes.push(`No platform reaches your target ACOS of ${(tAcos * 100).toFixed(0)}% at these numbers, so nothing is spent. Raise the price or margin, choose a less strict aim, or type better CPC and conversion rates if you know them.`);
   for (const l of cut) { const t = tOf(l.channel), crm = l.cr; notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above its ${(t * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * crm * t).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * t * incOf(l.channel))) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is not spent there.`); }
   const movedLines = lines.filter((l) => l.moved > 0);
@@ -396,10 +405,13 @@ export function adviseBudget(econ: ProductEconomics, assume: Record<AdChannel, C
   const paying = channels.filter((ch) => acos(ch) <= tOf(ch) + 1e-9);
   const keep = phase === "launch" ? 0.9 : 1;
   const r100 = (n: number) => Math.round(n / 100) * 100;
-  if (!paying.length) return { paying, minimum: 0, maxUseful: 0, recommended: 0, catalogBudget: 0 };
-  const minimum = Math.ceil(sum(paying.map((ch) => minDaily[ch] * 30)) / keep / 100) * 100;
+  // Capped tests count with their cap: they are worth exactly that much in month one.
+  const tests = channels.filter((ch) => !paying.includes(ch) && (econ.tests?.[ch] ?? 0) > 0);
+  if (!paying.length && !tests.length) return { paying, minimum: 0, maxUseful: 0, recommended: 0, catalogBudget: 0 };
+  const minimum = Math.ceil(sum([...paying, ...tests].map((ch) => minDaily[ch] * 30)) / keep / 100) * 100;
   // The reserve is spent too (it moves to the best platform), so the top of the range is not grossed up for it.
-  const maxUseful = Math.max(minimum, r100(sum(paying.map((ch) => maxSpendAt(assume[ch].depth ?? DEFAULT_DEPTH[ch], tOf(ch), acos(ch))))));
+  const maxUseful = Math.max(minimum, r100(sum(paying.map((ch) => maxSpendAt(assume[ch].depth ?? DEFAULT_DEPTH[ch], tOf(ch), acos(ch)))) + sum(tests.map((ch) => econ.tests![ch]!))));
+  paying.push(...tests);
   // Cost to judge one product on the paying platforms: about two expected sales' worth of clicks at their average CPC.
   const cpc = sum(paying.map((ch) => assume[ch].cpc)) / paying.length, cr = sum(paying.map(crOf)) / paying.length;
   const catalogBudget = r100(Math.max(1, Math.round(econ.products)) * judgeClicks(cr) * cpc / keep);

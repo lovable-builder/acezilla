@@ -345,3 +345,19 @@ test("budget advice: nothing pays, nothing suggested", () => {
   const adv = adviseBudget({ ...econ, margin: 0.05, targetAcos: 0.05 }, typical, ["google_search", "allegro_ads"], "scale", { google_search: 15, google_shopping: 15, meta: 20, allegro_ads: 10, tiktok: 80, youtube: 30 });
   assert.deepEqual(adv, { paying: [], minimum: 0, maxUseful: 0, recommended: 0, catalogBudget: 0 });
 });
+
+test("capped test: a platform just past its limit spends its cap, never more, and takes no moved money", () => {
+  // Target 20%: Google (ACOS 25%) is cut, Allegro (12.5%) funded. A 450 PLN test on Google.
+  const e: ProductEconomics = { ...econ, targetAcos: 0.2, tests: { google_search: 450 } };
+  const f = forecastAds(budget, e, flat);
+  const g = f.lines.find((l) => l.channel === "google_search")!;
+  assert.equal(g.verdict, "test");
+  assert.equal(g.spend, 450);
+  assert.equal(g.moved, 0);
+  assert.equal(g.clicks, 450);            // 450 ÷ 1.00
+  // The other 1,050 of Google's 1,500 may move to Allegro, never the 450 the test spends.
+  const a = f.lines.find((l) => l.channel === "allegro_ads")!;
+  assert.ok(a.moved <= 1050);
+  assert.ok(f.total.spend <= 3000);
+  assert.ok(f.notes.some((n) => n.includes("capped test")));
+});

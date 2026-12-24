@@ -34,6 +34,10 @@ export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: Ad
       const cps = fl.cr > 0 ? fl.cpc / fl.cr : Infinity;
       out.set(c.channel, { kind: "expensive", short: "Skipped: too expensive", amount: 0, daily: 0,
         text: `One sale on ${name} would cost about ${m(cps)} in ads (${fl.cpc.toFixed(2)} ${currency} per click, and only ${(fl.cr * 100).toFixed(1)}% of clicks buy). Your limit is ${m(limit)} per sale, so its ${m(fl.planned)} is not spent here${f && f.lines.some((x) => x.moved > 0) ? `; part of it moves to ${f.lines.filter((x) => x.moved > 0).map((x) => CHANNEL_NAME[x.channel]).join(" and ")}, which still pays` : ""}. Buyers pay ${where}, where you keep ${m(keep)}. It starts to pay at ${(limit * fl.cr).toFixed(2)} ${currency} per click or less.` });
+    } else if (fl && fl.verdict === "test") {
+      const cps = fl.orders > 0 ? fl.spend / fl.orders : fl.cpc / Math.max(fl.cr, 0.0001);
+      out.set(c.channel, { kind: "spend", short: "Test (capped)", amount: fl.spend, daily: fl.spend / 30,
+        text: `A capped test of ${m(fl.spend)} (about ${m(fl.spend / 30)} a day). At the estimated rates a sale costs about ${m(cps)} and you keep ${m(keep)} ${where}, so it is just past paying on paper. Two weeks of real clicks show the truth: keep it if a sale costs less than ${m(limit)}, stop it if it costs more than ${m(keep)}. Expect about ${Math.round(fl.orders)} orders.` });
     } else if (fl && fl.spend > 0) {
       const cps = fl.orders > 0 ? fl.spend / fl.orders : fl.cpc / Math.max(fl.cr, 0.0001);
       const left = keep - cps;
@@ -231,7 +235,7 @@ export function Campaigns({ plan, currency }: { plan: MediaPlan; currency: strin
 }
 
 const pct = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`);
-const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" }, cut: { label: "Skipped: too expensive", cls: "muted" } };
+const VERDICT: Record<ChannelForecast["verdict"], { label: string; cls: string }> = { profitable: { label: "Profitable", cls: "pos" }, thin: { label: "Thin", cls: "mp-warn" }, loss: { label: "Loses money", cls: "neg" }, cut: { label: "Skipped: too expensive", cls: "muted" }, test: { label: "Test (capped)", cls: "mp-warn" } };
 
 /** What the budget buys and returns: per platform and in total, against your break-even, plus how much of the catalog it can test. */
 export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEconomics; currency: string }) {

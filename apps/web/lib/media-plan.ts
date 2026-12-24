@@ -212,7 +212,22 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
   }
   // Only the platforms you ticked take part; the others show as switched off.
   const on = (ch: AdChannel) => !input?.channels || input.channels.includes(ch);
+  // Month one: a platform whose estimated cost per sale is at most 25% over what you keep there gets a capped test at its
+  // learning minimum, so real numbers replace the estimates instead of the platform being skipped on a guess.
+  let testable: ((ch: AdChannel) => boolean) | undefined;
+  if (input && phase === "launch" && pays) {
+    const e = input.econ, p0 = pays, l0 = learns!;
+    const acosOf = (ch: AdChannel) => { const a = input.assume[ch], cr = a.cr * (INCREMENTAL[ch] ?? 1); return cr > 0 ? a.cpc / (cr * e.price) : Infinity; };
+    testable = (ch) => !p0(ch) && acosOf(ch) <= 1.25 * (e.marginBy?.[ch] ?? e.margin);
+    pays = (ch) => p0(ch) || testable!(ch);
+    learns = (ch) => l0(ch) || testable!(ch);
+  }
   const budget = allocateMediaBudget(scores.filter((c) => on(c.channel)), monthly, phase, signals.money, { pays, learns, website: signals.hasShop });
+  if (input && testable) {
+    const tests: Partial<Record<AdChannel, number>> = {};
+    for (const l of budget.lines) if (testable(l.channel)) tests[l.channel] = MIN_DAILY[l.channel] * 30;
+    input.econ.tests = tests;
+  }
   if (input && learning && budget.website) {
     const e = input.econ, ch = budget.website;
     e.targetAcosBy = { ...e.targetAcosBy, [ch]: Math.max(e.targetAcosBy?.[ch] ?? 0, e.marginBy?.[ch] ?? e.margin) };
