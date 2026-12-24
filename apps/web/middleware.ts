@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
 // Public: legal pages (platform reviews need them) and the cron endpoint (it checks its own secret).
-const PUBLIC = ["/privacy", "/terms", "/data-deletion", "/api/cron", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/auth/clerk", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
+const PUBLIC = ["/privacy", "/terms", "/data-deletion", "/api/cron", "/api/ingest", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/auth/clerk", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
 
 async function guard(req: NextRequest) {
   const path = req.nextUrl.pathname;

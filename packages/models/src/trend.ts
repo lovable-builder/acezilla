@@ -6,16 +6,16 @@
 
 export type Direction = "rising" | "flat" | "falling";
 export type Confidence = "low" | "medium" | "high";
-export type SignalSource = "google_keywords" | "google_trends" | "news_pl" | "meta_ad_library" | "tiktok_own_ads" | "wikipedia_views" | "youtube";
+export type SignalSource = "google_keywords" | "google_trends" | "news_pl" | "allegro_market" | "meta_ad_library" | "tiktok_own_ads" | "wikipedia_views" | "youtube";
 
 /** Market signals measure the market. "Your ads" measures how our own ads in the category respond (it is not a market trend). */
 export const SIGNAL_KIND: Record<SignalSource, "market" | "own"> = {
-  google_keywords: "market", google_trends: "market", news_pl: "market", meta_ad_library: "market", wikipedia_views: "market", youtube: "market", tiktok_own_ads: "own",
+  google_keywords: "market", google_trends: "market", news_pl: "market", allegro_market: "market", meta_ad_library: "market", wikipedia_views: "market", youtube: "market", tiktok_own_ads: "own",
 };
 
 /** Search demand counts most. More competitor ads mean a hotter market, so it is the same direction as demand. */
 export const SIGNAL_WEIGHT: Record<SignalSource, number> = {
-  google_keywords: 0.4, google_trends: 0.3, news_pl: 0.08, meta_ad_library: 0.2, youtube: 0.15, wikipedia_views: 0.1, tiktok_own_ads: 0.15,
+  google_keywords: 0.4, google_trends: 0.3, news_pl: 0.08, allegro_market: 0.25, meta_ad_library: 0.2, youtube: 0.15, wikipedia_views: 0.1, tiktok_own_ads: 0.15,
 };
 
 export const MAX_WEEKLY_SHIFT_PCT = 20;

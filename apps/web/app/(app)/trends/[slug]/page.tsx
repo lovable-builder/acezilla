@@ -6,7 +6,7 @@ import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/component
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 
 export const dynamic = "force-dynamic";
-const ALL_SOURCES = ["google_trends", "wikipedia_views", "news_pl", "youtube", "google_keywords", "meta_ad_library", "tiktok_own_ads"] as const;
+const ALL_SOURCES = ["google_trends", "wikipedia_views", "news_pl", "allegro_market", "youtube", "google_keywords", "meta_ad_library", "tiktok_own_ads"] as const;
 
 export default async function Category({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -48,7 +48,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
           return (
             <div key={s} className="rowline">
               <span><b>{meta.name}</b> <span className={`tag${meta.own ? " own" : ""}`}>{meta.own ? "Your ads, not the market" : "Market"}</span></span>
-              <span className="tabnum">{u ? `score ${u.score} · ${u.weeks} weeks of data` : <span className="muted">{s === "google_trends" ? "Waiting for the next weekly run, or Google blocked it" : s === "news_pl" ? "Too little Polish news about this niche" : s === "youtube" ? "Needs a YouTube API key (free)" : s === "google_keywords" ? "Not connected: reconnect Google Ads" : s === "meta_ad_library" ? "Not connected: needs Meta Ad Library approval" : s === "tiktok_own_ads" ? "No campaign names match this niche's keywords" : "No data"}</span>}</span>
+              <span className="tabnum">{u ? `score ${u.score} · ${u.weeks} weeks of data` : <span className="muted">{s === "google_trends" ? "Waiting for the next weekly run, or Google blocked it" : s === "allegro_market" ? "Needs the Allegro scanner and about 6 weekly scans" : s === "news_pl" ? "Too little Polish news about this niche" : s === "youtube" ? "Needs a YouTube API key (free)" : s === "google_keywords" ? "Not connected: reconnect Google Ads" : s === "meta_ad_library" ? "Not connected: needs Meta Ad Library approval" : s === "tiktok_own_ads" ? "No campaign names match this niche's keywords" : "No data"}</span>}</span>
             </div>
           );
         })}

@@ -4,6 +4,7 @@ import {
   actualDirection, addWeeks, buildAttribution, buildDashboard, composite, confidenceOf, directionOf, scoreSeries, suggestShifts, targets, weekStart,
   type Confidence, type Direction, type SignalScore, type SignalSource,
 } from "@acezilla/models";
+import { weeklySoldGain, type ScanSnapshot } from "@acezilla/models";
 import { googleSuggestions, googleTrendsWeekly, newsWeekly, youtubeWeekly } from "@/lib/signals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadAdRows, loadOrders, loadVatRate } from "@/lib/data";
@@ -190,7 +191,9 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
       youtubeWeekly(kw, lastWeek),
     ]);
     const own = ownAdsWeekly(adRows, c.id, classify);
-    bySource = { wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
+    const { data: snaps } = await admin.from("market_snapshot").select("keyword,week,scanned_at,offers").eq("workspace_id", workspaceId).eq("category_id", c.id).order("scanned_at").limit(2000);
+    const allegro = weeklySoldGain((snaps ?? []).map((s) => ({ keyword: s.keyword as string, week: s.week as string, scannedAt: s.scanned_at as string, offers: ((s.offers as { id: string; sold: number | null; kind?: "recent" | "total" | null }[]) ?? []).map((o) => ({ id: o.id, sold: o.sold, kind: o.kind ?? null })) })) as ScanSnapshot[]);
+    bySource = { allegro_market: allegro, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
     const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
     const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
     const hist = scoreHistory(inputs, lastWeek);

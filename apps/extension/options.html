@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>acezilla scanner</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; width: 380px; padding: 16px; color: #121737; }
+  label { display: block; font-weight: 700; margin-top: 12px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c9d3ff; border-radius: 8px; font: inherit; }
+  button { margin-top: 12px; margin-right: 8px; padding: 8px 14px; border-radius: 999px; border: 0; background: #2e5ce5; color: #fff; font-weight: 700; cursor: pointer; }
+  button.alt { background: #e3ebfd; color: #2147bf; }
+  #out { margin-top: 12px; color: #464c6e; }
+</style>
+<h3>acezilla Allegro scanner</h3>
+<label for="base">acezilla address</label>
+<input id="base" placeholder="https://acezilla.vercel.app">
+<label for="tok">Token</label>
+<input id="tok" type="password" placeholder="azs_...">
+<button id="save">Save</button><button id="test" class="alt">Test</button><button id="now" class="alt">Check for searches now</button>
+<div id="out"></div>
+<script src="options.js"></script>

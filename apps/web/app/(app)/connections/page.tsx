@@ -146,6 +146,10 @@ export default async function Connections({ searchParams }: { searchParams: Prom
             : <Button variant="outline" size="sm" disabled>Not configured</Button>
           }
         />
+        <Connector
+          logo={<BrandLogo brand="allegro" />} name="Allegro market scanner" desc="A Chrome extension reads Allegro search results to see how fast niche offers sell"
+          health={null} action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">Set up</Link></Button>}
+        />
         <Connector logo={<BrandLogo brand="shopify" />} name="Shopify" desc="Orders and customers for real ROAS" health={null} action={<Button variant="outline" size="sm" disabled>Coming soon</Button>} />
       </Group>
 

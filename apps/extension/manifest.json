@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "acezilla Allegro scanner",
+  "version": "0.1.0",
+  "description": "Reads public Allegro search results for your niches, slowly, in your own browser, and sends them to your acezilla workspace.",
+  "permissions": ["storage", "alarms", "tabs", "scripting"],
+  "host_permissions": ["https://allegro.pl/*", "https://www.allegro.pl/*", "https://acezilla.vercel.app/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "options_page": "options.html",
+  "action": { "default_title": "acezilla scanner", "default_popup": "options.html" }
+}

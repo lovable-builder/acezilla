@@ -72,3 +72,46 @@ export function bucketNews(rss: string, lastWeek: string, opts: { minItems?: num
   }
   return out;
 }
+
+// ---- Allegro market scans (from the companion browser extension) ----
+
+export interface ScanOffer { id: string; sold: number | null; /** "recent" = purchases in a rolling recent window ("5 people recently purchased"); "total" = a running total ("Sprzedano 120 szt."). */ kind?: "recent" | "total" | null }
+export interface ScanSnapshot { keyword: string; week: string; scannedAt: string; offers: ScanOffer[] }
+
+/**
+ * Weekly demand across the offers a keyword search shows, from what Allegro prints on each card.
+ * - A "recently purchased" figure is already a rate, so its level is the signal: the sum over the offers read that week.
+ * - A running total only ever grows, so its level means nothing. Its growth between two scans of the same keyword is the signal,
+ *   counted for offers seen in both scans, ignoring totals that went down, and divided by the weeks between the scans.
+ * Keywords add up in the same week. One scan per keyword per week counts: the last one.
+ */
+export function weeklySoldGain(snapshots: ScanSnapshot[]): WeeklySeries {
+  const out: WeeklySeries = new Map();
+  const add = (w: string, v: number) => out.set(w, (out.get(w) ?? 0) + v);
+  const byKeyword = new Map<string, ScanSnapshot[]>();
+  for (const s of snapshots) (byKeyword.get(s.keyword) ?? byKeyword.set(s.keyword, []).get(s.keyword)!).push(s);
+  for (const list of byKeyword.values()) {
+    const perWeek = new Map<string, ScanSnapshot>();
+    for (const s of [...list].sort((a, b) => a.scannedAt.localeCompare(b.scannedAt))) perWeek.set(s.week, s);
+    const ordered = [...perWeek.values()].sort((a, b) => a.week.localeCompare(b.week));
+    for (let i = 0; i < ordered.length; i++) {
+      const cur = ordered[i]!;
+      const recent = cur.offers.filter((o) => o.kind === "recent" && o.sold !== null);
+      if (recent.length) add(cur.week, recent.reduce((s, o) => s + (o.sold as number), 0));
+      if (i === 0) continue;
+      const prev = ordered[i - 1]!;
+      const before = new Map(prev.offers.filter((o) => o.kind !== "recent" && o.sold !== null).map((o) => [o.id, o.sold as number]));
+      let gain = 0, matched = 0;
+      for (const o of cur.offers) {
+        if (o.kind === "recent") continue;
+        const was = before.get(o.id);
+        if (was === undefined || o.sold === null || o.sold < was) continue;
+        gain += o.sold - was; matched++;
+      }
+      if (!matched) continue;
+      const gap = Math.max(1, Math.round((Date.parse(cur.week) - Date.parse(prev.week)) / (7 * 86400000)));
+      add(cur.week, gain / gap);
+    }
+  }
+  return out;
+}

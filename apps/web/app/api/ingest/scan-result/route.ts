@@ -1,0 +1,46 @@
+import { NextResponse } from "next/server";
+import { weekStart } from "@acezilla/models";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { workspaceForToken } from "@/lib/scanner";
+
+export const dynamic = "force-dynamic";
+
+const int = (v: unknown, max = 1e9) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : null);
+const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : null);
+
+/** The browser scanner hands back what it saw for one keyword. Everything is checked and clamped: this endpoint is open to anyone holding a token. */
+export async function POST(req: Request) {
+  const ws = await workspaceForToken(req);
+  if (!ws) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+  let body: Record<string, unknown>;
+  try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }); }
+  const admin = createAdminClient();
+  const requestId = typeof body.requestId === "string" ? body.requestId : "";
+  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
+  if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
+  if (request.status === "done") return NextResponse.json({ ok: true });
+
+  if (body.ok !== true) {
+    await admin.from("scan_request").update({ status: "failed", error: String(body.error ?? "Scan failed").slice(0, 200), completed_at: new Date().toISOString() }).eq("id", request.id);
+    return NextResponse.json({ ok: true });
+  }
+  const raw = Array.isArray(body.offers) ? body.offers.slice(0, 60) : [];
+  const offers = raw.flatMap((o) => {
+    const r = o as Record<string, unknown>;
+    const id = typeof r.id === "string" && /^[0-9A-Za-z_-]{3,40}$/.test(r.id) ? r.id : null;
+    if (!id) return [];
+    return [{ id, name: String(r.name ?? "").slice(0, 120), price: num(r.price), sold: int(r.sold, 1e8), kind: r.soldKind === "total" ? "total" : r.soldKind === "recent" ? "recent" : null, reviews: int(r.reviews, 1e7), sponsored: r.sponsored === true }];
+  });
+  if (!offers.length) {
+    await admin.from("scan_request").update({ status: "failed", error: "No offers were read from the page", completed_at: new Date().toISOString() }).eq("id", request.id);
+    return NextResponse.json({ ok: true });
+  }
+  const prices = offers.map((o) => o.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
+  const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
+  await admin.from("market_snapshot").insert({
+    workspace_id: ws, category_id: request.category_id, keyword: request.keyword, week: weekStart(new Date()),
+    offer_total: int(body.offerTotal), cards: offers.length, median_price: median, sponsored_share: Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100, offers,
+  });
+  await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
+  return NextResponse.json({ ok: true });
+}
