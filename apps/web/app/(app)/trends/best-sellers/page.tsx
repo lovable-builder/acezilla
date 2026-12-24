@@ -1,74 +1,117 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { loadBestSellers, MARKET_NAME, type Market } from "@/lib/best-sellers";
+import { loadBestSellers, MARKET_NAME, type Market, type SellerRow } from "@/lib/best-sellers";
 import { AdList, SellerList } from "@/components/trends/sellers";
-import { int } from "@/lib/format";
+import { int, money } from "@/lib/format";
 
 export const metadata = { title: "Best sellers · acezilla" };
 export const dynamic = "force-dynamic";
 
-const SHOPS: Market[] = ["allegro", "amazon", "aliexpress"];
+const SHOPS: Market[] = ["allegro", "aliexpress", "amazon"];
+type SP = { q?: string; kw?: string; niche?: string; market?: string; min?: string; pmin?: string; pmax?: string; sort?: string; ads?: string; days?: string; n?: string };
+const SORTS: Record<string, string> = { pieces: "Most pieces sold", revenue: "Highest revenue (pieces × price)", gain: "Selling fastest now (since last scan)", rating: "Best rated", cheap: "Price: low to high", dear: "Price: high to low" };
 
-export default async function BestSellers({ searchParams }: { searchParams: Promise<{ market?: string; niche?: string }> }) {
-  const { market, niche } = await searchParams;
+/** Lower-case and without Polish accents, so "wentylator sufitowy" finds "Wentylator SUFITOWY" and "zarowka" finds "żarówka". */
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+const num = (v: string | undefined) => { const n = Number(v); return v && Number.isFinite(n) && n >= 0 ? n : null; };
+
+export default async function BestSellers({ searchParams }: { searchParams: Promise<SP> }) {
+  const sp = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
-  const [rows, cats] = await Promise.all([loadBestSellers(supabase, current.id, 60), ensureCategories(supabase, current.id)]);
-  const cat = cats.find((c) => c.slug === niche);
-  const inNiche = (r: (typeof rows)[number]) => !cat || r.categoryId === cat.id || cat.keywords.some((k) => k.toLowerCase() === r.keyword.toLowerCase());
-  const shopRows = rows.filter((r) => SHOPS.includes(r.market) && inNiche(r));
-  const marketsWithData = SHOPS.filter((m) => shopRows.some((r) => r.market === m));
-  const picked = marketsWithData.includes(market as Market) ? (market as Market) : null;
-  const list = shopRows.filter((r) => !picked || r.market === picked).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 60);
-  const ads = rows.filter((r) => (r.market === "meta_ads" || r.market === "google_ads") && inNiche(r)).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 12);
-  const tags = rows.filter((r) => r.market === "tiktok").sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, 12);
-  const nichesWithData = cats.filter((c) => rows.some((r) => r.categoryId === c.id || c.keywords.some((k) => k.toLowerCase() === r.keyword.toLowerCase())));
-  const pieces = list.reduce((s, r) => s + (r.units ?? 0), 0);
-  const q = (p: { market?: string | null; niche?: string | null }) => {
-    const s = new URLSearchParams();
-    const m = p.market === undefined ? picked : p.market; const n = p.niche === undefined ? cat?.slug : p.niche;
-    if (m) s.set("market", m); if (n) s.set("niche", n);
-    const t = s.toString(); return `/trends/best-sellers${t ? `?${t}` : ""}`;
+  const days = [7, 30, 60, 90].includes(Number(sp.days)) ? Number(sp.days) : 60;
+  const [rows, cats] = await Promise.all([loadBestSellers(supabase, current.id, days), ensureCategories(supabase, current.id)]);
+
+  const cat = cats.find((c) => c.slug === sp.niche);
+  const market = SHOPS.includes(sp.market as Market) ? (sp.market as Market) : null;
+  const words = fold(sp.q ?? "").split(/\s+/).filter((w) => w.length >= 2);
+  const min = num(sp.min), pmin = num(sp.pmin), pmax = num(sp.pmax);
+  const sort = sp.sort && SORTS[sp.sort] ? sp.sort : "pieces";
+  const hideAds = sp.ads === "hide";
+  const limit = Math.min(300, Math.max(50, Number(sp.n) || 50));
+
+  const inNiche = (r: SellerRow) => !cat || r.categoryId === cat.id || cat.keywords.some((k) => k.toLowerCase() === r.keyword.toLowerCase());
+  const shopAll = rows.filter((r) => SHOPS.includes(r.market));
+  const keywords = [...new Set(shopAll.filter(inNiche).map((r) => r.keyword.toLowerCase()))].sort();
+  const kw = sp.kw && keywords.includes(sp.kw.toLowerCase()) ? sp.kw.toLowerCase() : null;
+
+  const filtered = shopAll.filter((r) => inNiche(r)
+    && (!kw || r.keyword.toLowerCase() === kw)
+    && (!market || r.market === market)
+    // Amazon shows ratings, not sales: it joins the list only when picked, or when sorting by rating or price.
+    && (market === "amazon" || r.market !== "amazon" || ["rating", "cheap", "dear"].includes(sort))
+    && (!words.length || words.every((w) => fold(`${r.name} ${r.keyword}`).includes(w)))
+    && (min === null || (r.units ?? 0) >= min)
+    && (pmin === null || (r.price !== null && r.price >= pmin))
+    && (pmax === null || (r.price !== null && r.price <= pmax))
+    && (!hideAds || !r.sponsored));
+  const key: Record<string, (r: SellerRow) => number> = {
+    pieces: (r) => r.units ?? -1, revenue: (r) => (r.units !== null && r.price !== null && r.market !== "amazon" ? r.units * r.price : -1),
+    gain: (r) => r.gain ?? -1, rating: (r) => (r.rating ?? 0) * 1e6 + (r.reviews ?? r.units ?? 0), cheap: (r) => -(r.price ?? 1e9), dear: (r) => r.price ?? -1,
   };
+  const sorted = filtered.sort((a, b) => key[sort]!(b) - key[sort]!(a));
+  const list = sorted.slice(0, limit);
+  const sellers = sorted.filter((r) => r.market !== "amazon");
+  const pieces = sellers.reduce((s, r) => s + (r.units ?? 0), 0);
+  const prices = sorted.map((r) => r.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
+  const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
+  const ads = rows.filter((r) => (r.market === "meta_ads" || r.market === "google_ads" || r.market === "tiktok_ads") && inNiche(r) && (!kw || r.keyword.toLowerCase() === kw) && (!words.length || words.every((w) => fold(`${r.name} ${r.keyword}`).includes(w)))).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 12);
+  const tags = rows.filter((r) => r.market === "tiktok").sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, 12);
+  const active = [sp.q, kw, cat, market, min, pmin, pmax, hideAds || null].filter((x) => x !== null && x !== undefined && x !== "").length;
+  const more = (() => { const s = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][]); s.set("n", String(limit + 50)); return `/trends/best-sellers?${s.toString()}`; })();
 
   return (
     <>
       <header className="az-pagehead">
         <div>
           <h1 className="page">Best sellers</h1>
-          <p className="sub">What sells the most pieces on Allegro, Amazon.pl and AliExpress (ships from Poland), and the ads that keep running. From your scanner, last 60 days.</p>
+          <p className="sub">Search everything your scanner has read on Allegro, AliExpress (ships from Poland) and Amazon.pl, then narrow it down.</p>
         </div>
-        <Link href="/connections/scanner" className="btn btn-sm btn-ghost">Scan more keywords</Link>
+        <Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a new keyword</Link>
       </header>
 
+      <form method="get" action="/trends/best-sellers" className="card bs-filter">
+        <div className="az-search-row">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
+          <input name="q" defaultValue={sp.q ?? ""} placeholder="Search product titles, e.g. pilot, 52 cale, rgb, ściemnialny" aria-label="Search products" maxLength={80} />
+          <button className="btn" type="submit">Search</button>
+        </div>
+        <div className="bs-grid">
+          <label>Found for keyword<select name="kw" defaultValue={kw ?? ""}><option value="">All keywords ({keywords.length})</option>{keywords.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+          <label>Niche<select name="niche" defaultValue={cat?.slug ?? ""}><option value="">All niches</option>{cats.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}</select></label>
+          <label>Market<select name="market" defaultValue={market ?? ""}><option value="">Allegro + AliExpress</option>{SHOPS.map((m) => <option key={m} value={m}>{MARKET_NAME[m]}{m === "amazon" ? " (ratings)" : ""}</option>)}</select></label>
+          <label>Sort by<select name="sort" defaultValue={sort}>{Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>Sold at least<input name="min" type="number" min={0} step={10} defaultValue={sp.min ?? ""} placeholder="any" className="tabnum" /></label>
+          <label>Price from ({current.currency})<input name="pmin" type="number" min={0} step={1} defaultValue={sp.pmin ?? ""} placeholder="0" className="tabnum" /></label>
+          <label>Price to ({current.currency})<input name="pmax" type="number" min={0} step={1} defaultValue={sp.pmax ?? ""} placeholder="any" className="tabnum" /></label>
+          <label>Seen in the last<select name="days" defaultValue={String(days)}><option value="7">7 days</option><option value="30">30 days</option><option value="60">60 days</option><option value="90">90 days</option></select></label>
+        </div>
+        <div className="bs-foot">
+          <label className="az-check"><input type="checkbox" name="ads" value="hide" defaultChecked={hideAds} />Hide sponsored listings</label>
+          <div className="inline-actions">
+            {active > 0 && <Link href="/trends/best-sellers" className="btn btn-sm btn-ghost">Clear {active} filter{active === 1 ? "" : "s"}</Link>}
+            <button className="btn btn-sm" type="submit">Apply filters</button>
+          </div>
+        </div>
+      </form>
+
       <div className="az-kpis">
-        <div className="az-kpi"><span>Products</span><b className="tabnum">{int(list.length)}</b></div>
-        <div className="az-kpi"><span>Pieces counted</span><b className="tabnum">{int(pieces)}</b></div>
-        <div className="az-kpi"><span>Markets</span><b className="tabnum">{marketsWithData.length}</b></div>
-        {ads.length > 0 && <div className="az-kpi"><span>Competitor ads</span><b className="tabnum">{ads.length}</b></div>}
+        <div className="az-kpi"><span>Products found</span><b className="tabnum">{int(sorted.length)}</b><small className="muted">of {int(shopAll.length)} scanned</small></div>
+        <div className="az-kpi"><span>Pieces sold (Allegro + AliExpress)</span><b className="tabnum">{int(pieces)}</b><small className="muted">across the results</small></div>
+        <div className="az-kpi"><span>Median price</span><b className="tabnum">{median === null ? "—" : money(median, current.currency)}</b><small className="muted">of the results</small></div>
+        <div className="az-kpi"><span>Sponsored</span><b className="tabnum">{sorted.length ? `${Math.round((sorted.filter((r) => r.sponsored).length / sorted.length) * 100)}%` : "—"}</b><small className="muted">of the results pay for placement</small></div>
       </div>
 
-      <div className="az-filters">
-        {marketsWithData.length > 1 && (
-          <div className="az-seg" role="group" aria-label="Market">
-            <Link href={q({ market: null })} className={!picked ? "on" : ""}>All markets</Link>
-            {marketsWithData.map((m) => <Link key={m} href={q({ market: m })} className={picked === m ? "on" : ""}>{MARKET_NAME[m]}</Link>)}
-          </div>
-        )}
-        {nichesWithData.length > 1 && (
-          <div className="az-seg" role="group" aria-label="Niche">
-            <Link href={q({ niche: null })} className={!cat ? "on" : ""}>All niches</Link>
-            {nichesWithData.map((c) => <Link key={c.id} href={q({ niche: c.slug })} className={cat?.id === c.id ? "on" : ""}>{c.name}</Link>)}
-          </div>
-        )}
-      </div>
-
-      <section className="card"><SellerList rows={list} currency={current.currency} /></section>
+      <section className="card">
+        <div className="az-card-head"><h3>{SORTS[sort]}</h3><small className="muted tabnum">showing {int(list.length)} of {int(sorted.length)}</small></div>
+        {sorted.length ? <SellerList rows={list} currency={current.currency} showKeyword={!kw} /> : <p className="muted">No product matches these filters. Loosen one, or <Link href="/trends/explore">scan a new keyword</Link>.</p>}
+        {sorted.length > list.length && <div className="bs-more"><Link href={more} className="btn btn-sm btn-ghost" scroll={false}>Show 50 more</Link></div>}
+      </section>
 
       {ads.length > 0 && <section className="card"><div className="az-card-head"><h3>Competitor ads running the longest</h3><small className="muted">Long-running ads usually pay for themselves</small></div><AdList rows={ads} /></section>}
 
-      {tags.length > 0 && (
+      {tags.length > 0 && !active && (
         <section className="card">
           <h3>Trending on TikTok in Poland</h3>
           <div className="az-tagcloud">

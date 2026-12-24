@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runTrendJob } from "@/lib/trends";
+import { refreshTrackedKeywords } from "@/lib/explorer";
 
 export const maxDuration = 300;
 
@@ -13,6 +14,7 @@ export async function GET(req: Request) {
   const out: Record<string, unknown> = {};
   for (const w of data ?? []) {
     try { out[w.id as string] = await runTrendJob(w.id as string); } catch (e) { out[w.id as string] = { error: e instanceof Error ? e.message : "failed" }; }
+    try { out[`${w.id as string}:tracked`] = await refreshTrackedKeywords(createAdminClient(), w.id as string); } catch (e) { out[`${w.id as string}:tracked`] = { error: e instanceof Error ? e.message : "failed" }; }
   }
   return NextResponse.json(out);
 }

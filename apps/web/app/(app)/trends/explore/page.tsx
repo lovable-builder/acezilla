@@ -9,6 +9,7 @@ import { MARKET_NAME, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
 import { DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
+import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
@@ -21,7 +22,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
   const { k, m: tab } = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
-  const { data: checks } = await supabase.from("keyword_check").select("id,keyword,demand,verdict,checked_at").eq("workspace_id", current.id).order("checked_at", { ascending: false }).limit(50);
+  const { data: checks } = await supabase.from("keyword_check").select("id,keyword,demand,verdict,checked_at,tracked").eq("workspace_id", current.id).order("checked_at", { ascending: false }).limit(80);
   const list = checks ?? [];
   const sel = list.find((c) => c.id === k) ?? (k ? undefined : list[0]);
   const cats = await ensureCategories(supabase, current.id);
@@ -56,15 +57,30 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const best = [...market.shops].filter((x) => x.market !== "amazon").sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
     detail = (
       <>
-        <header className="az-pagehead">
-          <div><div className="eyebrow">Checked {ago(sel.checked_at as string)}</div><h2 className="az-kw">{keyword}</h2></div>
-          <div className="inline-actions"><Link className="btn btn-sm" href={`/plan?s=keyword:${sel.id as string}`}>Media plan & budget</Link><TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} /><DeleteCheckButton id={sel.id as string} keyword={keyword} /></div>
+        <header className="kx-head">
+          <div className="kx-title">
+            <h2 className="az-kw">{keyword}</h2>
+            <p className="muted">Checked {ago(sel.checked_at as string)}{sel.tracked ? " · tracked, refreshed every Monday" : ""}</p>
+          </div>
+          <div className="kx-actions">
+            <TrackButton id={sel.id as string} tracked={!!sel.tracked} />
+            <Link className="btn btn-sm btn-ghost" href={`/plan?s=keyword:${sel.id as string}`}>Media plan & budget</Link>
+            <details className="kx-more">
+              <summary className="btn btn-sm btn-ghost" aria-label="More actions">More ▾</summary>
+              <div className="kx-menu">
+                <div className="kx-menu-label">Add to a niche</div>
+                <TrackInNiche keyword={keyword} niches={cats.map((c) => ({ id: c.id, name: c.name }))} />
+                <div className="kx-menu-sep" />
+                <DeleteCheckButton id={sel.id as string} keyword={keyword} />
+              </div>
+            </details>
+          </div>
         </header>
         <div className="az-kpis">
           <div className="az-kpi"><span>Google interest, last 12 weeks</span><b className="tabnum">{stats.recent === null ? "—" : `${Math.round(stats.recent)}/100`}</b><small className="muted">{stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small></div>
           <div className="az-kpi"><span>Growth vs a year ago</span><b className={`tabnum ${stats.growthPct === null ? "" : stats.growthPct >= 0 ? "pos" : "neg"}`}>{stats.growthPct === null ? "—" : `${stats.growthPct >= 0 ? "+" : ""}${stats.growthPct}%`}</b><small className="muted">{stats.peakMonth !== null ? `peaks in ${monthName(stats.peakMonth)}` : "not enough history"}</small></div>
           <div className="az-kpi"><span>Best marketplace</span><b className="tabnum">{best && best.topPieces !== null ? `${int(best.topPieces)} pcs` : "—"}</b><small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small></div>
-          <div className="az-kpi"><span>Meta ads running</span><b className="tabnum">{market.metaAds === null ? "—" : int(market.metaAds)}</b><small className="muted">{market.metaAds === null ? "scan Meta to see" : "competitors advertising in Poland"}</small></div>
+          <div className="az-kpi"><span>Ads running in Poland</span><b className="tabnum">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "—" : int((market.metaAds ?? 0) + (market.tiktokAds ?? 0))}</b><small className="muted">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "scan Meta or TikTok ads to see" : `Meta ${market.metaAds ?? "—"} · TikTok ${market.tiktokAds ?? "—"}`}</small></div>
         </div>
 
         <ScanProgress rows={scanRows} keyword={keyword} />
@@ -121,6 +137,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                   <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
+              {(market.tiktokAds ?? null) !== null && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
             </div>
           </section>
@@ -167,19 +184,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         </div>
       </header>
       <Suspense fallback={null}><KeywordSearchFromUrl /></Suspense>
-      {list.length > 0 && (
-        <div className="az-history">
-          {list.map((c) => {
-            const score = (c.verdict as { score?: number } | null)?.score;
-            return (
-              <span key={c.id as string} className={`az-hchip${sel?.id === c.id ? " on" : ""}`}>
-                <Link href={`/trends/explore?k=${c.id}`}>{c.keyword as string}{typeof score === "number" ? <b className={`tabnum az-hs-${score >= 65 ? "good" : score >= 45 ? "mid" : "low"}`}>{score}</b> : null}</Link>
-                <DeleteCheckButton id={c.id as string} keyword={c.keyword as string} compact />
-              </span>
-            );
-          })}
-        </div>
-      )}
+      <KeywordRail selected={(sel?.id as string | undefined) ?? null} items={[...list].sort((a, b) => Number(!!b.tracked) - Number(!!a.tracked)).map((c) => ({ id: c.id as string, keyword: c.keyword as string, score: (c.verdict as { score?: number } | null)?.score ?? null, tracked: !!c.tracked, ago: ago(c.checked_at as string) }))} />
       {detail ?? (
         <section className="card az-empty">
           <h3>Start with one of your niche keywords</h3>

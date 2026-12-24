@@ -15,7 +15,7 @@ export function wakeScanner() { window.postMessage({ source: "acezilla", type: "
  * Live scan progress for one keyword: a completion bar, one line per site, and what the scanner extension in this Chrome is doing
  * this second. The page refreshes itself until every site has finished.
  */
-const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }];
+const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }];
 
 export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: string }) {
   const router = useRouter();
@@ -98,7 +98,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
               <span className="sp-dot" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "!" : ""}</span>
               <b>{r.label}</b>
               <span className="sp-msg">
-                {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" ? "active ads" : "offers"} on the site` : ""}`
+                {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "offers"} on the site` : ""}`
                   : r.status === "failed" ? (r.error ?? "Failed")
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`
                   : scanning ? "Reading the page now…"

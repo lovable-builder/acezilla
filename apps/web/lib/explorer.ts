@@ -32,9 +32,32 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
     for (const o of offers) products.push({ market: m, keyword, categoryId: null, id: o.id, name: o.name ?? o.id, url: o.url ?? null, image: o.image ?? null, price: o.price ?? null, units: o.sold ?? null, unitsKind: o.kind ?? null, rating: o.rating ?? null, reviews: o.reviews ?? null, sponsored: !!o.sponsored, started: o.started ?? null, views: null, scannedAt: s.scanned_at as string, gain: null });
   }
   const meta = latest.get("meta_ads");
+  const tt = latest.get("tiktok_ads");
   return {
-    market: { shops, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total) },
+    market: { shops, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],
   };
+}
+
+const DEFAULT_RESCAN = ["allegro", "aliexpress", "meta_ads"];
+
+/**
+ * Weekly refresh of the keywords you track: fresh Google demand, and the scanner queued again on the sites this keyword
+ * was scanned on before (or Allegro, AliExpress and Meta if never). Runs from the weekly cron with the admin client.
+ */
+export async function refreshTrackedKeywords(admin: SupabaseClient, ws: string): Promise<{ refreshed: number; queued: number }> {
+  const { data: tracked } = await admin.from("keyword_check").select("id,keyword").eq("workspace_id", ws).eq("tracked", true).limit(25);
+  const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", ws).in("status", ["pending", "claimed"]);
+  const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+  let refreshed = 0; let queued = 0;
+  for (const t of tracked ?? []) {
+    const keyword = t.keyword as string;
+    try { const demand = await fetchDemand(keyword); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
+    const { data: seen } = await admin.from("market_snapshot").select("marketplace").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(50);
+    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads"].includes(m));
+    const rows = (sites.length ? sites : DEFAULT_RESCAN).filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));
+    if (rows.length && busy.size + queued + rows.length <= 60) { await admin.from("scan_request").insert(rows); queued += rows.length; }
+  }
+  return { refreshed, queued };
 }

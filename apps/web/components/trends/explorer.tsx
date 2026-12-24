@@ -9,6 +9,7 @@ const MARKETS = [
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
   { id: "meta_ads", label: "Meta ads in Poland" },
+  { id: "tiktok_ads", label: "TikTok ads in Poland" },
 ];
 
 export function KeywordSearch({ initial = "" }: { initial?: string }) {

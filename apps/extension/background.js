@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', tiktok: 'TikTok Creative Center' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -68,6 +68,7 @@ async function poll() {
       started(r.id)
       lastAt[r.marketplace] = Date.now()
       const out = await scan(r.keyword, r.marketplace)
+      if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
       if (out.blocked) {
         await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
         await set({ cooldownUntil: Date.now() + COOLDOWN_MS })
@@ -112,6 +113,7 @@ async function scan(keyword, marketplace) {
     meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
     google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
     tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
+    tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${q}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
   }
   const page = PAGES[marketplace]
   const url = page ? page[0] : amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
@@ -126,7 +128,7 @@ async function scan(keyword, marketplace) {
     const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
     // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
     for (let attempt = 0; ; attempt++) {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, world: ali ? 'MAIN' : 'ISOLATED' })
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [keyword] : [], world: ali ? 'MAIN' : 'ISOLATED' })
       const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
       if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) return r
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollBy({ top: window.innerHeight * 1.5, behavior: 'smooth' }) })
@@ -381,4 +383,44 @@ function readTikTok() {
     if (offers.length >= 100) break
   }
   return { blocked: false, offers, offerTotal: null, error: offers.length ? null : 'No hashtags could be read. Log in to TikTok Creative Center in Chrome.' }
+}
+
+// TikTok Commercial Content Library (EU ads, public under the Digital Services Act). Self-contained, runs in the page.
+// If TikTok shows its puzzle check, the scanner stops for TikTok only and asks you to solve it yourself in Chrome: it never solves it.
+async function readTikTokAds(keyword) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const bodyText = () => (document.body && document.body.innerText) || ''
+  const puzzle = () => /Select \d+ objects|Verify to continue|Drag the slider|captcha|Przeciągnij suwak|Wybierz \d+ obiekty/i.test(bodyText()) || !!document.querySelector('[class*="captcha"], #captcha-verify-image, iframe[src*="captcha"]')
+  const needs = { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'TikTok asked for a puzzle check. Open library.tiktok.com/ads in Chrome, solve it yourself, then press Retry.' }
+  if (puzzle()) return needs
+  // If the address did not carry the search word, type it into the search box like a person would.
+  const input = [...document.querySelectorAll('input')].find((i) => /keyword|advertiser|słowo|reklamodawc/i.test(i.placeholder || ''))
+  if (input && input.value.trim().toLowerCase() !== keyword.toLowerCase()) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    setter.call(input, keyword)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    const btn = [...document.querySelectorAll('button')].find((b) => /^(Search|Szukaj)$/i.test((b.innerText || '').trim()))
+    if (btn) btn.click(); else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await wait(6000)
+    if (puzzle()) return needs
+  }
+  const text = bodyText()
+  const tm = text.match(/(?:Total ads|Łączna liczba reklam|Liczba reklam)\s*:?\s*([\d\s,.\u00a0]+)/i)
+  const total = tm ? parseInt(tm[1].replace(/[^\d]/g, ''), 10) : null
+  const offers = []
+  const seen = new Set()
+  for (const a of document.querySelectorAll('a[href*="detail"]')) {
+    const m = (a.getAttribute('href') || '').match(/(?:ad_id=|detail\/?\??(?:.*?id=)?)(\d{8,})/)
+    if (!m || seen.has(m[1])) continue
+    seen.add(m[1])
+    const card = a.closest('[class*="card"], li, article') || a
+    const lines = (card.innerText || '').split('\n').map((l) => l.trim()).filter(Boolean)
+    const firstShown = (card.innerText || '').match(/(?:First shown|Pierwsze wyświetlenie)[^\d]*(\d{1,2})\/(\d{1,2})\/(\d{4})/i)
+    const started = firstShown ? `${firstShown[3]}-${firstShown[1].padStart(2, '0')}-${firstShown[2].padStart(2, '0')}` : null
+    const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
+    offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: (lines[0] || '').slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+    if (offers.length >= 48) break
+  }
+  if (total === null && !offers.length && /No ads|Brak reklam|Total ads:\s*0/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
+  return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null, error: total === null && !offers.length ? 'The TikTok ad library page could not be read' : undefined }
 }

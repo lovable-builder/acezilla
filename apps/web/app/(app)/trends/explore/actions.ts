@@ -10,7 +10,7 @@ import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
 
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
-const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads"] as const;
+const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "tiktok_ads"] as const;
 const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e instanceof Error ? e.message : fallback });
 
 /** Checks one keyword: live demand now, and marketplace scans queued for the Chrome scanner (about a minute). */
@@ -137,4 +137,36 @@ export async function rescanKeyword(rawKeyword: string, markets: string[]): Prom
     revalidatePath("/trends/explore");
     return { ok: true, message: rows.length ? "Queued" : "Already in the queue" };
   } catch (e) { return fail(e, "Could not queue the scan"); }
+}
+
+/** Track a keyword: it stays at the top of your list and is rescanned and re-checked every week. */
+export async function setTracked(id: string, tracked: boolean): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    if (tracked) {
+      const { count } = await admin.from("keyword_check").select("*", { count: "exact", head: true }).eq("workspace_id", workspace.id).eq("tracked", true);
+      if ((count ?? 0) >= 25) return { ok: false, message: "You can track up to 25 keywords. Untrack one first." };
+    }
+    await admin.from("keyword_check").update({ tracked, tracked_at: tracked ? new Date().toISOString() : null }).eq("id", id).eq("workspace_id", workspace.id);
+    revalidatePath("/trends/explore");
+    return { ok: true };
+  } catch (e) { return fail(e, "Could not change tracking"); }
+}
+
+/** Deletes several checked keywords at once (the chosen ones, or every one you do not track), optionally with their scan results. */
+export async function deleteChecks(target: { ids: string[] } | { untracked: true }, alsoScans: boolean): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    let q = admin.from("keyword_check").select("id,keyword").eq("workspace_id", workspace.id);
+    q = "ids" in target ? q.in("id", target.ids.slice(0, 200)) : q.eq("tracked", false);
+    const { data: rows } = await q;
+    const list = rows ?? [];
+    if (!list.length) return { ok: true, message: "Nothing to delete" };
+    await admin.from("keyword_check").delete().eq("workspace_id", workspace.id).in("id", list.map((r) => r.id as string));
+    if (alsoScans) for (const r of list) await deleteKeywordScans(admin, workspace.id, r.keyword as string, null);
+    revalidatePath("/trends/explore");
+    return { ok: true, message: `Deleted ${list.length}` };
+  } catch (e) { return fail(e, "Could not delete"); }
 }

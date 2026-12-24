@@ -44,7 +44,7 @@ export function AdList({ rows }: { rows: SellerRow[] }) {
             {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer nofollow" className="seller-title">{r.name || "Advertiser"}</a> : <span className="seller-title">{r.name}</span>}
             <small className="muted"><span className="tag">{MARKET_NAME[r.market]}</span> · “{r.keyword}”{r.started ? ` · running since ${r.started}` : ""}</small>
           </div>
-          <div className="seller-num">{r.market === "meta_ads" && r.units !== null ? <><b className="tabnum">{int(r.units)}</b><small className="muted">days running</small></> : null}</div>
+          <div className="seller-num">{(r.market === "meta_ads" || r.market === "tiktok_ads") && r.units !== null ? <><b className="tabnum">{int(r.units)}</b><small className="muted">days running</small></> : null}</div>
         </li>
       ))}
     </ol>
