@@ -17,3 +17,4 @@ export * from "./feed";
 export * from "./search";
 export * from "./strategy";
 export * from "./vat";
+export * from "./trend";
