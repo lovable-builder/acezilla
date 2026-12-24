@@ -177,7 +177,7 @@ export function econQuery(q: Q): Record<string, string> {
 }
 
 /** Ranking, split and forecast are plain maths over the evidence: instant, no AI. */
-export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals; advice: BudgetAdvice | null } {
+export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals; advice: BudgetAdvice | null; testOnly: boolean } {
   // The price and margin on the form are the ones the whole plan uses, so break-even numbers never disagree on one page.
   let signals = ctx.signals;
   if (input) {
@@ -189,6 +189,7 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
   const scores = scoreChannels(signals);
   let pays: ((ch: AdChannel) => boolean) | undefined, learns: ((ch: AdChannel) => boolean) | undefined;
   const learning = phase === "launch" && signals.hasShop;
+  let testOnly = false;
   if (input) {
     const e = input.econ, share = AIM_SHARE[input.aim];
     // Each platform's limit is your aim applied to the margin where its buyers pay.
@@ -199,6 +200,15 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
     pays = (ch) => acosOf(ch) <= aimOf(ch) + 1e-9;
     // Only the website's test line may go up to break-even in month one: it buys what your shop needs to learn.
     learns = (ch) => acosOf(ch) <= (learning ? Math.max(aimOf(ch), bE(ch)) : aimOf(ch)) + 1e-9;
+    // Nothing pays at your aim yet: in the first month a media buyer still tests, capped at break-even, on the platforms
+    // that at least break even, to replace the estimates with real numbers. After 2 weeks only what beats your aim stays.
+    const pickable = scores.filter((c) => (!input.channels || input.channels.includes(c.channel)) && c.role !== "later").map((c) => c.channel);
+    if (phase === "launch" && pickable.length && !pickable.some((ch) => pays!(ch)) && pickable.some((ch) => acosOf(ch) <= Math.max(aimOf(ch), bE(ch)) + 1e-9)) {
+      testOnly = true;
+      e.targetAcosBy = Object.fromEntries(CHANNELS.map((ch) => [ch, Math.max(aimOf(ch), bE(ch))])) as Record<AdChannel, number>;
+      pays = (ch) => acosOf(ch) <= Math.max(aimOf(ch), bE(ch)) + 1e-9;
+      learns = pays;
+    }
   }
   // Only the platforms you ticked take part; the others show as switched off.
   const on = (ch: AdChannel) => !input?.channels || input.channels.includes(ch);
@@ -210,7 +220,7 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
   // The platforms the plan would consider: those with signs of buyers, plus Google for your own shop.
   const candidates = scores.filter((c) => on(c.channel)).filter((c) => c.role !== "later" || (signals.hasShop && (c.channel === "google_shopping" || c.channel === "google_search"))).map((c) => c.channel);
   const advice = input ? adviseBudget(input.econ, input.assume, candidates, phase, MIN_DAILY) : null;
-  return { scores, budget, signals, advice, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
+  return { scores, budget, signals, advice, testOnly, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
 }
 
 /** What the AI writes campaigns for: the forecast's spend per platform (moved money in, cut platforms out), not the raw split. */

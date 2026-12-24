@@ -40,7 +40,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   if (!ctx || !scope) return <>{head}<section className="card"><p>Check a keyword in the <Link href="/trends/explore">Keyword explorer</Link> or add a niche first; the plan is built from that evidence.</p></section></>;
 
   const input = readEconomics(sp, ctx);
-  const { scores, budget, forecast, signals, advice } = computePlan(ctx, monthly, phase, input);
+  const { scores, budget, forecast, signals, advice, testOnly } = computePlan(ctx, monthly, phase, input);
   const e = input.econ;
   const saved = await loadMediaPlan(supabase, current.id, scope);
   const cur = current.currency;
@@ -86,6 +86,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
       <section className="card">
         <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">Each platform: spend on it, or why not</small></div>
         {advice && <BudgetAdviceBar advice={advice} monthly={monthly} currency={cur} href={(b) => `/plan?${new URLSearchParams({ s: key, ...eq, b: String(b), p: phase }).toString()}#results`} />}
+        {testOnly && <div className="note-bar"><b>Test month.</b> At today's estimates no platform pays at your “{input.aim === "profit" ? "profit on every order" : input.aim}” aim. A media buyer still tests: this month each platform may spend only up to break-even (you neither win nor lose on the first sale), and the spend stops where the next sale would cost more than you keep. After 2 weeks keep only what beats your aim; the real click prices and conversion rates then replace the estimates.</div>}
         {input.pickInvalid && <div className="note-bar">The platform choice in this link could not be read, so all platforms are used. Open “Change answers” and tick the ones you want.</div>}
         <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} chosen={input.channels} />
       </section>
