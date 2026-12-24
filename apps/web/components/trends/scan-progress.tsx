@@ -99,7 +99,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
               <b>{r.label}</b>
               <span className="sp-msg">
                 {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "offers"} on the site` : ""}`
-                  : r.status === "failed" ? (r.error ?? "Failed")
+                  : r.status === "failed" ? <>{r.error ?? "Failed"}{r.marketplace === "tiktok_ads" && /puzzle/i.test(r.error ?? "") && <> · <a className="link" href="/connections/scanner#tiktok-api">Use TikTok's official API: no puzzles</a></>}</>
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`
                   : scanning ? "Reading the page now…"
                   : r.status === "claimed" ? "Picked up by the scanner, in line"

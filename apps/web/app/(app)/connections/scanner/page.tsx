@@ -51,6 +51,20 @@ export default async function ScannerPage() {
         </ol>
         <ScannerControls hasToken={hasToken} canWrite categories={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} recent={recent} />
       </div>
+      {tiktokApiReady() ? (
+        <div className="panel" id="tiktok-api"><h3>TikTok ads: official API</h3><p className="muted" style={{ margin: 0 }}>TikTok scans run on the server through the Commercial Content API. Chrome is not used for them, so there are no puzzle checks.</p></div>
+      ) : (
+        <div className="panel" id="tiktok-api">
+          <h3>TikTok ads without puzzle checks</h3>
+          <p className="muted" style={{ margin: "0 0 8px" }}>TikTok shows a puzzle when a browser reads its Ad Library. Its official Commercial Content API has the same EU ads (Poland included) with no browser and no puzzles. It is free; TikTok approves it, usually within 2 working days.</p>
+          <ol className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 14, display: "flex", flexDirection: "column", gap: 4 }}>
+            <li>Create a <a className="link" href="https://developers.tiktok.com/" target="_blank" rel="noreferrer">TikTok for Developers</a> account with your business email.</li>
+            <li>Fill in the <a className="link" href="https://developers.tiktok.com/application/commercial-content-api" target="_blank" rel="noreferrer">Commercial Content API application</a>. Use: market research on ads shown in Poland for the products you sell.</li>
+            <li>When approved, open <a className="link" href="https://developers.tiktok.com/research/" target="_blank" rel="noreferrer">developers.tiktok.com/research</a>, pick the project and press the eye icon to show the <b>Client key</b> and <b>Client secret</b>.</li>
+            <li>In Vercel (acezilla › Settings › Environment Variables, Production) add <code>TIKTOK_ADLIB_CLIENT_KEY</code> and <code>TIKTOK_ADLIB_CLIENT_SECRET</code>, then redeploy. This card turns into “official API” and TikTok scans move to the server by themselves.</li>
+          </ol>
+        </div>
+      )}
       <div className="panel">
         <h3>Requests</h3>
         {(requests ?? []).length === 0 ? <span className="muted">None yet.</span> : (requests ?? []).map((r) => (
