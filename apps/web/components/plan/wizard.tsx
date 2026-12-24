@@ -194,7 +194,7 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
       <div className="wz-step muted tabnum">Step {step + 1} of {steps.length}{"optional" in cur && cur.optional ? " · optional" : ""}</div>
       <h2 className="wz-q">{cur.title}</h2>
       <div className="wz-body" ref={box}>{cur.body}</div>
-      {"hint" in cur && cur.hint && <small className="muted">Grey value: {cur.hint}. Leave it empty to use it.</small>}
+      {"hint" in cur && cur.hint && !a[cur.key] && <small className="muted">Grey value: {cur.hint}. Leave it empty to use it.</small>}
       {"live" in cur && cur.live && <div className="wz-live tabnum">{cur.live}</div>}
       <div className="wz-why"><b>Why this matters</b><p>{cur.why}</p></div>
       <div className="wz-nav">
