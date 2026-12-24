@@ -34,7 +34,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   const ctx = scope ? await buildPlanContext(supabase, current, scope) : null;
   const head = (
     <header className="az-pagehead">
-      <div><div className="eyebrow">Growth</div><h1>Media plan</h1><p className="muted">Which ad platforms matter for a niche or keyword, how to split the money, and which campaigns to run. Built from your scans, search demand and your own ad results, using the Claude Ads planning method. Suggest-only: nothing is sent to any ad account.</p></div>
+      <div><div className="eyebrow">Growth</div><h1>Media plan</h1><p className="muted">Which ad platforms matter for a niche or keyword, how to split the money, and which campaigns to run. Built from the market: competitors' ads, what sells on Allegro and other shops, and search demand. Suggest-only: nothing is sent to any ad account.</p></div>
     </header>
   );
   if (!ctx || !scope) return <>{head}<section className="card"><p>Check a keyword in the <Link href="/trends/explore">Keyword explorer</Link> or add a niche first; the plan is built from that evidence.</p></section></>;

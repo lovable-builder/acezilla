@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { allocateMediaBudget, buildMediaPrompt, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
-import { loadAdRows, loadOrders, todayUtc } from "@/lib/data";
+import { loadOrders } from "@/lib/data";
 import { buildMarketEvidence } from "@/lib/market-brief";
 import { ensureCategories } from "@/lib/trends";
 import { likeExact } from "@/lib/explorer";
@@ -57,9 +57,8 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     if (c) evidence = await buildMarketEvidence(supabase, ws, c);
   }
   const or = keywords.map((k) => `keyword.ilike.${likeExact(k).replace(/[,()]/g, " ")}`).join(",");
-  const [{ data: snapsRaw }, ads, { data: conns }, { data: plan }, orders30] = await Promise.all([
+  const [{ data: snapsRaw }, { data: conns }, { data: plan }, orders30] = await Promise.all([
     supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws.id).or(or).order("scanned_at", { ascending: false }).limit(60),
-    loadAdRows(supabase, ws.id).catch(() => []),
     supabase.from("connection").select("platform,status").eq("workspace_id", ws.id),
     supabase.from("strategy_plan").select("margin,cushion,aov").eq("workspace_id", ws.id).maybeSingle(),
     loadOrders(supabase, ws.id, new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10)).catch(() => []),
@@ -70,9 +69,6 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
   const longRunning = [...metaLatest.values()].flatMap((s) => s.offers ?? []).filter((o) => (o.sold ?? 0) >= 30).length;
   const activeAds = metaLatest.size ? Math.max(...[...metaLatest.values()].map((s) => Number(s.offer_total ?? 0))) : null;
 
-  const since = new Date(Date.now() - 90 * 86400e3).toISOString().slice(0, 10);
-  const own = new Map<string, { spend: number; revenue: number; conversions: number; clicks: number }>();
-  for (const r of ads.filter((a) => a.date >= since && a.date <= todayUtc())) { const o = own.get(r.platform) ?? { spend: 0, revenue: 0, conversions: 0, clicks: 0 }; o.spend += r.spend; o.revenue += r.revenue; o.conversions += r.conversions; o.clicks += r.clicks; own.set(r.platform, o); }
   const active = new Set((conns ?? []).filter((c) => c.status === "active").map((c) => c.platform as string));
   const stats = demand ? demandStats(demand.trend ?? []) : null;
   const money = evidence?.money ?? { breakEvenRoas: null, targetRoas: null, maxCpa: null, averageOrder: plan?.aov ? Number(plan.aov) : null, currency: ws.currency };
@@ -84,7 +80,8 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     meta: metaLatest.size ? { activeAds, longRunning } : null,
     googleAdvertisers: evidence?.googleCompetitors.length ? evidence.googleCompetitors.length : null,
     tiktokViews: evidence?.tiktokHashtags.length ? evidence.tiktokHashtags.reduce((a, t) => a + (t.views ?? 0), 0) : null,
-    own: [...own].map(([platform, v]) => ({ platform, spend: Math.round(v.spend), revenue: Math.round(v.revenue), conversions: Math.round(v.conversions), clicks: Math.round(v.clicks) })),
+    // The plan is built from the market (competitors' ads, what sells, search demand), never from your own ad history.
+    own: [],
     money: { aov: money.averageOrder, breakEvenRoas: money.breakEvenRoas, targetRoas: money.targetRoas, maxCpa: money.maxCpa, currency: money.currency },
     hasShop: active.has("woocommerce") || active.has("merchant"), sellsOnAllegro: active.has("allegro"),
   };
