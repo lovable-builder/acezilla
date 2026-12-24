@@ -65,3 +65,31 @@ test("markdown has the ranking, the budget table and the campaigns", () => {
   const md = renderMediaMarkdown(base, scores, budget, plan, "2026-12-24T00:00:00Z");
   assert.ok(md.includes("## Platform ranking")); assert.ok(md.includes("6000 PLN / month")); assert.ok(md.includes("Brand | x")); assert.ok(md.includes("Reserve for the winner"));
 });
+
+test("budget: when every platform is only a test (no core), the whole budget is still planned", () => {
+  const tests = (["google_shopping", "allegro_ads", "meta"] as const).map((channel, i) => ({ channel, score: [53, 50, 40][i]!, role: "test" as const, reasons: [] }));
+  const later = (["google_search", "youtube", "tiktok"] as const).map((channel) => ({ channel, score: 20, role: "later" as const, reasons: [] }));
+  for (const monthly of [400, 2000, 3000, 9000]) {
+    for (const phase of ["launch", "scale"] as const) {
+      const b = allocateMediaBudget([...tests, ...later], monthly, phase, base.money);
+      const total = b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve;
+      assert.ok(Math.abs(total - monthly) <= b.lines.length, `${monthly} ${phase}: planned ${total}`);
+      assert.ok(b.lines.every((l) => l.role !== "later"));
+    }
+  }
+  // 2,000 PLN at launch: 200 reserve, 1,800 shared by the platforms whose minimums fit (Shopping 750 + Allegro 300; Meta's 900 does not).
+  const b = allocateMediaBudget([...tests, ...later], 2000, "launch", base.money);
+  assert.deepEqual(b.lines.map((l) => l.channel).sort(), ["allegro_ads", "google_shopping"]);
+});
+
+test("budget: whatever the scores, lines plus reserve always add up to the budget", () => {
+  const chans = ["google_search", "google_shopping", "meta", "allegro_ads", "tiktok", "youtube"] as const;
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 300; i++) {
+    const scores = chans.map((channel) => { const score = Math.round(rnd() * 100); return { channel, score, role: (score >= 60 ? "core" : score >= 40 ? "test" : "later") as "core" | "test" | "later", reasons: [] }; }).sort((a, b) => b.score - a.score);
+    const monthly = 300 + Math.round(rnd() * 20000);
+    const b = allocateMediaBudget(scores, monthly, rnd() < 0.5 ? "launch" : "scale", base.money);
+    const total = b.lines.reduce((s, l) => s + l.monthly, 0) + b.reserve;
+    assert.ok(Math.abs(total - monthly) <= b.lines.length, `case ${i}: ${monthly} planned ${total} ${JSON.stringify(scores.map((s) => s.score))}`);
+  }
+});

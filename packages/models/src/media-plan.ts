@@ -139,6 +139,9 @@ export function allocateMediaBudget(scores: ChannelScore[], monthly: number, pha
   const split = (list: ChannelScore[]) => {
     const total = list.reduce((a, c) => a + c.score ** 2, 0) || 1;
     let ls = list.map((c) => ({ c, amt: (c.score ** 2 / total) * pool }));
+    // The 20% test cap protects proven (core) channels. Without one there is nothing to protect and nowhere for the excess
+    // to go, so capping would leave money unplanned: the tests share the whole pool instead.
+    if (!ls.some((l) => l.c.role === "core")) return ls;
     // Tests capped at 20% of the pool each; the excess goes back to core channels.
     const cap = pool * 0.2;
     const excess = ls.filter((l) => l.c.role === "test" && l.amt > cap).reduce((a, l) => a + (l.amt - cap), 0);
@@ -148,7 +151,7 @@ export function allocateMediaBudget(scores: ChannelScore[], monthly: number, pha
     return ls;
   };
   // A test whose learning minimum alone is more than the 20% test cap would crowd out proven channels: leave it for later.
-  for (const t of funded.filter((c) => c.role === "test" && MIN_DAILY[c.channel] * days > pool * 0.2)) {
+  for (const t of funded.some((c) => c.role === "core") ? funded.filter((c) => c.role === "test" && MIN_DAILY[c.channel] * days > pool * 0.2) : []) {
     if (funded.length === 1) break;
     notes.push(`${CHANNEL_NAME[t.channel]} left out: its minimum of ${MIN_DAILY[t.channel]} PLN/day is more than a test should take from this budget.`);
     funded = funded.filter((c) => c !== t);
