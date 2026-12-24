@@ -304,7 +304,15 @@ function readAliExpress() {
 // ---- Public ad and trend pages. Each reader runs inside its page and is self-contained. ----
 
 // Meta Ad Library: how many ads are active in Poland for the keyword, and for each ad its advertiser and start date.
-function readMeta() {
+async function readMeta() {
+  // Meta loads more ads as you scroll: scroll a few times, like reading down the page, until about 60 ads are on screen.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const count = () => (((document.body && document.body.innerText) || '').match(/(?:Identyfikator biblioteki|Library ID):\s*\d{6,}/g) || []).length
+  for (let i = 0, still = 0, last = count(); i < 6 && last < 60 && still < 2; i++) {
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
+    await wait(2500 + Math.random() * 1000)
+    const n = count(); still = n === last ? still + 1 : 0; last = n
+  }
   const num = (raw, suffix) => {
     const s = String(raw || '').trim()
     if (!suffix) return parseInt(s.replace(/[^\d]/g, ''), 10)
@@ -323,7 +331,7 @@ function readMeta() {
   const MONTHS = { sty: 0, lut: 1, mar: 2, kwi: 3, maj: 4, cze: 5, lip: 6, sie: 7, wrz: 8, paź: 9, paz: 9, lis: 10, gru: 11, jan: 0, feb: 1, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
   const offers = []
   const marks = [...text.matchAll(/(?:Identyfikator biblioteki|Library ID):\s*(\d{6,})/g)]
-  for (let i = 0; i < marks.length && offers.length < 48; i++) {
+  for (let i = 0; i < marks.length && offers.length < 60; i++) {
     const seg = text.slice(marks[i].index, i + 1 < marks.length ? marks[i + 1].index : text.length)
     let started = null
     const d = seg.match(/(?:Rozpoczęcie wyświetlania|Started running on)\s+(\d{1,2})\s+([A-Za-ząćęłńóśźż]+)\.?\s+(\d{4})/i)
@@ -404,6 +412,15 @@ async function readTikTokAds(keyword) {
     await wait(6000)
     if (puzzle()) return needs
   }
+  // TikTok shows about 12 ads, then a "View more" button: press it a few times (with pauses) to read up to about 60.
+  const adCount = () => new Set([...document.querySelectorAll('a[href*="detail"]')].map((x) => x.getAttribute('href'))).size
+  for (let i = 0, still = 0, last = adCount(); i < 5 && last < 60 && still < 2; i++) {
+    const more = [...document.querySelectorAll('button, div[role="button"]')].find((b) => /^(View more|Load more|Zobacz więcej|Pokaż więcej|Wczytaj więcej)$/i.test((b.innerText || '').trim()))
+    if (more) more.click(); else window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
+    await wait(3000 + Math.random() * 1000)
+    if (puzzle()) break
+    const n = adCount(); still = n === last ? still + 1 : 0; last = n
+  }
   const text = bodyText()
   const tm = text.match(/(?:Total ads|Łączna liczba reklam|Liczba reklam)\s*:?\s*([\d\s,.\u00a0]+)/i)
   const total = tm ? parseInt(tm[1].replace(/[^\d]/g, ''), 10) : null
@@ -419,7 +436,7 @@ async function readTikTokAds(keyword) {
     const started = firstShown ? `${firstShown[3]}-${firstShown[1].padStart(2, '0')}-${firstShown[2].padStart(2, '0')}` : null
     const days = started ? Math.max(0, Math.round((Date.now() - Date.parse(started)) / 86400000)) : null
     offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: (lines[0] || '').slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
-    if (offers.length >= 48) break
+    if (offers.length >= 60) break
   }
   if (total === null && !offers.length && /No ads|Brak reklam|Total ads:\s*0/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null, error: total === null && !offers.length ? 'The TikTok ad library page could not be read' : undefined }

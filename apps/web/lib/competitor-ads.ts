@@ -1,0 +1,51 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export type AdPlatform = "meta_ads" | "tiktok_ads" | "google_ads";
+export const AD_PLATFORMS: AdPlatform[] = ["meta_ads", "tiktok_ads", "google_ads"];
+export const PLATFORM_NAME: Record<AdPlatform, string> = { meta_ads: "Meta", tiktok_ads: "TikTok", google_ads: "Google" };
+/** Markets the ad libraries are read for. Only Poland for now; more join this list later. */
+export const AD_MARKETS = [{ code: "PL", name: "Poland" }] as const;
+
+export interface CompetitorAd {
+  platform: AdPlatform; id: string; advertiser: string; url: string | null; started: string | null; daysRunning: number | null;
+  reach: string | null; keywords: string[]; categoryIds: string[]; lastSeen: string;
+}
+/** What the ad library itself said for one keyword at the latest scan: how many ads it has, and how many acezilla read. */
+export interface LibraryCount { platform: AdPlatform; keyword: string; total: number | null; read: number; scannedAt: string }
+
+type RawAd = { id: string; name?: string; url?: string | null; sold?: number | null; started?: string | null; reach?: string | null };
+
+function link(p: AdPlatform, o: RawAd): string | null {
+  if (o.url) return o.url;
+  if (p === "meta_ads" && /^\d{6,}$/.test(o.id)) return `https://www.facebook.com/ads/library/?id=${o.id}`;
+  if (p === "tiktok_ads" && /^\d{8,}$/.test(o.id)) return `https://library.tiktok.com/ads/detail/?ad_id=${o.id}`;
+  return null;
+}
+
+/**
+ * Every competitor ad read from the Meta, TikTok and Google ad libraries in the last `days`, one row per ad (the newest
+ * reading wins, and every keyword it was found under is kept), plus the library's own totals per keyword.
+ */
+export async function loadCompetitorAds(supabase: SupabaseClient, workspaceId: string, days = 90): Promise<{ ads: CompetitorAd[]; counts: LibraryCount[] }> {
+  const since = new Date(Date.now() - days * 86400e3).toISOString();
+  const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,category_id,scanned_at,offer_total,cards,offers")
+    .eq("workspace_id", workspaceId).in("marketplace", AD_PLATFORMS).gte("scanned_at", since).order("scanned_at", { ascending: true }).limit(2000);
+  const ads = new Map<string, CompetitorAd>();
+  const counts = new Map<string, LibraryCount>();
+  for (const s of data ?? []) {
+    const platform = s.marketplace as AdPlatform, keyword = String(s.keyword).toLowerCase(), at = s.scanned_at as string;
+    counts.set(`${platform}|${keyword}`, { platform, keyword, total: s.offer_total === null ? null : Number(s.offer_total), read: Number(s.cards ?? 0), scannedAt: at });
+    for (const o of (s.offers as RawAd[]) ?? []) {
+      const key = `${platform}|${o.id}`;
+      const prev = ads.get(key);
+      const kws = new Set([...(prev?.keywords ?? []), keyword]);
+      const cats = new Set([...(prev?.categoryIds ?? []), ...(s.category_id ? [s.category_id as string] : [])]);
+      const started = o.started ?? prev?.started ?? null;
+      // Google rows count ads per advertiser, not days; for the others "sold" is days running at the time of the scan.
+      const days = platform === "google_ads" ? null : started ? Math.max(0, Math.round((Date.now() - Date.parse(`${started}T00:00:00Z`)) / 86400e3)) : o.sold ?? null;
+      ads.set(key, { platform, id: o.id, advertiser: (o.name ?? "").trim() || "Unknown advertiser", url: link(platform, o), started, daysRunning: days, reach: o.reach ?? prev?.reach ?? null, keywords: [...kws], categoryIds: [...cats], lastSeen: at });
+    }
+  }
+  return { ads: [...ads.values()], counts: [...counts.values()] };
+}

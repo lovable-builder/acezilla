@@ -81,11 +81,10 @@ export function DeleteCheckButton({ id, keyword, compact }: { id: string; keywor
   const [pending, start] = useTransition();
   const router = useRouter();
   const run = () => {
-    if (!window.confirm(`Delete “${keyword}” from your checked keywords?`)) return;
-    const alsoScans = window.confirm(`Also delete everything the scanner found for “${keyword}” (Allegro, AliExpress, Amazon, Meta)? This cannot be undone.\n\nOK = delete scans too · Cancel = keep the scans`);
-    start(async () => { await deleteCheck(id, alsoScans); router.push("/trends/explore"); router.refresh(); });
+    if (!window.confirm(`Delete “${keyword}” and wipe everything found for it: products, prices and ads on every site, plus scans still waiting or running.\n\nYou can check the keyword again afterwards and it starts fresh. This cannot be undone.`)) return;
+    start(async () => { await deleteCheck(id, true); router.push("/trends/explore"); router.refresh(); });
   };
-  return <button type="button" className={compact ? "az-x" : "btn btn-sm btn-ghost az-danger"} disabled={pending} onClick={run} aria-label={`Delete ${keyword}`} title="Delete">{compact ? "×" : pending ? "Deleting…" : "Delete"}</button>;
+  return <button type="button" className={compact ? "az-x" : "btn btn-sm btn-ghost az-danger"} disabled={pending} onClick={run} aria-label={`Delete ${keyword}`} title="Delete and wipe its data">{compact ? "×" : pending ? "Wiping…" : "Delete and wipe data"}</button>;
 }
 
 /** Deletes one past scanner search (a keyword on one market). */

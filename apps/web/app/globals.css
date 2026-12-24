@@ -873,3 +873,15 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mp-radios { gap: 8px; }
 .mp-radio { display: grid !important; grid-template-columns: 16px 1fr; align-items: center; gap: 10px !important; line-height: 1.35; }
 .mp-form .mp-radio input[type=radio] { width: 16px; min-width: 0; height: 16px; margin: 0; padding: 0; flex: none; }
+
+/* Competitor ads */
+.ca-bar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.ca-table { font-size: 13.5px; }
+.ca-table td { vertical-align: middle; }
+.ca-days { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.ca-days i { display: block; width: 80px; height: 6px; border-radius: 3px; background: var(--surface2); overflow: hidden; }
+.ca-days s { display: block; height: 100%; background: var(--accent); text-decoration: none; border-radius: 3px; }
+.ca-meta_ads { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); }
+.ca-tiktok_ads { background: color-mix(in oklab, var(--ink) 10%, var(--surface)); }
+.ca-google_ads { background: color-mix(in oklab, var(--pos) 14%, var(--surface)); }
+.ca-pages { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }

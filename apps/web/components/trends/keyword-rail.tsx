@@ -13,7 +13,7 @@ export function KeywordRail({ items, selected }: { items: RailItem[]; selected: 
   const router = useRouter();
   const [manage, setManage] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [scans, setScans] = useState(false);
+  const [scans, setScans] = useState(true);
   const [confirm, setConfirm] = useState<null | "picked" | "untracked">(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -53,7 +53,7 @@ export function KeywordRail({ items, selected }: { items: RailItem[]; selected: 
         <div className="inline-actions">
           {manage ? (
             <>
-              <label className="az-check"><input type="checkbox" checked={scans} onChange={(e) => setScans(e.target.checked)} />also delete their scan results</label>
+              <label className="az-check"><input type="checkbox" checked={scans} onChange={(e) => setScans(e.target.checked)} />also wipe their data (products, prices, ads), so they can be scanned fresh</label>
               {confirm ? (
                 <>
                   <span className="kr-warn">{confirm === "picked" ? `Delete ${picked.size} keyword${picked.size === 1 ? "" : "s"}` : `Delete all ${untrackedCount} not tracked`}{scans ? " and their scans" : ""}? This can&apos;t be undone.</span>

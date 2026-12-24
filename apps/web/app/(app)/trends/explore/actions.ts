@@ -72,14 +72,15 @@ export async function deleteCheck(id: string, alsoScans: boolean): Promise<R> {
     if (!row) return { ok: true };
     await admin.from("keyword_check").delete().eq("id", id).eq("workspace_id", workspace.id);
     if (alsoScans) await deleteKeywordScans(admin, workspace.id, row.keyword as string, null);
-    revalidatePath("/trends/explore");
+    revalidatePath("/trends/explore"); revalidatePath("/trends/ads"); revalidatePath("/trends/best-sellers");
     return { ok: true };
   } catch (e) { return fail(e, "Could not delete"); }
 }
 
 async function deleteKeywordScans(admin: ReturnType<typeof createAdminClient>, ws: string, keyword: string, marketplace: string | null) {
   let snaps = admin.from("market_snapshot").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
-  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).neq("status", "claimed");
+  // Running scans go too: when the scanner later sends their result, the request is gone and the result is refused.
+  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
   if (marketplace) { snaps = snaps.eq("marketplace", marketplace); reqs = reqs.eq("marketplace", marketplace); }
   const [a, b] = await Promise.all([snaps, reqs]);
   if (a.error) throw new Error(a.error.message);
@@ -101,7 +102,7 @@ export async function deleteScans(input: { keyword?: string; marketplace?: strin
     } else if (input.keyword) {
       await deleteKeywordScans(admin, workspace.id, input.keyword, input.marketplace ?? null);
     } else return { ok: false, message: "Nothing to delete" };
-    revalidatePath("/connections/scanner"); revalidatePath("/trends/explore"); revalidatePath("/trends/best-sellers");
+    revalidatePath("/connections/scanner"); revalidatePath("/trends/explore"); revalidatePath("/trends/best-sellers"); revalidatePath("/trends/ads");
     return { ok: true };
   } catch (e) { return fail(e, "Could not delete"); }
 }
@@ -171,7 +172,7 @@ export async function deleteChecks(target: { ids: string[] } | { untracked: true
     if (!list.length) return { ok: true, message: "Nothing to delete" };
     await admin.from("keyword_check").delete().eq("workspace_id", workspace.id).in("id", list.map((r) => r.id as string));
     if (alsoScans) for (const r of list) await deleteKeywordScans(admin, workspace.id, r.keyword as string, null);
-    revalidatePath("/trends/explore");
+    revalidatePath("/trends/explore"); revalidatePath("/trends/ads"); revalidatePath("/trends/best-sellers");
     return { ok: true, message: `Deleted ${list.length}` };
   } catch (e) { return fail(e, "Could not delete"); }
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { loadBestSellers, MARKET_NAME, type Market, type SellerRow } from "@/lib/best-sellers";
-import { AdList, SellerList } from "@/components/trends/sellers";
+import { SellerList } from "@/components/trends/sellers";
 import { int, money } from "@/lib/format";
 
 export const metadata = { title: "Best sellers · acezilla" };
@@ -56,7 +56,6 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
   const pieces = sellers.reduce((s, r) => s + (r.units ?? 0), 0);
   const prices = sorted.map((r) => r.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
   const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
-  const ads = rows.filter((r) => (r.market === "meta_ads" || r.market === "google_ads" || r.market === "tiktok_ads") && inNiche(r) && (!kw || r.keyword.toLowerCase() === kw) && (!words.length || words.every((w) => fold(`${r.name} ${r.keyword}`).includes(w)))).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 12);
   const tags = rows.filter((r) => r.market === "tiktok").sort((a, b) => (b.views ?? 0) - (a.views ?? 0)).slice(0, 12);
   const active = [sp.q, kw, cat, market, min, pmin, pmax, hideAds || null].filter((x) => x !== null && x !== undefined && x !== "").length;
   const more = (() => { const s = new URLSearchParams(Object.entries(sp).filter(([, v]) => v) as [string, string][]); s.set("n", String(limit + 50)); return `/trends/best-sellers?${s.toString()}`; })();
@@ -68,7 +67,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
           <h1 className="page">Best sellers</h1>
           <p className="sub">Search everything your scanner has read on Allegro, AliExpress (ships from Poland) and Amazon.pl, then narrow it down.</p>
         </div>
-        <Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a new keyword</Link>
+        <div className="inline-actions"><Link href="/trends/ads" className="btn btn-sm btn-ghost">Competitor ads</Link><Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a new keyword</Link></div>
       </header>
 
       <form method="get" action="/trends/best-sellers" className="card bs-filter">
@@ -109,7 +108,6 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
         {sorted.length > list.length && <div className="bs-more"><Link href={more} className="btn btn-sm btn-ghost" scroll={false}>Show 50 more</Link></div>}
       </section>
 
-      {ads.length > 0 && <section className="card"><div className="az-card-head"><h3>Competitor ads running the longest</h3><small className="muted">Long-running ads usually pay for themselves</small></div><AdList rows={ads} /></section>}
 
       {tags.length > 0 && !active && (
         <section className="card">
