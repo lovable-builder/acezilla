@@ -47,6 +47,17 @@ plugins/acezilla-for-woocommerce   PHP plugin; scripts/build-plugin.sh zips it i
 | Allegro | OAuth with HMAC-signed state, rotating refresh token (compare-and-set), daily pull of orders, billing fees and offers; per-offer profit |
 | WooCommerce | **Push.** The plugin pairs with a one-time code, then sends HMAC-signed orders to `/api/connect/woocommerce/events`. We hold no key to the store |
 
+## Market research and the scanner
+
+- **One research area** (`trends/explore`, title "Market research"): one box takes a keyword or a competitor website (`lib/domain.ts`: `looksLikeWebsite`, `asDomain`, `brandOf`). Tabs: Keywords, Competitors, Niches (`components/trends/research-tabs.tsx`) and Your brands. Setup > Scanner (`connections/scanner`) is the engine room: extension token, the queue (Retry/Cancel, failed first) and past searches.
+- **Queue and results.** Requests go to `scan_request` (pending, claimed, done, failed). The Chrome extension (`apps/extension`, `PAGES` map and one reader per source in `background.js`) claims them, reads the public page in the user's own browser and posts to `api/ingest/scan-result`, which writes `market_snapshot` (marketplace, keyword, offers jsonb, offer_total, scanned_at). Sources: allegro, aliexpress, amazon (amazon.pl blocks it), ceneo, meta_ads, tiktok_ads, google_search, forums. A CAPTCHA or consent wall makes the extension stop and ask the person (`needsYou`); it never solves one. Tracked keywords and watched brands are re-queued weekly by `refreshTrackedKeywords` in `lib/explorer.ts`.
+- **TikTok ad library** matches advertiser names only. `tiktokTerm` (`packages/models/src/voice.ts`) drops words under 4 letters and generic name words, and `tiktokAdvertiserMatches` keeps only ads whose advertiser matches. After a keyword's Meta scan, its top Meta advertisers (`metaAdvertisers`) are queued as TikTok searches (`queueTikTokFollowUp`, skipped when scanned in the last 14 days); the keyword page shows which also advertise on TikTok.
+- **Forums and Ceneo.** `forums` is a Google search limited to elektroda.pl, wykop.pl and reddit.com (title, link, snippet, site); the threads feed the voice of the customer (`lib/voice.ts`, `CustomerVoice.forums`). `ceneo` reads Ceneo's product list (lowest price, shops, reviews, bought recently).
+- **Price watch** (`packages/models/src/price-watch.ts`): the latest Allegro, AliExpress and Ceneo scan of a keyword against one at least 2 days older; price moves of 5% or more and top offers that disappeared.
+- **Brand watch** (table `brand_watch`, up to 10 names per workspace): each name is scanned on Allegro, Ceneo and the forums; the tab lists offers using the name, flags Allegro offers cheaper than your own lowest price for it (`store_product`), and forum mentions.
+- **Weather trigger** (`packages/models/src/weather.ts`, `lib/weather.ts`): for heat niches (fans), Open-Meteo forecasts for the 6 biggest Polish cities are averaged; 3+ days at 27°C or more is a heat wave; advice is raise 4 days before, keep during, lower after. Shown on Overview and the media plan. Advice only.
+- **Media plan extras** (`lib/media-plan.ts`, `packages/models/src/ad-economics.ts`): the product count comes from your real WooCommerce and Allegro products in the niche; a remarketing line is paid from unspent money once the website reaches 1,000 visitors a month.
+
 ## AI layer
 
 - `getLlm()` picks Vertex AI (default, service-account auth) or AI Studio via `LLM_PROVIDER`. See `apps/web/README.md`.
