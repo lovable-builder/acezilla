@@ -17,8 +17,10 @@ export async function workspaceForToken(req: Request): Promise<string | null> {
   const m = /^Bearer\s+(azs_[0-9a-f]{64})$/.exec(req.headers.get("authorization") ?? "");
   if (!m) return null;
   const admin = createAdminClient();
-  const { data } = await admin.from("scanner_token").select("id,workspace_id").eq("token_hash", hash(m[1]!)).is("revoked_at", null).maybeSingle();
+  const { data } = await admin.from("scanner_token").select("id,workspace_id,last_used_at").eq("token_hash", hash(m[1]!)).is("revoked_at", null).maybeSingle();
   if (!data) return null;
-  await admin.from("scanner_token").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
+  // The scanner checks in every minute: note "last used" at most every 10 minutes, not on every check.
+  const last = data.last_used_at ? new Date(data.last_used_at as string).getTime() : 0;
+  if (Date.now() - last > 10 * 60_000) await admin.from("scanner_token").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
   return data.workspace_id as string;
 }

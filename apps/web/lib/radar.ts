@@ -75,6 +75,13 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
 
   const { data: known } = await admin.from("radar_term").select("term,first_seen,classified,product,fits,shape,shape_at,status,alerted_at,level").eq("workspace_id", ws).in("term", agg.map((t) => t.term));
   const byTerm = new Map((known ?? []).map((k) => [k.term as string, k]));
+  const aggBy = new Map(agg.map((t) => [t.term, t]));
+  // The columns every upsert row needs (the row already exists after the first upsert below).
+  const core = (term: string) => {
+    const t = aggBy.get(term);
+    const last = t?.lastSeen ?? day;
+    return { workspace_id: ws, term, first_seen: (byTerm.get(term)?.first_seen as string | undefined) ?? last, last_seen: last };
+  };
   await admin.from("radar_term").upsert(agg.map((t) => ({
     workspace_id: ws, term: t.term, first_seen: (byTerm.get(t.term)?.first_seen as string | undefined) ?? t.lastSeen, last_seen: t.lastSeen,
     windows: t.windows, category_ids: t.categoryIds, days_seen: t.days, best_growth: Math.min(t.bestGrowth, 2_000_000_000), breakout: t.breakout, updated_at: new Date().toISOString(),
@@ -88,13 +95,16 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
     try {
       const out = await getLlm().generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0, validate: parseClassify });
       const got = new Map(out.map((c) => [c.term, c]));
-      for (const term of batch) {
+      // One write per batch (not one per term): every row has the same columns, so it is a single upsert.
+      const rows = batch.map((term) => {
         const c = got.get(term);
-        const patch = c ? { classified: true, product: c.product, term_type: c.type, product_category: c.category || null, en: c.en || null, fits: c.fits } : { classified: true, product: false, term_type: "other" };
-        await admin.from("radar_term").update(patch).eq("workspace_id", ws).eq("term", term);
+        const patch = c ? { classified: true, product: c.product, term_type: c.type, product_category: c.category || null, en: c.en || null, fits: c.fits }
+          : { classified: true, product: false, term_type: "other", product_category: null, en: null, fits: null };
         byTerm.set(term, { ...(byTerm.get(term) ?? { term, first_seen: day, shape: null, shape_at: null, status: "new", alerted_at: null }), ...patch } as never);
         classified++;
-      }
+        return { ...core(term), ...patch };
+      });
+      await admin.from("radar_term").upsert(rows, { onConflict: "workspace_id,term" });
     } catch (e) { console.warn("[radar] classify failed:", e instanceof Error ? e.message : e); break; }
   }
 
@@ -121,14 +131,16 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
 
   // 5. Alert level and rank for every term seen in the last two weeks; older ones go quiet.
   let alerts = 0;
-  for (const t of agg) {
+  const levelRows = agg.map((t) => {
     const k = byTerm.get(t.term);
     const level = radarLevel(t, (k?.shape as RiseShape | null) ?? null);
     const isAlert = ALERT_LEVELS.includes(level) && k?.product === true && k?.status === "new";
-    const patch: Record<string, unknown> = { level, rank: Math.round(radarRank(level, (k?.fits as boolean | null) ?? null, t.bestGrowth)) };
-    if (isAlert && !k?.alerted_at) { patch.alerted_at = new Date().toISOString(); alerts++; }
-    await admin.from("radar_term").update(patch).eq("workspace_id", ws).eq("term", t.term);
-  }
+    let alertedAt = (k?.alerted_at as string | null | undefined) ?? null;
+    if (isAlert && !alertedAt) { alertedAt = new Date().toISOString(); alerts++; }
+    return { ...core(t.term), level, rank: Math.round(radarRank(level, (k?.fits as boolean | null) ?? null, t.bestGrowth)), alerted_at: alertedAt };
+  });
+  // A few large writes instead of one request per term (keeps the database's request log small).
+  for (let i = 0; i < levelRows.length; i += 500) await admin.from("radar_term").upsert(levelRows.slice(i, i + 500), { onConflict: "workspace_id,term" });
   await admin.from("radar_term").update({ level: "quiet", rank: 0 }).eq("workspace_id", ws).lt("last_seen", daysAgo(DAYS_KEPT));
   return { stored: rows.size, terms: agg.length, classified, shaped, alerts };
 }
