@@ -1,4 +1,4 @@
-import { CHANNEL_NAME, DESTINATION, type BudgetAdvice, INCREMENTAL, MIN_DAILY, type AdChannel, type ChannelAssumption, type AdForecast, type BudgetPlan, type ChannelForecast, type ChannelScore, type MediaPlan, type ProductEconomics } from "@acezilla/models";
+import { CHANNEL_NAME, DESTINATION, type BudgetAdvice, INCREMENTAL, MIN_DAILY, type AdChannel, type ChannelAssumption, type AdForecast, type BudgetPlan, type ChannelForecast, type ChannelScore, type MediaAnalysis, type MediaPlan, type ProductEconomics } from "@acezilla/models";
 import { int } from "@/lib/format";
 
 const ROLE: Record<ChannelScore["role"], string> = { core: "Core", test: "Test", later: "Later" };
@@ -13,7 +13,7 @@ export type PlatformStatus = { kind: "spend" | "expensive" | "small" | "later" |
  */
 const WHERE: Record<string, string> = { website: "on your website", allegro: "on Allegro", tiktok: "on TikTok" };
 
-export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: AdForecast | null, econ: ProductEconomics, currency: string, assume?: Record<AdChannel, ChannelAssumption>, chosen?: AdChannel[] | null): Map<AdChannel, PlatformStatus> {
+export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: AdForecast | null, econ: ProductEconomics, currency: string, assume?: Record<AdChannel, ChannelAssumption>, chosen?: AdChannel[] | null, aiSkip?: Map<AdChannel, string>): Map<AdChannel, PlatformStatus> {
   const m = (n: number) => `${int(n)} ${currency}`;
   const out = new Map<AdChannel, PlatformStatus>();
   for (const c of scores) {
@@ -28,6 +28,10 @@ export function platformStatus(scores: ChannelScore[], budget: BudgetPlan, f: Ad
     const drop = budget.dropped?.find((d) => d.channel === c.channel);
     if (chosen && !chosen.includes(c.channel)) {
       out.set(c.channel, { kind: "off", short: "Off: you unticked it", amount: 0, daily: 0, text: `You chose not to advertise on ${name}. Tick it in the questions to let the plan consider it (score ${c.score} of 100).` });
+      continue;
+    }
+    if (aiSkip?.has(c.channel)) {
+      out.set(c.channel, { kind: "off", short: "Skipped by the AI analysis", amount: 0, daily: 0, text: `${aiSkip.get(c.channel) || `The market analysis found no good reason to spend on ${name} now.`} Tick it yourself in the form to fund it anyway (the economics still apply).` });
       continue;
     }
     if (fl && fl.verdict === "cut") {
@@ -280,5 +284,35 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
       )}
       <ul className="mp-notes">{f.notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </div>
+  );
+}
+
+const OUTLOOK: Record<MediaAnalysis["demand"]["outlook"], string> = { rising: "Rising", steady: "Steady", falling: "Falling", seasonal: "Seasonal", unknown: "Not enough data" };
+const INTENSITY: Record<MediaAnalysis["competitors"]["intensity"], string> = { low: "Low", medium: "Medium", high: "High", unknown: "Not scanned" };
+const AI_ROLE: Record<string, { label: string; cls: string }> = { core: { label: "Core", cls: "prio-high" }, test: { label: "Test", cls: "prio-medium" }, skip: { label: "Skip", cls: "prio-low" } };
+
+/** What the AI read in the market and decided, before the split. The split below follows it within your economics. */
+export function AnalysisCard({ a, day, currency, aiBudget, used }: { a: MediaAnalysis; day: string; currency: string; aiBudget: { asked: number; monthly: number; moved: "up" | "down" | null } | null; used: boolean }) {
+  const m = (n: number) => `${int(n)} ${currency}`;
+  return (
+    <>
+      <p className="mb-ai-sum">{a.summary}</p>
+      <div className="mb-ai-grid">
+        <div><span className="muted">Demand</span><b>{OUTLOOK[a.demand.outlook]}</b><p>{a.demand.read}</p>{a.demand.timing && <p className="muted">{a.demand.timing}</p>}</div>
+        <div><span className="muted">Sales</span><b>{a.sales.proven ? "Proven" : "Not proven yet"}</b><p>{a.sales.read}</p></div>
+        <div><span className="muted">Competitors</span><b>{INTENSITY[a.competitors.intensity]}</b><p>{a.competitors.read}</p>{a.competitors.gaps.length > 0 && <ul>{a.competitors.gaps.map((g) => <li key={g}>{g}</li>)}</ul>}</div>
+        <div><span className="muted">Budget</span><b className="tabnum">{m(a.budget.monthly)} / month</b><p>{a.budget.why}</p>
+          {used && aiBudget?.moved && <p className="muted tabnum">Kept to {m(aiBudget.monthly)}: {aiBudget.moved === "down" ? "past that, at today's estimates, each extra sale would cost more than your limit." : "below that the paying platforms can't reach their learning minimums."}</p>}
+        </div>
+      </div>
+      <table className="t mb-ai-ch">
+        <thead><tr><th>Platform</th><th className="num">Priority</th><th>AI call</th><th style={{ textAlign: "left" }}>Why</th></tr></thead>
+        <tbody>{a.channels.map((c) => (
+          <tr key={c.channel}><td>{CHANNEL_NAME[c.channel]}</td><td className="num tabnum">{c.priority}</td><td><span className={AI_ROLE[c.role]!.cls}>{AI_ROLE[c.role]!.label}</span></td><td style={{ textAlign: "left" }}>{c.why}</td></tr>
+        ))}</tbody>
+      </table>
+      {a.risks.length > 0 && <ul className="mp-notes">{a.risks.map((r) => <li key={r}>{r}</li>)}</ul>}
+      <small className="muted">Analysed {day}. {used ? "The budget and split below follow it; a platform still gets money only if a sale costs less than you keep there." : "Switched off: the plan below uses the maths only."}</small>
+    </>
   );
 }

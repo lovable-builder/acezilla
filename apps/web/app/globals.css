@@ -953,6 +953,27 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .wz-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .wz-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wz-chips span { padding: 5px 10px; border-radius: 999px; background: var(--surface2); font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+/* Media buying: all questions on one page */
+.mb-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 8px; }
+.mb-sec { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); min-width: 0; }
+.mb-sec h4 { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--ink); }
+.mb-wide { grid-column: 1 / -1; }
+.mb-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mb-row .wz-field, .mb-sec .wz-field { max-width: none; }
+.mb-sec .wz-field input { height: 40px; font-size: 16px; }
+.mb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mb-actions small { flex-basis: 100%; }
+.mb-aitoggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink2); }
+.mb-ai-sum { font-size: 15px; line-height: 1.5; color: var(--ink); margin: 0 0 12px; }
+.mb-ai-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.mb-ai-grid > div { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
+.mb-ai-grid span { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.mb-ai-grid b { font-size: 16px; color: var(--ink); }
+.mb-ai-grid p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink2); }
+.mb-ai-grid ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink2); }
+.mb-ai-ch { margin-bottom: 10px; }
+@media (max-width: 900px) { .mb-ai-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .mb-form, .mb-row, .mb-ai-grid { grid-template-columns: minmax(0, 1fr); } .mb-sec .wz-choices { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .wz-q { font-size: 19px; }
   .wz-field { max-width: none; }

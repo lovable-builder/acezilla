@@ -2,10 +2,10 @@ import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { CHANNEL_NAME, type AdChannel } from "@acezilla/models";
-import { buildPlanContext, clampBudget, computePlan, econQuery, loadMediaPlan, parseScope, readEconomics, scopeKey, type Phase, type Scope } from "@/lib/media-plan";
-import { BudgetAdviceBar, Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
+import { buildPlanContext, econQuery, loadAnalysis, loadMediaPlan, parseScope, planFor, readEconomics, scopeKey, type Scope } from "@/lib/media-plan";
+import { AnalysisCard, BudgetAdviceBar, Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
 import { WritePlanButton } from "@/components/plan/write-button";
-import { PlanWizard, type WizardDefaults } from "@/components/plan/wizard";
+import { BuyingForm, type FormDefaults } from "@/components/plan/buying-form";
 import { int, x } from "@/lib/format";
 
 export const metadata = { title: "Media plan · acezilla" };
@@ -27,8 +27,6 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
     ...(checks ?? []).map((k) => ({ key: `keyword:${k.id as string}`, label: k.keyword as string, kind: "Keyword" })),
   ];
   const scope: Scope | null = parseScope(sp.s) ?? parseScope(options[0]?.key);
-  const monthly = clampBudget(Number(sp.b ?? 3000));
-  const phase: Phase = sp.p === "scale" ? "scale" : "launch";
   const eq = econQuery(sp);
 
   const ctx = scope ? await buildPlanContext(supabase, current, scope) : null;
@@ -40,29 +38,33 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   if (!ctx || !scope) return <>{head}<section className="card"><p>Check a keyword in the <Link href="/trends/explore">Keyword explorer</Link> or add a niche first; the plan is built from that evidence.</p></section></>;
 
   const input = readEconomics(sp, ctx);
-  const { scores, budget, forecast, signals, advice, testOnly } = computePlan(ctx, monthly, phase, input);
+  const [ai, saved] = await Promise.all([loadAnalysis(supabase, current.id, scope), loadMediaPlan(supabase, current.id, scope)]);
+  const { scores, budget, forecast, signals, advice, testOnly, aiSkip, monthly, phase, aiBudget, useAi } = planFor(ctx, sp, input, ai?.analysis ?? null);
   const e = input.econ;
-  const saved = await loadMediaPlan(supabase, current.id, scope);
+  // Links keep the AI switch; the budget stays out of them when the AI chose it.
+  const keepAi: Record<string, string> = sp.ai === "0" ? { ai: "0" } : {};
+  const bq: Record<string, string> = aiBudget ? {} : { b: String(monthly) };
   const cur = current.currency;
   const s = signals;
   const funded = new Set<string>(budget.lines.map((l) => l.channel));
   const stale = saved && (saved.monthly !== monthly || saved.phase !== phase);
   const key = scopeKey(scope);
-  const status = platformStatus(scores, budget, forecast, e, cur, input.assume, input.channels);
+  const status = platformStatus(scores, budget, forecast, e, cur, input.assume, input.channels, aiSkip);
 
   // What the step-by-step questions start from: the grey defaults and the blended click estimate.
   const basis = (src: string, why = "") => src === "niche estimate" ? `estimate for this niche: ${why}` : src === "your ads" ? "your last 90 days of ads" : src === "you" ? "your number" : "typical starting numbers (scan this niche to adapt them)";
   const spendSum = budget.lines.reduce((t, l) => t + l.monthly, 0);
   const blend = (f: (c: AdChannel) => number) => spendSum > 0 ? budget.lines.reduce((t, l) => t + f(l.channel) * l.monthly, 0) / spendSum : 0;
-  const wizard: WizardDefaults = {
+  const form: FormDefaults = {
     products: e.products, price: e.price, margin: input.places[input.marginBase].margin, marginBase: input.marginBase, organic: e.organicMonthly, budget: monthly, phase, from: input.from,
     allChannels: scores.map((c) => ({ key: c.channel, name: CHANNEL_NAME[c.channel], score: c.score })),
     advice: advice && advice.paying.length ? { minimum: advice.minimum, maxUseful: advice.maxUseful, recommended: advice.recommended } : null,
     fees: { allegro: input.places.allegro.fee, website: input.places.website.fee, tiktok: input.places.tiktok.fee },
     cpc: blend((c) => input.assume[c].cpc) || 1, cr: blend((c) => input.assume[c].cr) || 0.01,
     channels: budget.lines.map((l) => { const a = input.assume[l.channel]; return { key: l.channel, name: CHANNEL_NAME[l.channel], cpc: a.cpc, cr: a.cr, basis: basis(a.source, a.why) }; }),
+    aiBudget: aiBudget?.monthly ?? null,
   };
-  const initial: Record<string, string> = { ...eq, ...(sp.b ? { b: sp.b } : {}), ...(sp.p ? { p: sp.p } : {}) };
+  const initial: Record<string, string> = { ...eq, ...(sp.b ? { b: sp.b } : {}), ...(sp.p ? { p: sp.p } : {}), ...keepAi };
 
   return (
     <>
@@ -70,10 +72,17 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
       <section className="card mp-controls">
         <div className="az-filters">
           <div className="az-seg" role="group" aria-label="Plan for">
-            {options.map((o) => <Link key={o.key} href={`/plan?${new URLSearchParams({ s: o.key, b: String(monthly), p: phase }).toString()}`} className={o.key === key ? "on" : ""} title={o.kind}>{o.label}</Link>)}
+            {options.map((o) => <Link key={o.key} href={`/plan?${new URLSearchParams({ s: o.key, p: phase }).toString()}`} className={o.key === key ? "on" : ""} title={o.kind}>{o.label}</Link>)}
           </div>
         </div>
-        <PlanWizard scope={key} label={ctx.label} currency={cur} defaults={wizard} initial={initial} startOpen={Object.keys(eq).length === 0} />
+        <div className="az-card-head"><h3>Media buying for {ctx.label}</h3><small className="muted">All answers on one page. Empty fields use the grey value.</small></div>
+        <BuyingForm key={`${key}:${ai?.at ?? ""}`} scope={key} label={ctx.label} currency={cur} defaults={form} initial={initial} hasAnalysis={!!ai} />
+      </section>
+
+      <section id="ai" className="card az-ai">
+        <div className="az-card-head"><h3>AI market analysis</h3><small className="muted">Trend, sales and competitors' ads, studied before the budget is set</small></div>
+        {ai ? <AnalysisCard a={ai.analysis} day={ai.day} currency={cur} aiBudget={aiBudget} used={useAi} />
+          : <p className="muted">Not run yet for {ctx.label}. Press “Analyse the market with AI” above: it studies the search trend and season, what sells on Allegro and other shops, and where competitors advertise, then sets the budget and which platforms get it. Until then the plan below uses the maths only.</p>}
       </section>
 
       <div id="results" className="az-kpis">
@@ -84,8 +93,8 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
       </div>
 
       <section className="card">
-        <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">Each platform: spend on it, or why not</small></div>
-        {advice && <BudgetAdviceBar advice={advice} monthly={monthly} currency={cur} href={(b) => `/plan?${new URLSearchParams({ s: key, ...eq, b: String(b), p: phase }).toString()}#results`} />}
+        <div className="az-card-head"><h3>Where your {int(monthly)} {cur} goes</h3><small className="muted">{aiBudget ? "Budget set by the AI analysis. " : ""}Each platform: spend on it, or why not</small></div>
+        {advice && <BudgetAdviceBar advice={advice} monthly={monthly} currency={cur} href={(b) => `/plan?${new URLSearchParams({ s: key, ...eq, ...keepAi, b: String(b), p: phase }).toString()}#results`} />}
         {testOnly && <div className="note-bar"><b>Test month.</b> At today's estimates no platform pays at your “{input.aim === "profit" ? "profit on every order" : input.aim}” aim. A media buyer still tests: this month each platform may spend only up to break-even (you neither win nor lose on the first sale), and the spend stops where the next sale would cost more than you keep. After 2 weeks keep only what beats your aim; the real click prices and conversion rates then replace the estimates.</div>}
         {input.pickInvalid && <div className="note-bar">The platform choice in this link could not be read, so all platforms are used. Open “Change answers” and tick the ones you want.</div>}
         <MoneyStory scores={scores} budget={budget} f={forecast} econ={e} currency={cur} status={status} chosen={input.channels} />
@@ -113,8 +122,8 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
         <div className="az-ai-head">
           <div><h3>Campaigns</h3><p className="muted">{saved ? `Written ${saved.day} for ${int(saved.monthly)} ${cur}/month, ${saved.phase}.` : "The AI turns the ranking and split above into campaigns: structure, Polish keywords, audiences, creative angles, bidding, and scale/stop rules tied to your break-even."}</p></div>
           <div className="inline-actions">
-            {budget.lines.length > 0 && <WritePlanButton scope={key} monthly={monthly} phase={phase} econ={eq} label={saved ? (stale ? "Rewrite for this budget" : "Rewrite campaigns") : "Write campaigns with AI"} />}
-            <a className="btn btn-ghost" href={`/api/plan/brief?${new URLSearchParams({ s: key, b: String(monthly), p: phase, ...eq }).toString()}`}>Download .md</a>
+            {budget.lines.length > 0 && <WritePlanButton scope={key} monthly={monthly} phase={phase} econ={{ ...eq, ...keepAi }} label={saved ? (stale ? "Rewrite for this budget" : "Rewrite campaigns") : "Write campaigns with AI"} />}
+            <a className="btn btn-ghost" href={`/api/plan/brief?${new URLSearchParams({ s: key, ...bq, p: phase, ...eq, ...keepAi }).toString()}`}>Download .md</a>
           </div>
         </div>
         {stale && <div className="note-bar">The campaigns below were written for a different budget or stage. Their daily amounts don't match the split above until you rewrite them.</div>}

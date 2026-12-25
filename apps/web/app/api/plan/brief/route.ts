@@ -1,6 +1,6 @@
 import { renderMediaMarkdown } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { buildPlanContext, clampBudget, computePlan, loadMediaPlan, parseScope, readEconomics } from "@/lib/media-plan";
+import { buildPlanContext, loadAnalysis, loadMediaPlan, parseScope, planFor, readEconomics } from "@/lib/media-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,10 @@ export async function GET(req: Request) {
   if (!scope) return new Response("Not found", { status: 404 });
   const ctx = await buildPlanContext(supabase, current, scope);
   if (!ctx) return new Response("Not found", { status: 404 });
-  const input = readEconomics(Object.fromEntries(q), ctx);
-  const { scores, budget, forecast, signals } = computePlan(ctx, clampBudget(Number(q.get("b") ?? 3000)), q.get("p") === "scale" ? "scale" : "launch", input);
+  const qs = Object.fromEntries(q);
+  const input = readEconomics(qs, ctx);
+  const ai = await loadAnalysis(supabase, current.id, scope);
+  const { scores, budget, forecast, signals } = planFor(ctx, qs, input, ai?.analysis ?? null);
   const saved = await loadMediaPlan(supabase, current.id, scope);
   const now = new Date().toISOString();
   const md = renderMediaMarkdown(signals, scores, budget, saved?.plan ?? null, now, forecast ? { econ: input.econ, f: forecast } : undefined);

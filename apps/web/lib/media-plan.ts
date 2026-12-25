@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adviseBudget, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { adviseBudget, applyAnalysis, buildAnalysisPrompt, ANALYSIS_MAX_TOKENS, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, parseMediaAnalysis, fitAiBudget, type MediaAnalysis, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
@@ -177,7 +177,7 @@ export function econQuery(q: Q): Record<string, string> {
 }
 
 /** Ranking, split and forecast are plain maths over the evidence: instant, no AI. */
-export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals; advice: BudgetAdvice | null; testOnly: boolean } {
+export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, input?: EconInput, analysis?: MediaAnalysis | null): { scores: ChannelScore[]; budget: BudgetPlan; forecast: AdForecast | null; signals: PlanSignals; advice: BudgetAdvice | null; testOnly: boolean; aiSkip: Map<AdChannel, string> } {
   // The price and margin on the form are the ones the whole plan uses, so break-even numbers never disagree on one page.
   let signals = ctx.signals;
   if (input) {
@@ -186,7 +186,12 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
     const cushion = m.targetRoas && m.breakEvenRoas ? m.targetRoas / m.breakEvenRoas : 1.2;
     signals = { ...ctx.signals, money: { ...m, aov: e.price, breakEvenRoas: be, targetRoas: Math.round(be * cushion * 100) / 100, maxCpa: Math.round(e.price * e.margin) } };
   }
-  const scores = scoreChannels(signals);
+  // The AI market analysis (when run) steers the ranking and roles; the economics below still decide who is funded.
+  const scores = applyAnalysis(scoreChannels(signals), analysis ?? null);
+  // Platforms the AI says to skip get no money, unless you ticked them yourself.
+  const aiSkip = new Map<AdChannel, string>((analysis?.channels ?? []).filter((c) => c.role === "skip" && !input?.channels?.includes(c.channel)).map((c) => [c.channel, c.why]));
+  // Only the platforms you ticked (and the AI did not skip) take part; the others show as switched off.
+  const on = (ch: AdChannel) => (!input?.channels || input.channels.includes(ch)) && !aiSkip.has(ch);
   let pays: ((ch: AdChannel) => boolean) | undefined, learns: ((ch: AdChannel) => boolean) | undefined;
   const learning = phase === "launch" && signals.hasShop;
   let testOnly = false;
@@ -202,7 +207,7 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
     learns = (ch) => acosOf(ch) <= (learning ? Math.max(aimOf(ch), bE(ch)) : aimOf(ch)) + 1e-9;
     // Nothing pays at your aim yet: in the first month a media buyer still tests, capped at break-even, on the platforms
     // that at least break even, to replace the estimates with real numbers. After 2 weeks only what beats your aim stays.
-    const pickable = scores.filter((c) => (!input.channels || input.channels.includes(c.channel)) && c.role !== "later").map((c) => c.channel);
+    const pickable = scores.filter((c) => on(c.channel) && c.role !== "later").map((c) => c.channel);
     if (phase === "launch" && pickable.length && !pickable.some((ch) => pays!(ch)) && pickable.some((ch) => acosOf(ch) <= Math.max(aimOf(ch), bE(ch)) + 1e-9)) {
       testOnly = true;
       e.targetAcosBy = Object.fromEntries(CHANNELS.map((ch) => [ch, Math.max(aimOf(ch), bE(ch))])) as Record<AdChannel, number>;
@@ -210,8 +215,6 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
       learns = pays;
     }
   }
-  // Only the platforms you ticked take part; the others show as switched off.
-  const on = (ch: AdChannel) => !input?.channels || input.channels.includes(ch);
   // Month one: a platform whose estimated cost per sale is at most 25% over what you keep there gets a capped test at its
   // learning minimum, so real numbers replace the estimates instead of the platform being skipped on a guess.
   let testable: ((ch: AdChannel) => boolean) | undefined;
@@ -235,7 +238,7 @@ export function computePlan(ctx: PlanContext, monthly: number, phase: Phase, inp
   // The platforms the plan would consider: those with signs of buyers, plus Google for your own shop.
   const candidates = scores.filter((c) => on(c.channel)).filter((c) => c.role !== "later" || (signals.hasShop && (c.channel === "google_shopping" || c.channel === "google_search"))).map((c) => c.channel);
   const advice = input ? adviseBudget(input.econ, input.assume, candidates, phase, MIN_DAILY) : null;
-  return { scores, budget, signals, advice, testOnly, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
+  return { scores, budget, signals, advice, testOnly, aiSkip, forecast: input && budget.lines.length ? forecastAds(budget, input.econ, input.assume, signals.money.currency) : null };
 }
 
 /** What the AI writes campaigns for: the forecast's spend per platform (moved money in, cut platforms out), not the raw split. */
@@ -261,4 +264,59 @@ export async function loadMediaPlan(supabase: SupabaseClient, workspaceId: strin
   const c = (data?.content ?? null) as { plan?: unknown; monthly?: number; phase?: Phase } | null;
   const plan = c ? parseMediaPlan(c.plan) : null;
   return plan && data ? { plan, monthly: Number(c?.monthly ?? 0), phase: c?.phase === "scale" ? "scale" : "launch", day: data.day as string } : null;
+}
+
+/* ---------------- AI market analysis (before the budget) ---------------- */
+
+/**
+ * The AI studies the niche (trend, what sells, competitors' ads) with your economics and says how much to spend and where.
+ * It reads the plan's maths-only view (no earlier analysis), so its answer does not feed on itself.
+ */
+export async function analyzeMarket(ctx: PlanContext, input: EconInput, phase: Phase): Promise<MediaAnalysis> {
+  const { scores, advice, signals } = computePlan(ctx, 3000, phase, input);
+  const e = input.econ;
+  const platforms = scores.map((c) => {
+    const a = input.assume[c.channel], cr = a.cr * (INCREMENTAL[c.channel] ?? 1);
+    const dest = DESTINATION[c.channel];
+    return {
+      channel: c.channel, buyersPayOn: DESTINATION_NAME[dest], ticked: !input.channels || input.channels.includes(c.channel),
+      clickPrice: a.cpc, conversionRate: a.cr, estimateFrom: a.source, estCostPerSale: cr > 0 ? Math.round(a.cpc / cr) : null,
+      youKeepPerSale: Math.round(e.price * (e.marginBy?.[c.channel] ?? e.margin)), limitPerSaleAtAim: Math.round(e.price * (e.targetAcosBy?.[c.channel] ?? e.margin)),
+    };
+  });
+  const economics = { products: e.products, price: e.price, aim: AIM_LABEL[input.aim], phase, salesWithoutAdsMonthly: e.organicMonthly, keepPerPlace: Object.fromEntries(Object.entries(input.places).map(([k, v]) => [DESTINATION_NAME[k as Destination], Math.round(v.keep)])), platforms };
+  const budgetRange = advice && advice.paying.length ? { minimum: advice.minimum, mostThatStillPays: advice.maxUseful, payingPlatforms: advice.paying } : { note: "At today's estimates no platform pays at the aim; suggest a small test budget." };
+  return getLlm().generateJson({
+    system: ANALYSIS_SYSTEM,
+    user: buildAnalysisPrompt(signals, scores, { topSellers: ctx.topSellers, autocomplete: ctx.autocomplete, competitors: ctx.competitors, economics, budgetRange, minimums: MIN_DAILY }),
+    schema: ANALYSIS_SCHEMA as unknown as JsonSchema, maxOutputTokens: ANALYSIS_MAX_TOKENS, temperature: 0.2, validate: parseMediaAnalysis,
+  });
+}
+
+export interface SavedAnalysis { analysis: MediaAnalysis; day: string; at: string }
+/** The newest AI market analysis for a niche or keyword. */
+export async function loadAnalysis(supabase: SupabaseClient, workspaceId: string, scope: Scope): Promise<SavedAnalysis | null> {
+  const { data } = await supabase.from("ai_summary").select("content,day,created_at").eq("workspace_id", workspaceId).eq("kind", `media-ai:${scopeKey(scope)}`).order("day", { ascending: false }).limit(1).maybeSingle();
+  const analysis = data ? parseMediaAnalysis((data.content as { analysis?: unknown } | null)?.analysis) : null;
+  return analysis && data ? { analysis, day: data.day as string, at: String(data.created_at ?? data.day) } : null;
+}
+
+/**
+ * The plan for a page, link or download: your typed budget wins; with no typed budget and an AI analysis, the AI's budget is
+ * used, kept inside what the market can use. "ai=0" in the link turns the analysis off for comparison.
+ */
+export function planFor(ctx: PlanContext, q: Q, input: EconInput, analysis: MediaAnalysis | null) {
+  const phase: Phase = q.p === "scale" ? "scale" : "launch";
+  const useAi = analysis && q.ai !== "0" ? analysis : null;
+  const typed = q.b !== undefined && q.b !== "";
+  let monthly = clampBudget(Number(q.b ?? 3000));
+  let r = computePlan(ctx, monthly, phase, input, useAi);
+  let aiBudget: { asked: number; monthly: number; moved: "up" | "down" | null } | null = null;
+  if (useAi && !typed) {
+    const fit = fitAiBudget(useAi.budget.monthly, r.advice && r.advice.paying.length ? r.advice : null);
+    monthly = clampBudget(fit.monthly);
+    aiBudget = { asked: useAi.budget.monthly, monthly, moved: fit.moved };
+    r = computePlan(ctx, monthly, phase, input, useAi);
+  }
+  return { ...r, monthly, phase, aiBudget, useAi: useAi !== null };
 }
