@@ -1,7 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { makeScannerToken, requestScan, revokeScannerTokens, type ScanItem } from "@/app/(app)/connections/scanner/actions";
+import { makeScannerToken, requestScan, requestWebsiteScan, revokeScannerTokens, type AdLibrary, type ScanItem } from "@/app/(app)/connections/scanner/actions";
 
 export interface PickerCategory { id: string; name: string; keywords: string[] }
 
@@ -20,7 +20,9 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
   const recentSet = new Set(recent);
   const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"], ["meta_ads", "Meta"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
   const [domains, setDomains] = useState("");
-  const [domainCat, setDomainCat] = useState(categories[0]?.id ?? "");
+  const [domainCat, setDomainCat] = useState("");
+  const [libs, setLibs] = useState<Set<AdLibrary>>(new Set(["google_ads", "meta_ads", "tiktok_ads"]));
+  const toggleLib = (l: AdLibrary) => setLibs((p) => { const n = new Set(p); n.has(l) ? n.delete(l) : n.add(l); return n; });
   const queue = (list: ScanItem[], after?: () => void) => start(async () => { const r = await requestScan(list); setNote(r.ok ? { kind: "ok", text: `${r.queued} searches queued. They run while Chrome is open.` } : { kind: "err", text: r.error }); if (r.ok && after) after(); });
   const key = (cat: string, kw: string) => `${cat}\u0000${kw}`;
   const toggle = (k: string) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; });
@@ -70,12 +72,18 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
         </div>
       </div>
       <div className="panel">
-        <h3>Competitor ads on Google</h3>
-        <p className="muted" style={{ fontSize: 14 }}>Type competitor websites, one per line or separated by commas. The scanner opens Google&apos;s public Ads Transparency Center for Poland and counts their ads.</p>
+        <h3>Look up a competitor&apos;s ads by website</h3>
+        <p className="muted" style={{ fontSize: 14 }}>Type competitor websites, one per line or separated by commas. No keyword needed: the scanner looks the competitor up on every ad library you tick, for Poland.</p>
         <textarea className="field" rows={3} placeholder={"lampy.pl\nrofhaus.com"} value={domains} onChange={(e) => setDomains(e.target.value)} aria-label="Competitor websites" />
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", fontSize: 14 }}>
+          <span className="muted">Search on:</span>
+          {([["google_ads", "Google (Ads Transparency, by website)"], ["meta_ads", "Meta (ads that mention the website)"], ["tiktok_ads", "TikTok (advertiser name)"]] as const).map(([l, label]) => (
+            <label key={l} style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={libs.has(l)} onChange={() => toggleLib(l)} style={{ accentColor: "var(--accent)" }} />{label}</label>
+          ))}
+        </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          <select className="field" style={{ width: "auto" }} value={domainCat} onChange={(e) => setDomainCat(e.target.value)} aria-label="Niche for these competitors">{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <Button size="sm" variant="outline" disabled={pending || !domains.trim()} onClick={() => queue(domains.split(/[\s,;]+/).filter(Boolean).map((d) => ({ keyword: d, categoryId: domainCat, marketplace: "google_ads" as const })), () => setDomains(""))}>Check their Google ads</Button>
+          <select className="field" style={{ width: "auto" }} value={domainCat} onChange={(e) => setDomainCat(e.target.value)} aria-label="Niche for these competitors (optional)"><option value="">No niche (general)</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <Button size="sm" variant="outline" disabled={pending || !domains.trim() || libs.size === 0} onClick={() => start(async () => { const r = await requestWebsiteScan(domains.split(/[\s,;]+/).filter(Boolean), [...libs], domainCat); setNote(r.ok ? { kind: "ok", text: `${r.queued} searches queued. They run while Chrome is open; results show under Trends → Competitor ads.` } : { kind: "err", text: r.error }); if (r.ok) setDomains(""); })}>Find their ads</Button>
         </div>
       </div>
       <div className="panel">

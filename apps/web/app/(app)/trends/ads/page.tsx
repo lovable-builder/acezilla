@@ -66,7 +66,10 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
           <h1 className="page">Competitor ads</h1>
           <p className="sub">Every ad your scanner read from the Meta, TikTok and Google ad libraries, in one place. An ad that keeps running for months is usually one that pays for itself.</p>
         </div>
-        <Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a keyword</Link>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link href="/connections/scanner" className="btn btn-sm btn-ghost">Look up a competitor website</Link>
+          <Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a keyword</Link>
+        </div>
       </header>
 
       <form method="get" action="/trends/ads" className="card bs-filter">
@@ -114,7 +117,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
         </div>
 
         {!rows.length ? (
-          <p className="muted">{ads.length ? "No ad matches these filters." : <>No ads read yet. In the <Link href="/trends/explore">Keyword explorer</Link>, tick Meta or TikTok ads in Poland when you check a keyword.</>}</p>
+          <p className="muted">{ads.length ? "No ad matches these filters." : <>No ads read yet. Type a competitor&apos;s website in the <Link href="/connections/scanner">Market scanner</Link> to find its ads on Google, Meta and TikTok, or tick Meta or TikTok ads when you check a keyword in the <Link href="/trends/explore">Keyword explorer</Link>.</>}</p>
         ) : view === "ads" ? (
           <table className="t ca-table">
             <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">Found for</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th>{shown.some((a) => a.reach) && <th className="num ca-opt">Reach</th>}<th className="ca-opt" /></tr></thead>
