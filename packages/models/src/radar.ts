@@ -188,7 +188,8 @@ export const CLASSIFY_SCHEMA = {
   type: "object",
   properties: {
     items: {
-      type: "array", maxItems: 60,
+      // No maxItems: Vertex refuses this schema with it (too many states); the parser caps the list instead.
+      type: "array",
       items: {
         type: "object",
         properties: {
@@ -212,7 +213,7 @@ export function parseClassify(raw: unknown): TermClass[] | null {
   const items = (raw as { items?: unknown })?.items;
   if (!Array.isArray(items)) return null;
   const out: TermClass[] = [];
-  for (const x of items) {
+  for (const x of items.slice(0, 80)) {
     const o = (x ?? {}) as Record<string, unknown>;
     const term = normTerm(cleanLine(o.term, 60));
     if (!term) continue;
