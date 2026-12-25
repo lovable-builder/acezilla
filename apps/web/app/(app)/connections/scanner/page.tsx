@@ -7,6 +7,7 @@ import { ScannerControls } from "@/components/trends/scanner-controls";
 import { ensureCategories } from "@/lib/trends";
 import { DeleteOlderButton, DeleteScanButton } from "@/components/trends/explorer";
 import { tiktokApiReady } from "@/lib/tiktok-adlib";
+import { ClearRequests } from "@/components/trends/clear-requests";
 
 export const metadata = { title: "Allegro scanner · acezilla" };
 export const dynamic = "force-dynamic";
@@ -14,10 +15,13 @@ export const dynamic = "force-dynamic";
 export default async function ScannerPage() {
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return <Card>Create a workspace first.</Card>;
-  const [{ data: requests }, { data: snaps }] = await Promise.all([
+  const [{ data: requests }, { data: snaps }, { data: statusRows }] = await Promise.all([
     supabase.from("scan_request").select("id,keyword,marketplace,status,error,created_at,completed_at").eq("workspace_id", current.id).order("created_at", { ascending: false }).limit(12),
     supabase.from("market_snapshot").select("keyword,marketplace,week,scanned_at,offer_total,cards,median_price,sponsored_share,offers").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(12),
+    supabase.from("scan_request").select("status").eq("workspace_id", current.id).limit(5000),
   ]);
+  const waitingN = (statusRows ?? []).filter((r) => r.status === "pending" || r.status === "claimed").length;
+  const finishedN = (statusRows ?? []).filter((r) => r.status === "done" || r.status === "failed").length;
   // Tokens are not readable from the browser, so ask through a count the server can see.
   const { data: live } = await createAdminClient().from("scanner_token").select("last_used_at").eq("workspace_id", current.id).is("revoked_at", null).order("last_used_at", { ascending: false, nullsFirst: false });
   const cats = await ensureCategories(supabase, current.id);
@@ -66,7 +70,7 @@ export default async function ScannerPage() {
         </div>
       )}
       <div className="panel">
-        <h3>Requests</h3>
+        <div className="az-card-head"><h3>Requests <span className="muted tabnum">({int(waitingN)} waiting · {int(finishedN)} finished)</span></h3><ClearRequests waiting={waitingN} finished={finishedN} /></div>
         {(requests ?? []).length === 0 ? <span className="muted">None yet.</span> : (requests ?? []).map((r) => (
           <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" } as Record<string, string>)[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span></div>
         ))}

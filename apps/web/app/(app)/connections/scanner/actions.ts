@@ -88,3 +88,18 @@ export async function requestWebsiteScan(sites: string[], libraries: AdLibrary[]
   if (!libs.length) return { ok: false, error: "Tick at least one ad library." };
   return requestScan(domains.flatMap((d) => libs.map((marketplace) => ({ keyword: marketplace === "tiktok_ads" ? brandOf(d) : d, categoryId, marketplace }))));
 }
+
+/**
+ * Clears the request list. "waiting" cancels searches not finished yet (the scanner stops picking them up), "finished"
+ * clears done and failed ones, "all" both. Scan results already stored are kept.
+ */
+export async function clearScanRequests(which: "waiting" | "finished" | "all"): Promise<{ ok: true; removed: number } | { ok: false; error: string }> {
+  try {
+    const { workspace } = await requireWriter();
+    const statuses = which === "waiting" ? ["pending", "claimed"] : which === "finished" ? ["done", "failed"] : ["pending", "claimed", "done", "failed"];
+    const { data, error } = await createAdminClient().from("scan_request").delete().eq("workspace_id", workspace.id).in("status", statuses).select("id");
+    if (error) throw new Error(error.message);
+    revalidatePath("/connections/scanner");
+    return { ok: true, removed: (data ?? []).length };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not clear the requests" }; }
+}
