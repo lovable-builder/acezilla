@@ -23,12 +23,13 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const lastRun = all.reduce<string | null>((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
   const live = all.filter((r) => r.status !== "ignored");
   const products = live.filter((r) => r.product === true);
+  const unsorted = live.filter((r) => r.product === null).length;
   const count = (l: RadarLevel) => products.filter((r) => r.level === l && r.status === "new").length;
 
   let rows = view === "alerts" ? products.filter((r) => ALERT_LEVELS.includes(r.level))
     : view === "seasonal" ? products.filter((r) => r.level === "seasonal")
     : view === "all" ? products
-    : view === "other" ? live.filter((r) => r.product !== true)
+    : view === "other" ? live.filter((r) => r.product === false)
     : all.filter((r) => r.status === "ignored");
   if (onlyFit) rows = rows.filter((r) => r.fits);
   const href = (nv: View, nf = onlyFit) => `/trends/radar?v=${nv}${nf ? "&fit=1" : ""}`;
@@ -59,6 +60,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         <Link className={`btn btn-sm ${onlyFit ? "" : "btn-ghost"}`} href={href(view, !onlyFit)} scroll={false}>{onlyFit ? "✓ Fits my shop only" : "Fits my shop only"}</Link>
       </div>
 
+      {unsorted > 0 && <div className="card az-callout"><span><b className="tabnum">{unsorted}</b> finds are still waiting for the AI to sort them into products or not. They are sorted on the next run{canWrite ? " (or press “Run the radar now”)" : ""}.</span></div>}
       {!all.length ? (
         <section className="card"><p className="muted" style={{ margin: 0 }}>The radar has not run yet. It runs every morning at 7:00{canWrite ? ", or press “Run the radar now”" : ""}. The first run takes about 3 minutes.</p></section>
       ) : !rows.length ? (
