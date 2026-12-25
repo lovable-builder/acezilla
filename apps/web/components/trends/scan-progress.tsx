@@ -15,7 +15,7 @@ export function wakeScanner() { window.postMessage({ source: "acezilla", type: "
  * Live scan progress for one keyword: a completion bar, one line per site, and what the scanner extension in this Chrome is doing
  * this second. The page refreshes itself until every site has finished.
  */
-const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "google_search", label: "Google search ads" }];
+const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "google_search", label: "Google search ads" }, { id: "ceneo", label: "Ceneo" }, { id: "forums", label: "Forums" }];
 
 export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: string }) {
   const router = useRouter();

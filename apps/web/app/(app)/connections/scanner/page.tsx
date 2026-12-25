@@ -28,7 +28,7 @@ export default async function ScannerPage() {
   const { data: allSnaps } = await supabase.from("market_snapshot").select("keyword,marketplace,scanned_at").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(3000);
   const past = new Map<string, { keyword: string; marketplace: string; n: number; last: string }>();
   for (const r of allSnaps ?? []) { const key = `${r.marketplace}|${String(r.keyword).toLowerCase()}`; const p = past.get(key); if (p) p.n++; else past.set(key, { keyword: r.keyword as string, marketplace: r.marketplace as string, n: 1, last: r.scanned_at as string }); }
-  const MK: Record<string, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" };
+  const MK: Record<string, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", ceneo: "Ceneo", forums: "Forums" };
   const hasToken = (live ?? []).length > 0;
   const lastSeen = (live ?? [])[0]?.last_used_at as string | null | undefined;
   const label: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };

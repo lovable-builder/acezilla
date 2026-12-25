@@ -13,7 +13,7 @@ import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
-import { CompetitorsTab, NichesTab } from "@/components/trends/research-tabs";
+import { BrandsTab, CompetitorsTab, NichesTab } from "@/components/trends/research-tabs";
 
 export const metadata = { title: "Market research · acezilla" };
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export const maxDuration = 60;
 
 export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string; m?: string; tab?: string; w?: string }> }) {
   const { k, m: tab, tab: view0, w } = await searchParams;
-  const view = view0 === "competitors" || view0 === "niches" ? view0 : "keywords";
+  const view = view0 === "competitors" || view0 === "niches" || view0 === "brands" ? view0 : "keywords";
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const { data: queueRows } = await supabase.from("scan_request").select("status").eq("workspace_id", current.id).in("status", ["pending", "claimed", "failed"]).limit(2000);
@@ -37,7 +37,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const keyword = sel.keyword as string;
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
-    const [{ market, products, scanned, watch }, { data: reqs }, { data: snaps }] = await Promise.all([
+    const [{ market, products, scanned, watch, forums }, { data: reqs }, { data: snaps }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
@@ -54,7 +54,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       const snap = (snaps ?? []).find((n) => n.marketplace === r.marketplace && n.scanned_at >= (r.created_at as string));
       scanRows.push({ marketplace: r.marketplace as string, label: MARKET_NAME[r.marketplace as Market] ?? String(r.marketplace), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
     }
-    const ORDER = ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "google_ads", "tiktok"];
+    const ORDER = ["allegro", "aliexpress", "amazon", "ceneo", "meta_ads", "tiktok_ads", "google_search", "forums", "google_ads", "tiktok"];
     scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
     const lastScan = (snaps ?? [])[0]?.scanned_at as string | undefined;
     const verdictAt = (sel.verdict as { at?: string } | null)?.at;
@@ -139,7 +139,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                 <div key={s.market} className="az-kpi">
                   <span>{MARKET_NAME[s.market as Market] ?? s.market}</span>
                   <b className="tabnum">{s.topPieces !== null ? `${int(s.topPieces)} ${s.market === "amazon" ? "ratings" : "pcs"}` : "—"}</b>
-                  <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
+                  <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : s.market === "ceneo" ? "top 5 bought recently" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
               {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? market.googleBidders.sites.slice(0, 4).join(", ") : "no sponsored results on google.pl"}</small></div>}
@@ -186,6 +186,21 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           );
         })()}
 
+        {forums.length > 0 && (
+          <section className="card">
+            <div className="az-card-head"><h3>What people ask on forums</h3><small className="muted">Elektroda, Wykop and Reddit, via Google · {int(forums.length)} threads</small></div>
+            {forums.slice(0, 12).map((f) => (
+              <div key={f.url ?? f.title} className="rowline" style={{ alignItems: "flex-start" }}>
+                <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {f.url ? <a className="link" href={f.url} target="_blank" rel="noopener noreferrer nofollow">{f.title}</a> : <b>{f.title}</b>}
+                  {f.text && <small className="muted">{f.text}</small>}
+                </span>
+                <span className="tag">{f.site}{f.when ? ` · ${f.when}` : ""}</span>
+              </div>
+            ))}
+          </section>
+        )}
+
         {(demand.suggestions?.length ?? 0) > 0 && (
           <section className="card">
             <h3>What Poland types after “{keyword}”</h3>
@@ -199,7 +214,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     );
   }
 
-  const tabs = [["keywords", "Keywords", "/trends/explore?tab=keywords"], ["competitors", "Competitors", "/trends/explore?tab=competitors"], ["niches", "Niches", "/trends/explore?tab=niches"]] as const;
+  const tabs = [["keywords", "Keywords", "/trends/explore?tab=keywords"], ["competitors", "Competitors", "/trends/explore?tab=competitors"], ["niches", "Niches", "/trends/explore?tab=niches"], ["brands", "Your brands", "/trends/explore?tab=brands"]] as const;
   return (
     <>
       <header className="az-pagehead">
@@ -215,6 +230,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         {tabs.map(([id, label, href]) => <Link key={id} href={href} role="tab" aria-selected={view === id} className={view === id ? "on" : ""} scroll={false}>{label}</Link>)}
       </div>
       {view === "competitors" ? <CompetitorsTab supabase={supabase} ws={current.id} selected={w ?? null} />
+        : view === "brands" ? <BrandsTab supabase={supabase} ws={current.id} canWrite />
         : view === "niches" ? <NichesTab supabase={supabase} ws={current.id} cats={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} canWrite />
         : (
         <>

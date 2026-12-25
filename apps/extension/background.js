@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums (Elektroda, Wykop, Reddit)', ceneo: 'Ceneo' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -116,6 +116,8 @@ async function scan(keyword, marketplace) {
     meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
     google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
     google_search: [`https://www.google.pl/search?q=${q}&hl=pl&gl=pl&pws=0`, readGoogleSearchAds],
+    forums: [`https://www.google.pl/search?q=${encodeURIComponent(`${keyword} (site:elektroda.pl OR site:wykop.pl OR site:reddit.com)`)}&hl=pl&gl=pl&pws=0&num=30`, readForums],
+    ceneo: [`https://www.ceneo.pl/;szukaj-${encodeURIComponent(keyword.trim()).replace(/%20/g, '+')}`, readCeneo],
     tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
     tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
   }
@@ -533,4 +535,56 @@ async function readTikTokAds(keyword) {
   }
   if (total === null && !offers.length && /No ads|Brak reklam|Total ads:\s*0/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null, error: total === null && !offers.length ? 'The TikTok ad library page could not be read' : undefined }
+}
+
+// Google results limited to the Polish forums and Reddit: the threads people open about a product, with Google's snippet.
+function readForums() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google/i.test(text.slice(0, 2000))) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open google.pl in Chrome, choose an option yourself, then press Retry.' }
+  }
+  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36) }
+  const offers = []
+  const seen = new Set()
+  for (const h3 of document.querySelectorAll('#search a h3, #rso a h3')) {
+    const a = h3.closest('a')
+    const href = a && a.href
+    if (!href || !/^https:\/\/([a-z0-9-]+\.)*(elektroda\.pl|wykop\.pl|reddit\.com)\//i.test(href) || seen.has(href)) continue
+    seen.add(href)
+    const block = a.closest('[data-hveid], .g, .MjjYud') || a.parentElement
+    const snip = block ? ([...block.querySelectorAll('.VwiC3b, [data-sncf], [style*="-webkit-line-clamp"]')].map((x) => x.innerText).join(' ') || '') : ''
+    const site = new URL(href).hostname.replace(/^www\./, '')
+    const date = (snip.match(/(\d{1,2})\s+(sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru)[a-ząćęłńóśźż]*\s+(\d{4})/i) || [])[0] || null
+    offers.push({ id: hash(href), name: h3.innerText.trim().slice(0, 120), url: href, text: snip.replace(/\s+/g, ' ').trim().slice(0, 300), site, when: date, price: null, sold: null, sponsored: false })
+    if (offers.length >= 30) break
+  }
+  return { blocked: false, offers, offerTotal: offers.length }
+}
+
+// Ceneo search (or the category it redirects to): each product's lowest price, how many shops sell it, its rating and reviews,
+// and Ceneo's "bought recently" count, the closest thing to sales Ceneo shows.
+function readCeneo() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/\/Captcha\//i.test(location.pathname) || /captcha/i.test(location.href)) return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Ceneo asked for a check. Open ceneo.pl in Chrome, complete it yourself, then press Retry.' }
+  const num = (s) => { const m = String(s || '').replace(/\s/g, '').replace(',', '.').match(/\d+(\.\d+)?/); return m ? Number(m[0]) : null }
+  const offers = []
+  for (const row of document.querySelectorAll('.cat-prod-row[data-productid], .cat-prod-box[data-productid]')) {
+    const id = row.getAttribute('data-productid')
+    if (!id || offers.some((o) => o.id === id)) continue
+    const t = row.innerText || ''
+    const name = (row.querySelector('.cat-prod-row__name, .cat-prod-box__name, strong a, a[href^="/"] span') || {}).innerText || row.getAttribute('data-productname') || ''
+    const reviews = (t.match(/(\d[\d\s]*)\s+opini/i) || [])[1]
+    const shops = (t.match(/w\s+(\d+)\s+sklep/i) || [])[1]
+    const rating = num((row.getAttribute('data-seorating') || '').split('/')[0]) || num((t.match(/(\d[,.]\d)\s*\/\s*5/) || [])[1])
+    const img = row.querySelector('img')
+    offers.push({
+      id, name: name.trim().slice(0, 120), url: `https://www.ceneo.pl/${id}`, image: img && img.src && /^https:/.test(img.src) ? img.src : null,
+      price: num(row.getAttribute('data-productminprice')), sold: num(row.getAttribute('data-productrecentlypurchased')), soldKind: 'recent',
+      reviews: reviews ? num(reviews) : null, rating: rating && rating <= 5 ? rating : null, shops: shops ? Number(shops) : null, brand: row.getAttribute('data-brand') || null, sponsored: row.getAttribute('data-isbidding') === '1',
+    })
+    if (offers.length >= 60) break
+  }
+  if (!offers.length && /Nie znaleźliśmy|Brak wyników|0 produktów/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
+  return { blocked: false, offers, offerTotal: null, error: offers.length ? undefined : 'The Ceneo page could not be read' }
 }

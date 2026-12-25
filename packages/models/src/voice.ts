@@ -12,6 +12,8 @@ import { cleanLine } from "./ai";
 export const COMPLAINT_TAILS = ["opinie", "problem", "nie działa", "wady", "głośny", "awaria", "czy warto", "zwrot"] as const;
 
 export interface VoiceComment { text: string; likes: number; video: string }
+/** A forum thread found for the niche (Elektroda, Wykop, Reddit): its title and Google's snippet. */
+export interface ForumThread { title: string; text: string; site: string }
 export interface VoiceVideo { title: string; views: number | null; comments: number | null }
 export interface OwnVoice { platform: "woocommerce" | "allegro"; kind: "review" | "rating" | "return"; product: string | null; rating: number | null; positive: boolean | null; body: string; at: string }
 export interface CustomerVoice {
@@ -19,6 +21,8 @@ export interface CustomerVoice {
   videos: VoiceVideo[];
   comments: VoiceComment[];
   own: OwnVoice[];
+  /** Forum threads from the scanner (optional: older analyses have none). */
+  forums?: ForumThread[];
   /** How many of your own reviews, ratings and returns exist in total, before the niche filter. */
   ownTotal: number;
 }
@@ -63,12 +67,13 @@ export function voiceForPrompt(v: CustomerVoice | null) {
     youtube_videos: v.videos.slice(0, 8).map((x) => ({ title: cleanLine(x.title, 100), views: x.views, comments: x.comments })),
     youtube_comments: comments,
     own_buyers_in_this_niche: own,
+    forum_threads: (v.forums ?? []).slice(0, 30).map((f) => ({ site: f.site, title: cleanLine(f.title, 120), snippet: cleanLine(f.text, 240) })),
     own_feedback_total_all_products: v.ownTotal,
   };
 }
 
 /** True when there is anything at all to read. */
-export const hasVoice = (v: CustomerVoice | null) => !!v && (v.complaintSearches.length + v.comments.length + v.own.length) > 0;
+export const hasVoice = (v: CustomerVoice | null) => !!v && (v.complaintSearches.length + v.comments.length + v.own.length + (v.forums?.length ?? 0)) > 0;
 
 /** Words in company names that say nothing about who the company is ("Leroy Merlin Polska" and "Belineli Polska" share "polska"). */
 const GENERIC = new Set(["polska", "poland", "polski", "group", "grupa", "shop", "sklep", "store", "official", "oficjalny", "company", "gmbh", "limited", "spółka", "europe", "online", "global", "international", "trade", "trading"]);

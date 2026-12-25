@@ -16,7 +16,7 @@ import { asDomain, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type W
 const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
 
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
-const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "tiktok_ads", "google_search"] as const;
+const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "ceneo", "meta_ads", "tiktok_ads", "google_search", "forums"] as const;
 const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e instanceof Error ? e.message : fallback });
 
 /** Checks one keyword: live demand now, and marketplace scans queued for the Chrome scanner (about a minute). */
@@ -224,4 +224,44 @@ export async function scanNicheMissing(categoryId: string): Promise<R> {
     revalidatePath("/trends/explore");
     return { ok: true, message: r.queued ? `${r.queued} scan${r.queued === 1 ? "" : "s"} queued${r.full ? "; the queue is full, press again when it empties" : ""}.` : "Those scans are already waiting." };
   } catch (e) { return fail(e, "Could not queue the niche"); }
+}
+
+/** Where a brand is checked: who sells it on Allegro and Ceneo, and what people say about it on the forums. */
+const BRAND_SOURCES = ["allegro", "ceneo", "forums"] as const;
+const cleanBrand = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 40);
+
+export async function addBrand(raw: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const brand = cleanBrand(raw);
+    if (brand.length < 2) return { ok: false, message: "Type a brand name of 2 letters or more." };
+    const admin = createAdminClient();
+    const { count } = await admin.from("brand_watch").select("brand", { count: "exact", head: true }).eq("workspace_id", workspace.id);
+    if ((count ?? 0) >= 10) return { ok: false, message: "Up to 10 brands can be watched." };
+    await admin.from("brand_watch").upsert({ workspace_id: workspace.id, brand }, { onConflict: "workspace_id,brand", ignoreDuplicates: true });
+    await queueRows(workspace.id, BRAND_SOURCES.map((marketplace) => ({ keyword: normKeyword(brand), marketplace, category_id: null })));
+    revalidatePath("/trends/explore");
+    return { ok: true, message: `Watching ${brand}: checked on Allegro, Ceneo and the forums now, then every week.` };
+  } catch (e) { return fail(e, "Could not add the brand"); }
+}
+
+export async function removeBrand(brand: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    await createAdminClient().from("brand_watch").delete().eq("workspace_id", workspace.id).eq("brand", brand);
+    revalidatePath("/trends/explore");
+    return { ok: true };
+  } catch (e) { return fail(e, "Could not remove the brand"); }
+}
+
+export async function scanBrands(): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const { data } = await createAdminClient().from("brand_watch").select("brand").eq("workspace_id", workspace.id);
+    const rows = (data ?? []).flatMap((b) => BRAND_SOURCES.map((marketplace) => ({ keyword: normKeyword(String(b.brand)), marketplace, category_id: null })));
+    if (!rows.length) return { ok: false, message: "Add a brand first." };
+    const r = await queueRows(workspace.id, rows);
+    revalidatePath("/trends/explore");
+    return { ok: true, message: r.queued ? `${r.queued} checks queued.` : "Those checks are already waiting." };
+  } catch (e) { return fail(e, "Could not queue the brand checks"); }
 }

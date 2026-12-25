@@ -31,7 +31,7 @@ export async function revokeScannerTokens(): Promise<{ ok: boolean }> {
   } catch { return { ok: false }; }
 }
 
-const MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "google_ads", "google_search", "tiktok", "tiktok_ads"] as const;
+const MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "google_ads", "google_search", "tiktok", "tiktok_ads", "ceneo", "forums"] as const;
 /** categoryId may be empty: the search is then not tied to a niche (a competitor looked up in general). */
 export interface ScanItem { keyword: string; categoryId: string; marketplace: (typeof MARKETS)[number] }
 const TIKTOK_KEYWORD = "Trending hashtags in Poland";

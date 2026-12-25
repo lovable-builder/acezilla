@@ -5,7 +5,7 @@ import { loadCompetitorAds, PLATFORM_NAME, type CompetitorAd } from "@/lib/compe
 import { asDomain, brandOf, NICHE_SOURCES, SOURCE_SHORT, STALE_DAYS, termFor, WEBSITE_LIBRARIES } from "@/lib/domain";
 import { normKeyword } from "@/lib/explorer";
 import { ago, int } from "@/lib/format";
-import { ScanNicheButton } from "./explorer";
+import { BrandForm, RemoveBrand, ScanNicheButton } from "./explorer";
 
 const STATUS: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
 
@@ -141,6 +141,63 @@ export async function NichesTab({ supabase, ws, cats, canWrite }: { supabase: Su
                 </table>
               </div>
             )}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+type SnapOffer = { id: string; name?: string; price?: number | null; sold?: number | null; url?: string | null; text?: string; site?: string; when?: string | null; shops?: number };
+
+/** Your brands: who sells under your name on Allegro and Ceneo (and cheaper than you), and what the forums say. */
+export async function BrandsTab({ supabase, ws, canWrite }: { supabase: SupabaseClient; ws: string; canWrite: boolean }) {
+  const { data: brands } = await supabase.from("brand_watch").select("brand").eq("workspace_id", ws).order("created_at");
+  const list = (brands ?? []).map((b) => String(b.brand));
+  const keys = list.map((b) => normKeyword(b));
+  const [{ data: snaps }, { data: mine }] = await Promise.all([
+    keys.length ? supabase.from("market_snapshot").select("keyword,marketplace,offers,scanned_at").eq("workspace_id", ws).in("marketplace", ["allegro", "ceneo", "forums"]).in("keyword", keys).order("scanned_at", { ascending: false }).limit(60) : Promise.resolve({ data: [] as { keyword: string; marketplace: string; offers: unknown; scanned_at: string }[] }),
+    supabase.from("store_product").select("name,price").eq("workspace_id", ws).not("price", "is", null).limit(2000),
+  ]);
+  const latest = (kw: string, m: string) => (snaps ?? []).find((s) => s.keyword === kw && s.marketplace === m);
+  return (
+    <>
+      <section className="card">
+        <div className="az-card-head"><h3>Your brands</h3><small className="muted">checked every week on Allegro, Ceneo and the forums</small></div>
+        {list.length > 0 && <div className="az-history">{list.map((b) => <span key={b} className="az-hchip"><span className="az-hchip-text">{b}</span>{canWrite && <RemoveBrand brand={b} />}</span>)}</div>}
+        {canWrite && <BrandForm count={list.length} />}
+        {!list.length && <p className="muted" style={{ margin: 0 }}>Add 2ACE, rimfya, 2acetech or any name you sell under. You will see every Allegro and Ceneo offer that uses it (resellers, copies, offers cheaper than yours) and forum threads that mention it.</p>}
+      </section>
+      {list.map((b) => {
+        const kw = normKeyword(b);
+        const word = b.toLowerCase();
+        const has = (o: SnapOffer) => (o.name ?? "").toLowerCase().includes(word);
+        const al = latest(kw, "allegro"), ce = latest(kw, "ceneo"), fo = latest(kw, "forums");
+        const alOffers = ((al?.offers as SnapOffer[] | null) ?? []).filter(has);
+        const ceOffers = ((ce?.offers as SnapOffer[] | null) ?? []).filter(has);
+        const threads = (fo?.offers as SnapOffer[] | null) ?? [];
+        // Your own lowest price for this brand, to spot offers that undercut you.
+        const ownPrices = (mine ?? []).filter((p) => String(p.name).toLowerCase().includes(word)).map((p) => Number(p.price)).filter((x) => x > 0);
+        const floor = ownPrices.length ? Math.min(...ownPrices) : null;
+        const cheaper = alOffers.filter((o) => floor !== null && o.price != null && o.price < floor * 0.97);
+        return (
+          <section key={b} className="card">
+            <div className="az-card-head"><h3>{b}</h3><small className="muted">{al || ce || fo ? `last checked ${ago(((al ?? ce ?? fo)!.scanned_at) as string)}` : "waiting for the first check"}</small></div>
+            <div className="az-kpis">
+              <div className="az-kpi"><span>Allegro offers with your name</span><b className="tabnum">{al ? int(alOffers.length) : "—"}</b><small className="muted tabnum">{al ? `${int(alOffers.reduce((t, o) => t + (o.sold ?? 0), 0))} sold recently` : "not checked yet"}</small></div>
+              <div className="az-kpi"><span>Cheaper than you</span><b className={`tabnum ${cheaper.length ? "neg" : ""}`}>{floor === null ? "—" : int(cheaper.length)}</b><small className="muted tabnum">{floor === null ? "no own product with this name and a price yet" : `below your lowest price, ${int(floor)} zł`}</small></div>
+              <div className="az-kpi"><span>On Ceneo</span><b className="tabnum">{ce ? int(ceOffers.length) : "—"}</b><small className="muted tabnum">{ce ? `${int(ceOffers.reduce((t, o) => t + (o.shops ?? 0), 0))} shop offers` : "not checked yet"}</small></div>
+              <div className="az-kpi"><span>Forum threads</span><b className="tabnum">{fo ? int(threads.length) : "—"}</b><small className="muted">Elektroda, Wykop, Reddit</small></div>
+            </div>
+            {[...cheaper, ...alOffers.filter((o) => !cheaper.includes(o))].slice(0, 8).map((o) => (
+              <div key={`a${o.id}`} className="rowline"><span>{o.url ? <a className="link" href={o.url} target="_blank" rel="noopener noreferrer nofollow">{o.name}</a> : o.name} <span className="tag">Allegro</span></span><span className={`tabnum ${cheaper.includes(o) ? "neg" : ""}`}>{o.price != null ? `${int(o.price)} zł` : "—"}{o.sold ? ` · ${int(o.sold)} sold` : ""}{cheaper.includes(o) ? " · cheaper than you" : ""}</span></div>
+            ))}
+            {ceOffers.slice(0, 5).map((o) => (
+              <div key={`c${o.id}`} className="rowline"><span>{o.url ? <a className="link" href={o.url} target="_blank" rel="noopener noreferrer nofollow">{o.name}</a> : o.name} <span className="tag">Ceneo</span></span><span className="tabnum">{o.price != null ? `from ${int(o.price)} zł` : "—"}{o.shops ? ` · ${int(o.shops)} shops` : ""}</span></div>
+            ))}
+            {threads.slice(0, 5).map((t) => (
+              <div key={`f${t.id}`} className="rowline"><span>{t.url ? <a className="link" href={t.url} target="_blank" rel="noopener noreferrer nofollow">{t.name}</a> : t.name}{t.text ? <small className="muted"> · {t.text.slice(0, 140)}</small> : null}</span><span className="tag">{t.site}</span></div>
+            ))}
           </section>
         );
       })}

@@ -16,10 +16,10 @@ export async function fetchDemand(keyword: string): Promise<KeywordDemand> {
 }
 
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
-const SHOPS: Market[] = ["allegro", "amazon", "aliexpress"];
+const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
-export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[] }> {
+export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[] }> {
   const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(40);
   const latest = new Map<string, NonNullable<typeof data>[number]>();
   for (const s of data ?? []) if (!latest.has(s.marketplace as string)) latest.set(s.marketplace as string, s);
@@ -50,14 +50,16 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   const googleBidders = gs ? { count: Number(gs.offer_total ?? 0), sites: ((gs.offers as Offer[] | null) ?? []).map((o) => o.id).slice(0, 8) } : null;
   // Price changes and stock-outs: the latest shop scan against the one before it (at least 2 days older).
   const watch: { market: Market; watch: PriceWatch }[] = [];
-  for (const m of ["allegro", "aliexpress"] as Market[]) {
+  for (const m of ["allegro", "aliexpress", "ceneo"] as Market[]) {
     const now = latest.get(m); if (!now) continue;
     const cutoff = new Date(new Date(now.scanned_at as string).getTime() - 2 * 86400e3).toISOString();
     const prev = (data ?? []).find((s) => s.marketplace === m && (s.scanned_at as string) <= cutoff);
     if (prev) watch.push({ market: m, watch: priceWatch((prev.offers as Offer[] | null) ?? [], (now.offers as Offer[] | null) ?? [], prev.scanned_at as string) });
   }
+  const fo = latest.get("forums");
+  const forums = ((fo?.offers as { name?: string; text?: string; site?: string; url?: string | null; when?: string | null }[] | null) ?? []).filter((o) => o.name).map((o) => ({ title: o.name!, text: o.text ?? "", site: o.site ?? "", url: o.url ?? null, when: o.when ?? null }));
   return {
-    watch,
+    watch, forums,
     market: { shops, googleBidders, metaOnTikTok, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],
@@ -79,9 +81,16 @@ export async function refreshTrackedKeywords(admin: SupabaseClient, ws: string):
     const keyword = t.keyword as string;
     try { const demand = await fetchDemand(keyword); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
     const { data: seen } = await admin.from("market_snapshot").select("marketplace").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(50);
-    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search"].includes(m));
+    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "ceneo", "forums"].includes(m));
     const rows = (sites.length ? sites : DEFAULT_RESCAN).filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));
     if (rows.length && busy.size + queued + rows.length <= 60) { await admin.from("scan_request").insert(rows); queued += rows.length; }
+  }
+  // Your brands: every week on Allegro, Ceneo and the forums.
+  const { data: brands } = await admin.from("brand_watch").select("brand").eq("workspace_id", ws);
+  for (const b of brands ?? []) {
+    const keyword = normKeyword(String(b.brand));
+    const rows = ["allegro", "ceneo", "forums"].filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));
+    if (rows.length && busy.size + queued + rows.length <= 75) { await admin.from("scan_request").insert(rows); queued += rows.length; }
   }
   return { refreshed, queued };
 }

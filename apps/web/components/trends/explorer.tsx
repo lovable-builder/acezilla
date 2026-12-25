@@ -2,16 +2,18 @@
 import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
-import { checkKeyword, checkWebsite, deleteCheck, deleteScans, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { addBrand, checkKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
   { id: "allegro", label: "Allegro" },
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
+  { id: "ceneo", label: "Ceneo (prices, shops, reviews)" },
   { id: "meta_ads", label: "Meta ads" },
   { id: "tiktok_ads", label: "TikTok ads (by advertiser name; Meta advertisers are checked on TikTok anyway)" },
   { id: "google_search", label: "Google search ads" },
+  { id: "forums", label: "Forums (Elektroda, Wykop, Reddit)" },
 ];
 const LIBRARIES = [
   { id: "google_ads", label: "Google Ads Transparency" },
@@ -25,7 +27,7 @@ const LIBRARIES = [
  */
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
-  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads", "google_search"]);
+  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "forums"]);
   const [libs, setLibs] = useState<string[]>(LIBRARIES.map((l) => l.id));
   // Remember which sites you like to scan.
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);
@@ -152,4 +154,28 @@ export function DeleteOlderButton() {
       {msg && <span className="muted" role="status">{msg}</span>}
     </span>
   );
+}
+
+/** Add a brand to watch, and check all brands now. */
+export function BrandForm({ count }: { count: number }) {
+  const [v, setV] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await addBrand(v); setMsg(r.ok ? r.message ?? null : r.message); if (r.ok) { setV(""); wakeScanner(); router.refresh(); } }); }} style={{ display: "flex", gap: 8 }}>
+        <input className="field" style={{ maxWidth: 220 }} value={v} onChange={(e) => setV(e.target.value)} placeholder="Your brand, e.g. 2ACE" aria-label="Brand to watch" maxLength={40} />
+        <button className="btn btn-sm" disabled={pending || v.trim().length < 2}>Watch</button>
+      </form>
+      {count > 0 && <button className="btn btn-sm btn-ghost" disabled={pending} onClick={() => start(async () => { const r = await scanBrands(); setMsg(r.ok ? r.message ?? null : r.message); wakeScanner(); router.refresh(); })}>Check all now</button>}
+      {msg && <span className="muted" role="status">{msg}</span>}
+    </div>
+  );
+}
+
+export function RemoveBrand({ brand }: { brand: string }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return <button type="button" className="az-x" aria-label={`Stop watching ${brand}`} disabled={pending} onClick={() => start(async () => { await removeBrand(brand); router.refresh(); })}>×</button>;
 }

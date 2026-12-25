@@ -1,8 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type Market = "allegro" | "amazon" | "aliexpress" | "meta_ads" | "google_ads" | "google_search" | "tiktok" | "tiktok_ads";
-export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" };
+export type Market = "allegro" | "amazon" | "aliexpress" | "meta_ads" | "google_ads" | "google_search" | "tiktok" | "tiktok_ads" | "ceneo" | "forums";
+export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", ceneo: "Ceneo", forums: "Forums" };
 
 export interface SellerRow {
   market: Market; keyword: string; categoryId: string | null; id: string; name: string; url: string | null; image: string | null;
