@@ -8,6 +8,7 @@
     if (e.source !== window || !e.data || e.data.source !== 'acezilla') return
     if (e.data.type === 'scan-now') chrome.runtime.sendMessage({ type: 'POLL_NOW' }, () => void chrome.runtime.lastError)
     if (e.data.type === 'hello') share()
+    if (e.data.type === 'hand-back') chrome.runtime.sendMessage({ type: 'HAND_BACK' }, () => void chrome.runtime.lastError)
   })
   chrome.storage.onChanged.addListener((c) => { if (c.lastStatus || c.current || c.cooldownUntil) share() })
   tell({ type: 'ready' })

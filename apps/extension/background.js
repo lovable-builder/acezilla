@@ -24,10 +24,13 @@ chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('poll', { peri
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('poll', { periodInMinutes: POLL_MIN, when: Date.now() + 5000 }))
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'poll' || a.name === 'again') poll() })
 chrome.runtime.onMessage.addListener((msg, _s, send) => {
+  if (msg && msg.type === 'HAND_BACK') { handBack = true; send({ ok: true }); return false }
   if (msg && msg.type === 'POLL_NOW') { if (running) { again = true; send({ ok: true, busy: true }); return false } poll().then(() => send({ ok: true })); return true }
 })
 
 let running = false
+let handBack = false // you pressed Continue after solving a check in the open tab
+const HAND_MS = 10 * 60 * 1000 // how long an open check tab waits for you
 let again = false // a wake-up arrived mid-batch: look again as soon as this batch ends
 const lastAt = {} // marketplace -> time its last page was opened
 
@@ -126,28 +129,97 @@ async function scan(keyword, marketplace) {
     : ali ? `https://pl.aliexpress.com/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=PL` // only offers shipped from Poland: what a Polish buyer competes with
     : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
   const tab = await chrome.tabs.create({ url, active: false })
-  try {
-    const loaded = await waitForLoad(tab.id)
-    if (!loaded) return { blocked: false, offers: [], offerTotal: null }
-    // Let the cards render like a person waiting for the page; the ad and trend pages are slower to fill in.
-    await sleep(page ? 7000 + Math.random() * 4000 : 3000 + Math.random() * 3000)
-    const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
-    // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
+  const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
+  const readOnce = async () => {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : [], world: ali ? 'MAIN' : 'ISOLATED' })
+    return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
+  }
+  // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
+  const readAll = async () => {
     for (let attempt = 0; ; attempt++) {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : [], world: ali ? 'MAIN' : 'ISOLATED' })
-      const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
-      if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) {
-        if (marketplace === 'google_ads' && !r.blocked) await googleDates(tab.id, r.offers)
+      const r = await readOnce()
+      if (r.blocked || r.needsYou || r.offers.length || r.offerTotal != null || attempt >= 2) {
+        if (marketplace === 'google_ads' && !r.blocked && !r.needsYou) await googleDates(tab.id, r.offers)
         return r
       }
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => window.scrollBy({ top: window.innerHeight * 1.5, behavior: 'smooth' }) })
       await sleep(3500 + Math.random() * 2500)
     }
+  }
+  try {
+    const loaded = await waitForLoad(tab.id)
+    if (!loaded) return { blocked: false, offers: [], offerTotal: null }
+    // Let the cards render like a person waiting for the page; the ad and trend pages are slower to fill in.
+    await sleep(page ? 7000 + Math.random() * 4000 : 3000 + Math.random() * 3000)
+    const r = await readAll()
+    // A puzzle, captcha or cookie banner: keep the tab open in front of you and wait until you have dealt with it.
+    return r.needsYou ? await handOver(tab.id, url, marketplace, r, readOnce, readAll) : r
   } catch (e) {
     return { blocked: false, offers: [], offerTotal: null }
   } finally {
     try { await chrome.tabs.remove(tab.id) } catch (_e) { /* already closed */ }
   }
+}
+
+// The site wants a person (puzzle, captcha, cookie choice). The scanner never solves these: it brings the tab to the front,
+// shows a bar with a Continue button, and waits up to 10 minutes. It carries on by itself as soon as the results show,
+// or when you press Continue (on the bar or in acezilla). Closing the tab gives up.
+async function handOver(tabId, url, marketplace, first, readOnce, readAll) {
+  const site = NAMES[marketplace] || marketplace
+  handBack = false
+  try {
+    const t = await chrome.tabs.update(tabId, { active: true })
+    await chrome.windows.update(t.windowId, { focused: true })
+  } catch (_e) { return first }
+  const { current } = await get(['current'])
+  await set({ current: { ...(current || {}), waitingForYou: true, waitingSince: Date.now() } })
+  await status(`${site} needs you: solve the check in the tab that just opened, then press Continue`)
+  const origin = new URL(url).origin
+  const deadline = Date.now() + HAND_MS
+  try {
+    while (Date.now() < deadline) {
+      let tab
+      try { tab = await chrome.tabs.get(tabId) } catch (_e) { return { ...first, error: `${site}: the tab was closed before the check was done. Press Retry when you are ready.` } }
+      if (tab.status === 'complete') {
+        try { await chrome.scripting.executeScript({ target: { tabId }, func: showHandBar, args: [site] }) } catch (_e) { /* a page we may not touch */ }
+      }
+      if (handBack) {
+        handBack = false
+        // Back to the search page itself (the check may have left you somewhere else), then read it.
+        if (!(tab.url || '').startsWith(origin)) { await chrome.tabs.update(tabId, { url }); await waitForLoad(tabId); await sleep(5000) }
+        const r = await readAll()
+        if (!r.needsYou) return r
+        await status(`${site} still shows a check. Solve it in the open tab, then press Continue again`)
+      } else if (tab.status === 'complete' && (tab.url || '').startsWith(origin)) {
+        // Solved without pressing Continue: the results are on the page.
+        try {
+          const r = await readOnce()
+          if (!r.needsYou && !r.blocked && (r.offers.length || r.offerTotal != null)) return await readAll()
+        } catch (_e) { /* page still changing */ }
+      }
+      await sleep(4000)
+    }
+    return { ...first, error: `${site} wanted a check and it was not solved within 10 minutes. Press Retry and solve it in the tab that opens.` }
+  } finally {
+    const { current: c } = await get(['current'])
+    if (c) await set({ current: { ...c, waitingForYou: false } })
+  }
+}
+
+// Runs inside the site's tab: a bar at the top with a Continue button. Adds itself once; reappears after the page reloads.
+function showHandBar(site) {
+  if (document.getElementById('acezilla-hand-bar')) return
+  const bar = document.createElement('div')
+  bar.id = 'acezilla-hand-bar'
+  bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;gap:12px;align-items:center;justify-content:center;padding:10px 16px;background:#111827;color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3)'
+  const text = document.createElement('span')
+  text.textContent = `acezilla scanner: ${site} wants a check. Solve it yourself here, then press Continue. The scanner waits up to 10 minutes.`
+  const btn = document.createElement('button')
+  btn.textContent = 'Continue'
+  btn.style.cssText = 'padding:6px 14px;border-radius:8px;border:0;background:#fff;color:#111827;font:600 14px system-ui,sans-serif;cursor:pointer'
+  btn.onclick = () => { btn.disabled = true; btn.textContent = 'Reading the page…'; chrome.runtime.sendMessage({ type: 'HAND_BACK' }, () => void chrome.runtime.lastError) }
+  bar.append(text, btn)
+  document.documentElement.appendChild(bar)
 }
 
 // The Google list shows no dates: each ad's own page does ("First shown" / "Last shown"). Open up to 16 of them in the same

@@ -4,12 +4,15 @@ import { rescanKeyword } from "@/app/(app)/trends/explore/actions";
 import { useRouter } from "next/navigation";
 
 export interface ScanRow { marketplace: string; label: string; status: "pending" | "claimed" | "done" | "failed"; startedAt: string | null; error: string | null; read: number | null; total: number | null }
-type Live = { status: { text: string; at: number } | null; current: { keyword: string; marketplace: string; at: number; waitUntil: number | null } | null; cooldownUntil: number | null; version: string };
+type Live = { status: { text: string; at: number } | null; current: { keyword: string; marketplace: string; at: number; waitUntil: number | null; waitingForYou?: boolean } | null; cooldownUntil: number | null; version: string };
 
 const finished = (r: ScanRow) => r.status === "done" || r.status === "failed";
 
 /** Ask the scanner extension (if it runs in this Chrome) to start now instead of at its next check. */
 export function wakeScanner() { window.postMessage({ source: "acezilla", type: "scan-now" }, window.location.origin); }
+
+/** Tell the scanner you solved the check in its open tab, so it reads the page and carries on. */
+function handBack() { window.postMessage({ source: "acezilla", type: "hand-back" }, window.location.origin); }
 
 /**
  * Live scan progress for one keyword: a completion bar, one line per site, and what the scanner extension in this Chrome is doing
@@ -100,6 +103,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
               <span className="sp-msg">
                 {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "offers"} on the site` : ""}`
                   : r.status === "failed" ? <>{r.error ?? "Failed"}{r.marketplace === "tiktok_ads" && /puzzle/i.test(r.error ?? "") && <> · <a className="link" href="/connections/scanner#tiktok-api">Use TikTok's official API: no puzzles</a></>}</>
+                  : cur?.marketplace === r.marketplace && cur.waitingForYou ? <>Needs you: the site wants a check. Solve it in the tab the scanner opened (it waits up to 10 minutes), then <button className="btn btn-sm" onClick={handBack}>Continue</button></>
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`
                   : scanning ? "Reading the page now…"
                   : r.status === "claimed" ? "Picked up by the scanner, in line"
@@ -114,7 +118,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
       {note && <p className="muted">{note}</p>}
       {open > 0 && (
         <p className="sp-foot muted">
-          {missing && rows.some((r) => r.status === "claimed") ? <>The scanner picked these up and is working through its queue, one scan at a time (scans you queued earlier go first). This tab can&apos;t show its live detail: update the <a href="/connections/scanner">acezilla scanner</a> to 0.9.1 for that.</>
+          {missing && rows.some((r) => r.status === "claimed") ? <>The scanner picked these up and is working through its queue, one scan at a time (scans you queued earlier go first). This tab can&apos;t show its live detail: update the <a href="/connections/scanner">acezilla scanner</a> to 0.9.3 for that.</>
             : missing ? <>The scanner extension isn&apos;t answering in this browser. Open this page in the Chrome where the <a href="/connections/scanner">acezilla scanner</a> (v0.6 or newer) is installed; scans resume there.</>
             : paused ? `The scanner is paused after a block signal until ${new Date(paused).toLocaleTimeString()}.`
             : other ? `The scanner is finishing "${other.keyword}" first.`
