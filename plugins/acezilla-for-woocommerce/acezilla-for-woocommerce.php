@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       acezilla for WooCommerce
  * Plugin URI:        https://acezilla.vercel.app
- * Description:       Sends each WooCommerce order's value, date, products and marketing source, and your product list, to acezilla so it can measure real return on ad spend. Read-only: acezilla never changes your store, and customer names, emails and addresses never leave it.
- * Version:           1.4.0
+ * Description:       Sends each WooCommerce order's value, date, products and marketing source, your product list and your approved product reviews (stars and text only), to acezilla so it can measure real return on ad spend. Read-only: acezilla never changes your store, and customer names, emails and addresses never leave it.
+ * Version:           1.5.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Requires Plugins:  woocommerce
@@ -15,7 +15,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ACEZILLA_WC_VERSION', '1.4.0' ); // keep in step with apps/web/app/(app)/connections/woocommerce/page.tsx
+define( 'ACEZILLA_WC_VERSION', '1.5.0' ); // keep in step with apps/web/app/(app)/connections/woocommerce/page.tsx
 if ( ! defined( 'ACEZILLA_URL' ) ) {
 	// Override in wp-config.php (define( 'ACEZILLA_URL', 'http://localhost:3000' );) when testing against a local acezilla.
 	define( 'ACEZILLA_URL', 'https://acezilla.vercel.app' );
@@ -413,6 +413,94 @@ function acezilla_wc_products_batch( $page = 1 ) {
 	return count( $payload );
 }
 
+/* ---------------------------------------------------------------- product reviews */
+
+/** True for a review left on a product. */
+function acezilla_wc_is_review( $comment ) {
+	return $comment instanceof WP_Comment && 'review' === $comment->comment_type && 'product' === get_post_type( $comment->comment_post_ID );
+}
+
+/** One review as acezilla needs it: product name, stars, text and date. The reviewer's name, email and IP are never sent. */
+function acezilla_wc_review_payload( $comment, $status = null ) {
+	$status = null !== $status ? $status : wp_get_comment_status( $comment );
+	return array(
+		'id'           => (int) $comment->comment_ID,
+		'status'       => 'approved' === $status ? 'approved' : 'hidden',
+		'product_name' => get_the_title( $comment->comment_post_ID ),
+		'rating'       => (int) get_comment_meta( $comment->comment_ID, 'rating', true ),
+		'content'      => wp_strip_all_tags( (string) $comment->comment_content ),
+		'date_gmt'     => (string) $comment->comment_date_gmt,
+	);
+}
+
+/** A review was posted, edited, approved, unapproved, spammed or trashed: tell acezilla in the background. */
+function acezilla_wc_queue_review( $comment_id ) {
+	if ( ! acezilla_wc_conn() || ! acezilla_wc_is_review( get_comment( $comment_id ) ) ) {
+		return;
+	}
+	$args = array( (int) $comment_id, 0 );
+	if ( function_exists( 'as_enqueue_async_action' ) ) {
+		if ( function_exists( 'as_has_scheduled_action' ) && as_has_scheduled_action( 'acezilla_wc_push_review', $args, ACEZILLA_WC_GROUP ) ) {
+			return;
+		}
+		as_enqueue_async_action( 'acezilla_wc_push_review', $args, ACEZILLA_WC_GROUP );
+	} else {
+		wp_schedule_single_event( time() + 5, 'acezilla_wc_push_review', $args );
+	}
+}
+
+/** A review is being deleted for good: tell acezilla to forget it (sent now, the comment is gone afterwards). */
+function acezilla_wc_review_deleted( $comment_id ) {
+	$c = get_comment( $comment_id );
+	if ( acezilla_wc_conn() && acezilla_wc_is_review( $c ) ) {
+		acezilla_wc_send( 'reviews', array( 'reviews' => array( array( 'id' => (int) $comment_id, 'status' => 'hidden' ) ) ) );
+	}
+}
+
+function acezilla_wc_push_review( $comment_id, $attempt = 0 ) {
+	$c = get_comment( $comment_id );
+	$payload = acezilla_wc_is_review( $c ) ? acezilla_wc_review_payload( $c ) : array( 'id' => (int) $comment_id, 'status' => 'hidden' );
+	$r = acezilla_wc_send( 'reviews', array( 'reviews' => array( $payload ) ) );
+	if ( $r['ok'] || in_array( $r['status'], array( 400, 401, 403, 404 ), true ) || $attempt >= 5 ) {
+		return;
+	}
+	$when = time() + (int) ( 60 * pow( 3, $attempt ) );
+	if ( function_exists( 'as_schedule_single_action' ) ) {
+		as_schedule_single_action( $when, 'acezilla_wc_push_review', array( (int) $comment_id, $attempt + 1 ), ACEZILLA_WC_GROUP );
+	} else {
+		wp_schedule_single_event( $when, 'acezilla_wc_push_review', array( (int) $comment_id, $attempt + 1 ) );
+	}
+}
+
+/** Every approved product review, 100 per batch. Continues in the background while there are more. */
+function acezilla_wc_reviews_batch( $page = 1 ) {
+	$page     = max( 1, (int) $page );
+	$comments = get_comments( array(
+		'type'      => 'review',
+		'post_type' => 'product',
+		'status'    => 'approve',
+		'number'    => 100,
+		'offset'    => ( $page - 1 ) * 100,
+		'orderby'   => 'comment_ID',
+		'order'     => 'ASC',
+	) );
+	if ( empty( $comments ) ) {
+		return 0;
+	}
+	$payload = array();
+	foreach ( $comments as $c ) {
+		$payload[] = acezilla_wc_review_payload( $c, 'approved' );
+	}
+	$r = acezilla_wc_send( 'reviews', array( 'reviews' => $payload ) );
+	if ( ! $r['ok'] ) {
+		return false;
+	}
+	if ( count( $comments ) >= 100 && function_exists( 'as_enqueue_async_action' ) ) {
+		as_enqueue_async_action( 'acezilla_wc_reviews_batch', array( $page + 1 ), ACEZILLA_WC_GROUP );
+	}
+	return count( $payload );
+}
+
 /** Starts a full product sync in the background. */
 function acezilla_wc_enqueue_products() {
 	if ( ! acezilla_wc_conn() || ! class_exists( 'WooCommerce' ) ) {
@@ -421,8 +509,10 @@ function acezilla_wc_enqueue_products() {
 	acezilla_wc_state( array( 'products_v' => ACEZILLA_WC_VERSION ) );
 	if ( function_exists( 'as_enqueue_async_action' ) ) {
 		as_enqueue_async_action( 'acezilla_wc_products_batch', array( 1 ), ACEZILLA_WC_GROUP );
+		as_enqueue_async_action( 'acezilla_wc_reviews_batch', array( 1 ), ACEZILLA_WC_GROUP );
 	} else {
 		wp_schedule_single_event( time() + 5, 'acezilla_wc_products_batch', array( 1 ) );
+		wp_schedule_single_event( time() + 10, 'acezilla_wc_reviews_batch', array( 1 ) );
 	}
 }
 

@@ -1,6 +1,6 @@
 import "server-only";
 import {
-  AllegroApiError, buildAllegroDataset, chargesAreNegative, classifyFee, decodeAllegroJwt, feeCost, loadAllegroFees, loadAllegroOfferImages, loadAllegroOffers, loadAllegroSales, refreshAllegroToken, salesToOrders, summarizeFees, ALLEGRO_ID_PREFIX,
+  AllegroApiError, buildAllegroDataset, chargesAreNegative, classifyFee, decodeAllegroJwt, feeCost, loadAllegroFees, loadAllegroOfferImages, loadAllegroOffers, loadAllegroRatings, loadAllegroReturns, loadAllegroSales, refreshAllegroToken, salesToOrders, summarizeFees, ALLEGRO_ID_PREFIX,
 } from "@acezilla/connectors";
 import { decryptToken, encryptToken } from "@/lib/crypto";
 import { alignCurrency } from "@/lib/currency";
@@ -46,6 +46,19 @@ export async function getAllegroAccessToken(admin: Admin, connectionId: string):
   return (await read()).t.a;
 }
 
+/**
+ * What buyers say on Allegro: seller ratings and return reasons, for the AI market analysis. Either part may be refused
+ * (older connections, missing permission): that part is skipped and the sync goes on. No buyer names are stored.
+ */
+async function syncAllegroVoice(admin: Admin, workspaceId: string, c: Parameters<typeof loadAllegroReturns>[0], userId: string | null, days: number) {
+  const [ratings, returns] = await Promise.all([
+    userId ? loadAllegroRatings(c, userId, days).catch((e) => { console.warn("[allegro] ratings skipped", e instanceof Error ? e.message : e); return []; }) : Promise.resolve([]),
+    loadAllegroReturns(c, days).catch((e) => { console.warn("[allegro] returns skipped", e instanceof Error ? e.message : e); return []; }),
+  ]);
+  const rows = [...ratings, ...returns].map((v) => ({ workspace_id: workspaceId, platform: "allegro", kind: v.kind, external_id: v.externalId, product: v.product, rating: v.rating, positive: v.positive, body: v.body, at: v.at }));
+  for (let i = 0; i < rows.length; i += 500) await admin.from("customer_voice").upsert(rows.slice(i, i + 500), { onConflict: "workspace_id,platform,external_id" });
+}
+
 export interface AllegroStats { syncedAt: string; days: number; orders: number; ordersTruncated: boolean; currency: string; fees: ReturnType<typeof summarizeFees> }
 
 /** Orders (as store sales), ad spend per offer per day, a fee summary and today's offer counters. Read-only. */
@@ -83,6 +96,8 @@ export async function syncAllegro(admin: Admin, conn: { id: string; workspace_id
 
   const day = new Date().toISOString().slice(0, 10);
   if (offers.length) await admin.from("offer_stats_snapshots").upsert(offers.map((o) => ({ workspace_id: conn.workspace_id, platform: "allegro", offer_id: o.offerId, day, name: o.name.slice(0, 200), price: o.price, visits: o.visits, watchers: o.watchers, stock: o.stock, image_url: o.imageUrl, images: o.images })), { onConflict: "workspace_id,platform,offer_id,day" });
+
+  await syncAllegroVoice(admin, conn.workspace_id, c, jwt.userId, Math.max(days, 180));
 
   const stats: AllegroStats = { syncedAt: new Date().toISOString(), days, orders: orders.length, ordersTruncated: truncated, currency, fees: summarizeFees(fees) };
   await admin.from("connection").update({

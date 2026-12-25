@@ -53,6 +53,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, message: "acezilla received the test. Your store is connected.", warnings });
   }
 
+  if (push.type === "reviews") {
+    try {
+      const rows = push.reviews.map((r) => ({ workspace_id: ws, platform: "woocommerce", kind: "review", external_id: r.externalId, product: r.product, rating: r.rating, positive: r.rating === null ? null : r.rating >= 4, body: r.body, at: r.at }));
+      if (rows.length) await admin.from("customer_voice").upsert(rows, { onConflict: "workspace_id,platform,external_id" });
+      for (let i = 0; i < push.remove.length; i += 200) await admin.from("customer_voice").delete().eq("workspace_id", ws).eq("platform", "woocommerce").in("external_id", push.remove.slice(i, i + 200));
+      await admin.from("connection").update({ status: "active", last_sync_at: now }).eq("id", conn.id);
+      return NextResponse.json({ ok: true, reviews: rows.length, removed: push.remove.length });
+    } catch (e) {
+      console.warn("[woo] reviews failed", e instanceof Error ? e.message : e);
+      return NextResponse.json({ error: "Could not store the reviews" }, { status: 500 });
+    }
+  }
+
   if (push.type === "products") {
     try {
       const r = await ingestProducts(admin, ws, "woocommerce", push.products, push.remove);

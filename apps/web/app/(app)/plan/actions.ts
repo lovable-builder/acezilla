@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
+import { loadCustomerVoice } from "@/lib/voice";
 import { analyzeMarket, buildPlanContext, clampBudget, computePlan, loadAnalysis, parseScope, readEconomics, scopeKey, writeCampaigns, type Phase } from "@/lib/media-plan";
 
 /** Writes the AI campaign plan for a niche or checked keyword. Advisory only: nothing is sent to any ad platform. */
@@ -48,7 +49,8 @@ export async function analyzeMediaMarket(scopeRaw: string, phaseRaw: string, eco
     const input = readEconomics(econ, ctx);
     if (!(await takeAiQuota(workspace.id, "mediaAnalysis"))) return { ok: false, message: "Today's limit of AI market analyses is reached. Try again tomorrow." };
     try {
-      const analysis = await analyzeMarket(ctx, input, phase);
+      const voice = await loadCustomerVoice(supabase, workspace.id, ctx.signals.keywords).catch(() => null);
+      const analysis = await analyzeMarket(ctx, input, phase, voice);
       const now = new Date().toISOString();
       await createAdminClient().from("ai_summary").upsert({ workspace_id: workspace.id, kind: `media-ai:${scopeKey(scope)}`, day: now.slice(0, 10), content: { analysis, econ, phase }, created_at: now }, { onConflict: "workspace_id,kind,day" });
     } catch (e) { return { ok: false, message: friendlyAiError(e) }; }

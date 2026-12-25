@@ -2,7 +2,7 @@
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 
 Sends each WooCommerce order's value, date and marketing source to acezilla so it can measure real return on ad spend.
@@ -16,6 +16,9 @@ Install the plugin, create a connection code in acezilla, paste it under the ace
 * Light: orders are sent in the background after checkout, with automatic retries.
 
 == Changelog ==
+= 1.5.0 =
+* Sends your approved product reviews (product, stars, text and date) so acezilla's market analysis can read what your buyers praise and complain about. The reviewer's name, email and IP are never sent.
+
 = 1.4.0 =
 * Sends all of a product's photos (main and gallery), so you can choose which one to use in a campaign draft. Only addresses are sent.
 

@@ -14,6 +14,7 @@ export const WOO_ID_PREFIX = "woo:";
 export const SIGNATURE_MAX_SKEW_S = 300;
 export const MAX_ORDERS_PER_PUSH = 100;
 export const MAX_PRODUCTS_PER_PUSH = 200;
+export const MAX_REVIEWS_PER_PUSH = 200;
 const MAX_ITEMS_PER_ORDER = 100;
 const CLICK_IDS = ["gclid", "wbraid", "gbraid", "fbclid", "ttclid", "msclkid"];
 const UTM_KEYS = ["source", "medium", "campaign", "content", "term"];
@@ -63,10 +64,13 @@ export interface WooInfo { currency: string | null; siteName: string | null; plu
 export interface WooProduct { externalId: string; name: string; sku: string | null; price: number | null; status: string; stockStatus: string | null; /** Units in stock when the store manages stock, otherwise null. */ stockQty: number | null; productType: string | null; totalSales: number; imageUrl: string | null; /** Every photo of the product, main first. */ images: string[] }
 /** One line of a counted order: which product, how many, and what the customer paid for it before tax. */
 export interface WooLine { lineKey: string; orderExternalId: string; productId: string; name: string | null; qty: number; unitPrice: number }
+/** An approved product review from the store. The reviewer's name and email are never sent. */
+export interface WooReview { externalId: string; product: string | null; rating: number | null; body: string; at: string }
 export type WooPush =
   | { type: "ping"; info: WooInfo }
   | { type: "products"; products: WooProduct[]; remove: string[] }
   | { type: "orders"; orders: Order[]; lines: WooLine[]; remove: string[]; /** Why each uncounted order was left out, by order id. */ removed: { id: string; reason: string }[]; currency: string | null }
+  | { type: "reviews"; reviews: WooReview[]; remove: string[] }
   | { type: "disconnect" };
 
 const num = (v: unknown) => { const n = typeof v === "string" || typeof v === "number" ? Number(v) : NaN; return Number.isFinite(n) ? n : 0; };
@@ -143,6 +147,23 @@ export function parseWooPush(body: unknown): WooPush | null {
     const mapped = b.products.map(mapPushedProduct);
     if (mapped.some((m) => m === null)) return null;
     return { type: "products", products: mapped.flatMap((m) => (m && "keep" in m ? [m.keep] : [])), remove: mapped.flatMap((m) => (m && "remove" in m ? [m.remove] : [])) };
+  }
+  if (b.type === "reviews") {
+    if (!Array.isArray(b.reviews) || b.reviews.length === 0 || b.reviews.length > MAX_REVIEWS_PER_PUSH) return null;
+    const reviews: WooReview[] = [], remove: string[] = [];
+    for (const raw of b.reviews) {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      const id = typeof r.id === "number" || (typeof r.id === "string" && /^\d{1,20}$/.test(r.id)) ? String(r.id) : null;
+      if (!id) return null;
+      const externalId = `${WOO_ID_PREFIX}r${id}`;
+      if (r.status !== "approved") { remove.push(externalId); continue; }
+      const t = new Date(typeof r.date_gmt === "string" ? `${r.date_gmt.replace(" ", "T")}${/Z|[+-]\d\d:?\d\d$/.test(r.date_gmt) ? "" : "Z"}` : NaN);
+      if (Number.isNaN(t.getTime())) return null;
+      const rating = num(r.rating);
+      const body = typeof r.content === "string" ? r.content.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1000) : "";
+      reviews.push({ externalId, product: str(r.product_name, 200), rating: rating >= 1 && rating <= 5 ? Math.round(rating) : null, body, at: t.toISOString() });
+    }
+    return { type: "reviews", reviews, remove };
   }
   if (b.type === "order" || b.type === "orders") {
     const list = b.type === "order" ? [b.order] : b.orders;

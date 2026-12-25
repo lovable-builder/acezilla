@@ -305,6 +305,22 @@ export function AnalysisCard({ a, day, currency, aiBudget, used }: { a: MediaAna
           {used && aiBudget?.moved && <p className="muted tabnum">Kept to {m(aiBudget.monthly)}: {aiBudget.moved === "down" ? "past that, at today's estimates, each extra sale would cost more than your limit." : "below that the paying platforms can't reach their learning minimums."}</p>}
         </div>
       </div>
+      {(() => {
+        const v = a.voice;
+        const boxes = [["Complaints", v.complaints], ["Praise", v.praise], ["Questions buyers ask", v.questions], ["Ad angles", v.angles]] as const;
+        const any = boxes.some(([, l]) => l.length > 0);
+        if (!any && !v.read) return null;
+        return (
+          <div className="mb-voice">
+            <h3>What buyers say</h3>
+            {v.read && <p>{v.read}</p>}
+            {any && <div className="mb-ai-grid">{boxes.map(([t, l]) => (
+              <div key={t}><span className="muted">{t}</span>{l.length ? <ul>{l.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="muted">Nothing in the data.</p>}</div>
+            ))}</div>}
+            <small className="muted">From Google complaint searches, comments under the top Polish YouTube videos, and your own reviews, Allegro ratings and returns.</small>
+          </div>
+        );
+      })()}
       <table className="t mb-ai-ch">
         <thead><tr><th>Platform</th><th className="num">Priority</th><th>AI call</th><th style={{ textAlign: "left" }}>Why</th></tr></thead>
         <tbody>{a.channels.map((c) => (

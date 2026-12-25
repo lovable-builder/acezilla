@@ -1,4 +1,4 @@
-import { addWeeks, averageSeries, bucketNews, parseTrendsWeekly, stripTrendsPrefix, weekStart, type WeeklySeries } from "@acezilla/models";
+import { COMPLAINT_TAILS, addWeeks, averageSeries, bucketNews, parseTrendsWeekly, stripTrendsPrefix, weekStart, type VoiceComment, type VoiceVideo, type WeeklySeries } from "@acezilla/models";
 
 /**
  * Free signals for the trend radar. Every fetcher returns an empty series when its source is unreachable or blocks us:
@@ -112,4 +112,40 @@ export async function youtubeMomentum(keyword: string): Promise<{ recent: number
     return ((await res.json()) as { pageInfo?: { totalResults?: number } }).pageInfo?.totalResults ?? 0;
   };
   try { const [recent, before] = await Promise.all([count(now - 90 * day, now), count(now - 180 * day, now - 90 * day)]); return { recent, before }; } catch { return null; }
+}
+
+/** What Poland types after the niche keywords with a complaint or doubt word ("opinie", "nie działa", ...). Free, no scraping. */
+export async function complaintSearches(keywords: string[]): Promise<string[][]> {
+  const ks = [...new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))].slice(0, 2);
+  return Promise.all(ks.flatMap((k) => COMPLAINT_TAILS.map((t) => googleSuggestions(`${k} ${t}`))));
+}
+
+/**
+ * Comments under the most relevant Polish YouTube videos for the niche (official YouTube Data API: one search = 100 quota
+ * units, each comment page and the stats call = 1). Empty without a key or when the API refuses.
+ */
+export async function youtubeVoice(keyword: string, videosMax = 6, perVideo = 30): Promise<{ videos: VoiceVideo[]; comments: VoiceComment[] }> {
+  const key = process.env.YOUTUBE_API_KEY;
+  const empty = { videos: [], comments: [] };
+  if (!key || !keyword.trim()) return empty;
+  const get = async (path: string, p: Record<string, string>) => {
+    const res = await fetch(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams({ ...p, key })}`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json() as Promise<{ items?: unknown[] }>;
+  };
+  try {
+    const search = await get("search", { part: "snippet", type: "video", q: keyword, regionCode: "PL", relevanceLanguage: "pl", order: "relevance", maxResults: String(videosMax) });
+    const found = (search.items ?? []).map((i) => i as { id?: { videoId?: string }; snippet?: { title?: string } }).filter((i) => i.id?.videoId).map((i) => ({ id: i.id!.videoId!, title: i.snippet?.title ?? "" }));
+    if (!found.length) return empty;
+    const stats = await get("videos", { part: "statistics", id: found.map((f) => f.id).join(",") }).catch(() => ({ items: [] }));
+    const st = new Map((stats.items ?? []).map((i) => { const x = i as { id: string; statistics?: { viewCount?: string; commentCount?: string } }; return [x.id, x.statistics] as const; }));
+    const num = (v?: string) => (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
+    const videos = found.map((f) => ({ title: f.title, views: num(st.get(f.id)?.viewCount), comments: num(st.get(f.id)?.commentCount) }));
+    const pages = await Promise.all(found.map((f) => get("commentThreads", { part: "snippet", videoId: f.id, maxResults: String(perVideo), order: "relevance", textFormat: "plainText" }).catch(() => ({ items: [] }))));
+    const comments: VoiceComment[] = pages.flatMap((p, i) => (p.items ?? []).map((it) => {
+      const s = (it as { snippet?: { topLevelComment?: { snippet?: { textDisplay?: string; likeCount?: number } } } }).snippet?.topLevelComment?.snippet;
+      return { text: (s?.textDisplay ?? "").slice(0, 500), likes: typeof s?.likeCount === "number" ? s.likeCount : 0, video: found[i]?.title ?? "" };
+    }).filter((c) => c.text.trim().length >= 8));
+    return { videos, comments };
+  } catch { return empty; }
 }

@@ -109,3 +109,16 @@ test("image addresses are accepted only as plain https URLs", async () => {
   assert.equal(safeImageUrl("https://cdn.shop.pl/a.jpg"), "https://cdn.shop.pl/a.jpg");
   for (const bad of ["http://cdn.shop.pl/a.jpg", "javascript:alert(1)", "data:image/png;base64,AAAA", "https://user:pw@cdn.shop.pl/a.jpg", "https://localhost/a.jpg", "not a url", 42, null, "https://x.pl/" + "a".repeat(600)]) assert.equal(safeImageUrl(bad), null, String(bad));
 });
+
+test("reviews push: approved kept (HTML stripped, no reviewer), others removed, bad input rejected", () => {
+  const p = parseWooPush({ type: "reviews", reviews: [
+    { id: 12, product_name: "Wentylator sufitowy LED", rating: "2", content: "<p>Pilot <b>nie działa</b></p>", date_gmt: "2026-10-01 08:00:00", status: "approved", author: "Jan" },
+    { id: "13", status: "spam" },
+  ] });
+  assert.deepEqual(p, { type: "reviews", reviews: [{ externalId: "woo:r12", product: "Wentylator sufitowy LED", rating: 2, body: "Pilot nie działa", at: "2026-10-01T08:00:00.000Z" }], remove: ["woo:r13"] });
+  assert.ok(!JSON.stringify(p).includes("Jan"));
+  assert.equal(parseWooPush({ type: "reviews", reviews: [] }), null);
+  assert.equal(parseWooPush({ type: "reviews", reviews: [{ id: "x;drop", status: "approved" }] }), null);
+  assert.equal(parseWooPush({ type: "reviews", reviews: [{ id: 1, status: "approved", date_gmt: "nope" }] }), null);
+  assert.equal((parseWooPush({ type: "reviews", reviews: [{ id: 1, status: "approved", rating: 9, date_gmt: "2026-10-01T08:00:00Z" }] }) as { reviews: { rating: number | null }[] }).reviews[0]!.rating, null);
+});

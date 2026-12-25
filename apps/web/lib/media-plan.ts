@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adviseBudget, applyAnalysis, buildAnalysisPrompt, ANALYSIS_MAX_TOKENS, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, parseMediaAnalysis, fitAiBudget, type MediaAnalysis, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { adviseBudget, applyAnalysis, buildAnalysisPrompt, ANALYSIS_MAX_TOKENS, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, parseMediaAnalysis, fitAiBudget, type MediaAnalysis, type CustomerVoice, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
@@ -272,7 +272,7 @@ export async function loadMediaPlan(supabase: SupabaseClient, workspaceId: strin
  * The AI studies the niche (trend, what sells, competitors' ads) with your economics and says how much to spend and where.
  * It reads the plan's maths-only view (no earlier analysis), so its answer does not feed on itself.
  */
-export async function analyzeMarket(ctx: PlanContext, input: EconInput, phase: Phase): Promise<MediaAnalysis> {
+export async function analyzeMarket(ctx: PlanContext, input: EconInput, phase: Phase, voice: CustomerVoice | null = null): Promise<MediaAnalysis> {
   const { scores, advice, signals } = computePlan(ctx, 3000, phase, input);
   const e = input.econ;
   const platforms = scores.map((c) => {
@@ -288,7 +288,7 @@ export async function analyzeMarket(ctx: PlanContext, input: EconInput, phase: P
   const budgetRange = advice && advice.paying.length ? { minimum: advice.minimum, mostThatStillPays: advice.maxUseful, payingPlatforms: advice.paying } : { note: "At today's estimates no platform pays at the aim; suggest a small test budget." };
   return getLlm().generateJson({
     system: ANALYSIS_SYSTEM,
-    user: buildAnalysisPrompt(signals, scores, { topSellers: ctx.topSellers, autocomplete: ctx.autocomplete, competitors: ctx.competitors, economics, budgetRange, minimums: MIN_DAILY }),
+    user: buildAnalysisPrompt(signals, scores, { topSellers: ctx.topSellers, autocomplete: ctx.autocomplete, competitors: ctx.competitors, economics, budgetRange, minimums: MIN_DAILY, voice }),
     schema: ANALYSIS_SCHEMA as unknown as JsonSchema, maxOutputTokens: ANALYSIS_MAX_TOKENS, temperature: 0.2, validate: parseMediaAnalysis,
   });
 }

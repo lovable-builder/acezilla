@@ -9,6 +9,7 @@
  */
 import { DATA_RULES, cleanLine, dataBlock } from "./ai";
 import { CHANNEL_NAME, type AdChannel, type ChannelScore, type PlanSignals } from "./media-plan";
+import { voiceForPrompt, type CustomerVoice } from "./voice";
 
 export type Outlook = "rising" | "steady" | "falling" | "seasonal" | "unknown";
 export type Intensity = "low" | "medium" | "high" | "unknown";
@@ -23,9 +24,13 @@ export interface MediaAnalysis {
   channels: ChannelCall[];
   budget: { monthly: number; why: string };
   risks: string[];
+  /** What buyers say. Empty lists when there was nothing to read (and in analyses saved before this existed). */
+  voice: VoiceRead;
 }
+export interface VoiceRead { read: string; complaints: string[]; praise: string[]; questions: string[]; angles: string[] }
+export const EMPTY_VOICE: VoiceRead = { read: "", complaints: [], praise: [], questions: [], angles: [] };
 
-export const ANALYSIS_MAX_TOKENS = 3000;
+export const ANALYSIS_MAX_TOKENS = 4000;
 export const ANALYSIS_SYSTEM = `You are a senior performance media buyer for a small Polish e-commerce seller (own WooCommerce shops plus Allegro). Before any money is spent you study the market and decide how much to spend per month and on which ad platforms.
 ${DATA_RULES}
 Method (follow it):
@@ -33,6 +38,7 @@ Method (follow it):
 - Sales: read what actually sells (Allegro / AliExpress / Amazon top offers, pieces sold, prices, sponsored share). Proven = clear sales volume exists. A high sponsored share on Allegro means Allegro Ads are needed to be seen.
 - Competitors: read where competitors advertise (Meta ads running in Poland and how long, Google advertisers, TikTok hashtag views). Long-running Meta ads (30+ days) mean Meta pays for someone. Many advertisers = high intensity, dearer clicks. Name gaps a newcomer can use. If there are no Meta or Google ad scans in the data (signals.meta and signals.googleAdvertisers empty, competitors empty), set intensity to unknown and say to scan the Meta Ad Library and Google Ads Transparency for this niche; never guess intensity from marketplace offers alone.
 - Platforms: give every platform a priority 0–100 and a role: core (most of the money), test (small capped test), skip (no money now). Google Search / Shopping / Meta / YouTube send buyers to the seller's website, Allegro Ads to Allegro, TikTok to TikTok Shop. Use product_economics per platform: estCostPerSale against limitPerSaleAtAim (the seller's aim) and youKeepPerSale (break-even). Above the aim limit but under break-even = a small test at most; above break-even = it loses money, prefer skip. Always quote both numbers correctly; never call youKeepPerSale the limit. The seller has a website: fund at least one Google platform when it can pay or nearly pay.
+- Voice of the customer: read customer_voice (complaint_searches = what Poles type after the keyword with words like "opinie", "nie działa", "głośny"; youtube_comments under the top Polish videos, most liked first; own_buyers_in_this_niche = the seller's own reviews, Allegro ratings and return reasons). Name the top complaints, what people praise and the questions they ask, each in a few words, and only when the data shows it. Turn them into 2–4 ad angles (e.g. a complaint competitors have that the seller can answer). If customer_voice is empty, say so and which source is missing (YouTube key, Allegro or WooCommerce connection).
 - Budget: one monthly number in PLN. Base it on demand and competition, the platforms' learning minimums (daily minimums × 30) and budget_range (the most that still pays at today's estimates). Do not suggest more than the market can use. A new account starts small and scales what works.
 - Never use the seller's own ad spend history; there is none in the data. If evidence is missing, say which scan would fill it.
 - Short, concrete sentences (max ~30 words). English. Return only JSON.`;
@@ -49,8 +55,9 @@ export const ANALYSIS_SCHEMA = {
     channels: { type: "array", maxItems: 6, items: { type: "object", properties: { channel: { type: "string", enum: CHS }, priority: { type: "integer", minimum: 0, maximum: 100 }, role: { type: "string", enum: ["core", "test", "skip"] }, why: S(220) }, required: ["channel", "priority", "role", "why"] } },
     budget: { type: "object", properties: { monthly: { type: "number" }, why: S(300) }, required: ["monthly", "why"] },
     risks: { type: "array", maxItems: 5, items: S(200) },
+    voice: { type: "object", properties: { read: S(300), complaints: { type: "array", maxItems: 6, items: S(140) }, praise: { type: "array", maxItems: 4, items: S(140) }, questions: { type: "array", maxItems: 5, items: S(140) }, angles: { type: "array", maxItems: 4, items: S(180) } }, required: ["read", "complaints", "praise", "questions", "angles"] },
   },
-  required: ["summary", "demand", "sales", "competitors", "channels", "budget", "risks"],
+  required: ["summary", "demand", "sales", "competitors", "channels", "budget", "risks", "voice"],
 } as const;
 
 const pick = <T extends string>(v: unknown, ok: readonly T[], dflt: T): T => (ok.includes(v as T) ? (v as T) : dflt);
@@ -74,7 +81,7 @@ export function parseMediaAnalysis(raw: unknown): MediaAnalysis | null {
     return [{ channel, priority: p, role: pick(o.role, ["core", "test", "skip"] as const, "skip"), why: cleanLine(o.why, 220) }];
   });
   if (!channels.length) return null;
-  const d = obj(r.demand), s = obj(r.sales), c = obj(r.competitors);
+  const d = obj(r.demand), s = obj(r.sales), c = obj(r.competitors), v = obj(r.voice);
   return {
     summary,
     demand: { outlook: pick(d.outlook, ["rising", "steady", "falling", "seasonal", "unknown"] as const, "unknown"), read: cleanLine(d.read, 300), timing: cleanLine(d.timing, 160) },
@@ -83,11 +90,12 @@ export function parseMediaAnalysis(raw: unknown): MediaAnalysis | null {
     channels: channels.sort((a, z) => z.priority - a.priority),
     budget: { monthly, why: cleanLine(b.why, 300) },
     risks: lines(r.risks, 5, 200),
+    voice: { read: cleanLine(v.read, 300), complaints: lines(v.complaints, 6, 140), praise: lines(v.praise, 4, 140), questions: lines(v.questions, 5, 140), angles: lines(v.angles, 4, 180) },
   };
 }
 
 /** The evidence and economics the analyst reads. Untrusted text goes inside data blocks only. */
-export function buildAnalysisPrompt(s: PlanSignals, scores: ChannelScore[], extra: { topSellers: unknown[]; autocomplete: string[]; competitors: unknown[]; economics: unknown; budgetRange: unknown; minimums: unknown }): string {
+export function buildAnalysisPrompt(s: PlanSignals, scores: ChannelScore[], extra: { topSellers: unknown[]; autocomplete: string[]; competitors: unknown[]; economics: unknown; budgetRange: unknown; minimums: unknown; voice?: CustomerVoice | null }): string {
   return [
     `Subject: ${cleanLine(s.subject, 120)}`,
     dataBlock("signals", { ...s, keywords: s.keywords.map((k) => cleanLine(k, 80)) }),
@@ -98,6 +106,7 @@ export function buildAnalysisPrompt(s: PlanSignals, scores: ChannelScore[], extr
     dataBlock("top_sellers", extra.topSellers),
     dataBlock("autocomplete_phrases", extra.autocomplete.map((k) => cleanLine(k, 80))),
     dataBlock("competitors", extra.competitors),
+    dataBlock("customer_voice", voiceForPrompt(extra.voice ?? null)),
     "Analyse this market and decide the monthly budget and the platforms.",
   ].join("\n\n");
 }

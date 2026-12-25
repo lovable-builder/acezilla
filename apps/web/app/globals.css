@@ -972,6 +972,10 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mb-ai-grid p { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink2); }
 .mb-ai-grid ul { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink2); }
 .mb-ai-ch { margin-bottom: 10px; }
+.mb-voice { margin: 4px 0 14px; }
+.mb-voice h3 { font-size: 15px; margin: 0 0 6px; color: var(--ink); }
+.mb-voice > p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; color: var(--ink2); }
+.mb-voice .mb-ai-grid { margin-bottom: 6px; }
 @media (max-width: 900px) { .mb-ai-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .mb-form, .mb-row, .mb-ai-grid { grid-template-columns: minmax(0, 1fr); } .mb-sec .wz-choices { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {

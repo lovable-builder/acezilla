@@ -25,3 +25,4 @@ export * from "./explorer";
 export * from "./media-plan";
 export * from "./ad-economics";
 export * from "./media-analysis";
+export * from "./voice";

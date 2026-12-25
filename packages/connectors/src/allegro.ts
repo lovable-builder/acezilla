@@ -90,6 +90,52 @@ export async function allegroGet(c: AllegroCtx, path: string, params: Record<str
 const amount = (v: any) => Number(v?.amount) || 0;
 const iso = (d: Date) => d.toISOString();
 
+// ---------------- what your buyers say ----------------
+/** One piece of buyer feedback, without the buyer's name or login. */
+export interface AllegroVoice { externalId: string; kind: "rating" | "return"; product: string | null; rating: number | null; positive: boolean | null; body: string; at: string }
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/**
+ * Seller ratings left by buyers in the last `days` (scope allegro:api:ratings). The product is not part of a rating, so
+ * product stays null. rating = the "item as described" score (1-5) when given.
+ */
+export async function loadAllegroRatings(c: AllegroCtx, userId: string, days: number, now = new Date(), maxPages = 5): Promise<AllegroVoice[]> {
+  const from = now.getTime() - days * 86_400_000, out: AllegroVoice[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const res = await allegroGet(c, "/sale/user-ratings", { "user.id": userId, limit: "100", offset: String(page * 100) });
+    const list: any[] = Array.isArray(res?.ratings) ? res.ratings : [];
+    let older = false;
+    for (const r of list) {
+      const at = Date.parse(r?.createdAt);
+      if (!Number.isFinite(at)) continue;
+      if (at < from) { older = true; continue; }
+      const d = Number(r?.rates?.description);
+      out.push({ externalId: `rating:${String(r.id ?? at).slice(0, 100)}`, kind: "rating", product: null, rating: d >= 1 && d <= 5 ? Math.round(d) : null, positive: typeof r?.recommended === "boolean" ? r.recommended : null, body: text(r?.comment, 1000), at: new Date(at).toISOString() });
+    }
+    if (list.length < 100 || older) break;
+  }
+  return out;
+}
+
+/** Customer returns opened in the last `days`, one entry per returned item, with the buyer's reason and comment. */
+export async function loadAllegroReturns(c: AllegroCtx, days: number, now = new Date(), maxPages = 5): Promise<AllegroVoice[]> {
+  const out: AllegroVoice[] = [];
+  for (let page = 0; page < maxPages; page++) {
+    const res = await allegroGet(c, "/order/customer-returns", { limit: "100", offset: String(page * 100), "createdAt.gte": iso(new Date(now.getTime() - days * 86_400_000)) });
+    const list: any[] = Array.isArray(res?.customerReturns) ? res.customerReturns : [];
+    for (const r of list) {
+      const at = Date.parse(r?.createdAt);
+      if (!Number.isFinite(at)) continue;
+      (Array.isArray(r?.items) ? r.items : []).forEach((it: any, i: number) => {
+        const reason = text(it?.reason?.type, 60).toLowerCase().replace(/_/g, " "), comment = text(it?.reason?.userComment, 900);
+        out.push({ externalId: `return:${String(r.id ?? at).slice(0, 90)}:${i}`, kind: "return", product: text(it?.name, 200) || null, rating: null, positive: false, body: [reason, comment].filter(Boolean).join(": "), at: new Date(at).toISOString() });
+      });
+    }
+    if (list.length < 100) break;
+  }
+  return out;
+}
+
 // ---------------- orders ----------------
 export interface SaleLine { orderId: string; buyerId: string | null; offerId: string; name: string; qty: number; unitPrice: number; currency: string | null; at: string }
 const MAX_ORDER_PAGES = 20;

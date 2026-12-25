@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   allegroAuthUrl, allegroGet, AllegroApiError, buildAllegroDataset, chargesAreNegative, classifyFee, decodeAllegroJwt, exchangeAllegroCode, loadAllegroFees,
-  loadAllegroOfferImages, loadAllegroOffers, loadAllegroSales, refreshAllegroToken, salesToOrders, signAllegroState, summarizeFees, verifyAllegroState, ALLEGRO_SCOPES, type FeeEntry,
+  loadAllegroOfferImages, loadAllegroOffers, loadAllegroRatings, loadAllegroReturns, loadAllegroSales, refreshAllegroToken, salesToOrders, signAllegroState, summarizeFees, verifyAllegroState, ALLEGRO_SCOPES, type FeeEntry,
 } from "./allegro";
 
 const json = (b: unknown, status = 200, h: Record<string, string> = {}) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json", ...h } });
@@ -137,4 +137,30 @@ test("offer photos: every photo of an offer is collected, main first, only https
   const r = await loadAllegroOfferImages(ctx(f), [{ ...base, offerId: "o1", imageUrl: "https://a.allegroimg.com/original/1", images: [] }, { ...base, offerId: "o2", imageUrl: "https://a.allegroimg.com/original/9", images: [] }]);
   assert.deepEqual(r[0]!.images, ["https://a.allegroimg.com/original/1", "https://a.allegroimg.com/original/2", "https://a.allegroimg.com/original/3"]);
   assert.deepEqual(r[1]!.images, ["https://a.allegroimg.com/original/9"]);
+});
+
+test("ratings: last N days only, no buyer login kept, description score and recommendation read", async () => {
+  const urls: string[] = [];
+  const f = (async (u: string) => { urls.push(u); return json({ ratings: [
+    { id: "r1", createdAt: "2026-10-20T10:00:00Z", rates: { description: 2, delivery: 5 }, recommended: false, comment: "  Wentylator   buczy ", buyer: { login: "jan_k" } },
+    { id: "r2", createdAt: "2026-10-19T10:00:00Z", rates: {}, recommended: true, comment: "" },
+    { id: "r3", createdAt: "2026-01-01T10:00:00Z", rates: { description: 5 }, recommended: true, comment: "old" },
+  ] }); }) as unknown as typeof fetch;
+  const r = await loadAllegroRatings(ctx(f), "u-1", 90, NOW);
+  assert.equal(r.length, 2);
+  assert.deepEqual(r[0], { externalId: "rating:r1", kind: "rating", product: null, rating: 2, positive: false, body: "Wentylator buczy", at: "2026-10-20T10:00:00.000Z" });
+  assert.equal(r[1]!.rating, null); assert.equal(r[1]!.positive, true);
+  assert.ok(!JSON.stringify(r).includes("jan_k"), "no buyer login");
+  assert.equal(urls.length, 1, "stops when the page is short");
+  assert.match(urls[0]!, /user-ratings\?user\.id=u-1/);
+});
+
+test("returns: one entry per item with reason and comment", async () => {
+  const f = (async () => json({ customerReturns: [
+    { id: "x1", createdAt: "2026-10-18T09:00:00Z", items: [{ name: "Lampa LED", reason: { type: "NOT_AS_DESCRIBED", userComment: "Pilot nie działa" } }, { name: "Pasek", reason: { type: "DONT_LIKE_IT" } }] },
+  ] })) as unknown as typeof fetch;
+  const r = await loadAllegroReturns(ctx(f), 90, NOW);
+  assert.equal(r.length, 2);
+  assert.equal(r[0]!.externalId, "return:x1:0"); assert.equal(r[0]!.product, "Lampa LED"); assert.equal(r[0]!.body, "not as described: Pilot nie działa"); assert.equal(r[0]!.positive, false);
+  assert.equal(r[1]!.body, "dont like it");
 });
