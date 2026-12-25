@@ -1075,3 +1075,46 @@ a.az-hchip { padding: 4px 12px; color: var(--ink); }
 .rd-alerts { display: flex; flex-direction: column; gap: 10px; }
 .rd-alert { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 @media (max-width: 800px) { .rd-row { grid-template-columns: 1fr; } .rd-num { align-items: flex-start; text-align: left; } .rd-actions { justify-content: flex-start; } .rd-run { align-items: flex-start; text-align: left; } }
+
+/* Trend radar dashboard */
+.rd-dash { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.rd-dash > .card { margin: 0; }
+.rd-heat { display: flex; flex-direction: column; gap: 10px; }
+.rd-heat-row { display: grid; grid-template-columns: 150px 1fr auto; grid-template-areas: "name bar num" ". terms terms"; gap: 2px 10px; align-items: center; color: inherit; text-decoration: none; padding: 4px 6px; border-radius: 8px; }
+.rd-heat-row:hover { background: var(--surface2); }
+.rd-heat-name { grid-area: name; font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-heat-bar { grid-area: bar; height: 8px; border-radius: 999px; background: var(--surface2); overflow: hidden; }
+.rd-heat-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+.rd-heat-num { grid-area: num; font-size: 13px; font-weight: 600; }
+.rd-heat-terms { grid-area: terms; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-prep { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rd-prep li { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: start; }
+.rd-prep-date { font-weight: 700; font-size: 13px; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; padding: 3px 6px; text-align: center; }
+.rd-prep-what { font-size: 14px; }
+.rd-filters { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.rd-filters label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink3); }
+.rd-filters select { height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 0 8px; font-size: 13px; max-width: 220px; }
+.rd-filters .rd-check { flex-direction: row; align-items: center; gap: 6px; height: 32px; color: var(--ink2); font-size: 13px; }
+.rd-timing { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--ink2); margin: 6px 0 2px; }
+.rd-when { font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--surface2); color: var(--ink2); }
+.rd-when-now { background: var(--accent); color: var(--surface); }
+.rd-when-upcoming { background: var(--accent-soft); color: var(--accent-ink); }
+.rd-when-late { color: var(--warn); border: 1px solid var(--warn); background: var(--surface); }
+.rd-analysis { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--surface); }
+.rd-analysis > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+.rd-an-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; font-size: 13.5px; color: var(--ink2); }
+.rd-an-grid h4, .rd-brief h4 { margin: 10px 0 4px; font-size: 11px; font-family: var(--mono, ui-monospace, monospace); text-transform: uppercase; letter-spacing: .06em; color: var(--ink3); font-weight: 600; }
+.rd-an-grid p { margin: 0; line-height: 1.45; }
+.rd-an-grid ul, .rd-plain { margin: 0; padding-left: 18px; line-height: 1.5; }
+.rd-plain { font-size: 13.5px; color: var(--ink2); }
+.rd-plain li { margin-bottom: 6px; }
+.rd-verdict { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+.rd-v-go { background: var(--accent); color: var(--surface); }
+.rd-v-test { background: var(--accent-soft); color: var(--accent-ink); }
+.rd-v-skip { background: var(--surface2); color: var(--ink3); }
+.rd-brief { margin-bottom: 10px; }
+.rd-headline { font-size: 17px; font-weight: 600; color: var(--ink); margin: 0 0 6px; line-height: 1.4; }
+.rd-brief-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.rd-theme { margin-bottom: 10px; font-size: 13.5px; }
+.rd-theme p { margin: 2px 0; color: var(--ink2); line-height: 1.45; }
+@media (max-width: 900px) { .rd-dash, .rd-an-grid, .rd-brief-grid { grid-template-columns: 1fr; } }

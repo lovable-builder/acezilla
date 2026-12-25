@@ -36,7 +36,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
 
 /** Words and brands the workspace already watches: they are not news to the radar. */
-async function watchedTerms(admin: SupabaseClient, ws: string): Promise<{ watched: Set<string>; niches: string[] }> {
+export async function watchedTerms(admin: SupabaseClient, ws: string): Promise<{ watched: Set<string>; niches: string[] }> {
   const [{ data: kw }, { data: cats }, { data: brands }] = await Promise.all([
     admin.from("keyword_check").select("keyword").eq("workspace_id", ws).eq("tracked", true),
     admin.from("categories").select("name,keywords").eq("workspace_id", ws),

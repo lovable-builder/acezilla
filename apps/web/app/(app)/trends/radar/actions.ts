@@ -3,7 +3,11 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
-import { runRadar, scoreRadar } from "@/lib/radar";
+import { runRadar, scoreRadar, watchedTerms } from "@/lib/radar";
+import { RADAR_ANALYSIS_SCHEMA, RADAR_ANALYSIS_SYSTEM, RADAR_BRIEF_SCHEMA, RADAR_BRIEF_SYSTEM, buildRadarAnalysisPrompt, buildRadarBriefPrompt, parseRadarAnalysis, parseRadarBrief, radarTiming, type RiseShape } from "@acezilla/models";
+import type { JsonSchema } from "@acezilla/llm";
+import { getLlm } from "@/lib/llm";
+import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { checkKeyword, setTracked } from "../explore/actions";
 
 type R = { ok: true; message?: string; href?: string } | { ok: false; message: string };
@@ -50,4 +54,53 @@ export async function runRadarNow(): Promise<R> {
     after(async () => { await runRadar(createAdminClient(), [workspace.id], 270000); });
     return { ok: true, message: "Started. New finds appear in about 3 minutes; reload the page then." };
   } catch (e) { return fail(e, "Could not start the radar"); }
+}
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** AI analysis of one find for selling and content: verdict, buyers, timing, sourcing, titles, video ideas, bundle, risks. */
+export async function analyseRadarTerm(term: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const { data: r } = await admin.from("radar_term").select("term,en,product_category,fits,level,best_growth,breakout,windows,shape").eq("workspace_id", workspace.id).eq("term", term).maybeSingle();
+    if (!r) return { ok: false, message: "Unknown term" };
+    if (!(await takeAiQuota(workspace.id, "market"))) return { ok: false, message: "Today's AI limit is reached. Try again tomorrow." };
+    const shape = (r.shape as RiseShape | null) ?? null;
+    const today = todayIso();
+    const { niches } = await watchedTerms(admin, workspace.id);
+    try {
+      const analysis = await getLlm().generateJson({
+        system: RADAR_ANALYSIS_SYSTEM, schema: RADAR_ANALYSIS_SCHEMA as unknown as JsonSchema, maxOutputTokens: 3000, temperature: 0.3, validate: parseRadarAnalysis,
+        user: buildRadarAnalysisPrompt({ term: r.term as string, en: (r.en as string | null) ?? null, category: (r.product_category as string | null) ?? null, fitsShop: (r.fits as boolean | null) ?? null, level: r.level as string, growthPct: Number(r.best_growth), breakout: !!r.breakout, windows: (r.windows as string[]) ?? [], shape: shape ? { kind: shape.kind, growthPct: shape.growthPct, vsNormal: shape.vsNormal, yoyPct: shape.yoyPct, peakMonth: shape.peakMonth } : null, timing: radarTiming(shape, today), today, sellerNiches: niches }),
+      });
+      await admin.from("radar_term").update({ analysis, analysis_at: new Date().toISOString() }).eq("workspace_id", workspace.id).eq("term", term);
+    } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
+    revalidatePath("/trends/radar");
+    return { ok: true };
+  } catch (e) { return fail(e, "Could not analyse it"); }
+}
+
+/** AI market summary over the strongest product finds: themes, what to prepare and when, content ideas, warnings. */
+export async function writeRadarBrief(): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const { data } = await admin.from("radar_term").select("term,en,product_category,fits,level,best_growth,breakout,shape").eq("workspace_id", workspace.id).eq("product", true).neq("status", "ignored").neq("level", "quiet").order("rank", { ascending: false }).limit(60);
+    if (!data?.length) return { ok: false, message: "No product finds yet. Run the radar first." };
+    if (!(await takeAiQuota(workspace.id, "market"))) return { ok: false, message: "Today's AI limit is reached. Try again tomorrow." };
+    const today = todayIso();
+    const finds = data.map((r) => {
+      const shape = (r.shape as RiseShape | null) ?? null;
+      const t = radarTiming(shape, today);
+      return { term: r.term, en: r.en, category: r.product_category, fitsShop: r.fits, level: r.level, growthPct: r.best_growth, breakout: r.breakout, trendKind: shape?.kind ?? "history not read yet", timing: { kind: t.kind, peak: t.peak, stockBy: t.stockBy, contentFrom: t.contentFrom, adsFrom: t.adsFrom } };
+    });
+    const { niches } = await watchedTerms(admin, workspace.id);
+    try {
+      const brief = await getLlm().generateJson({ system: RADAR_BRIEF_SYSTEM, user: buildRadarBriefPrompt(finds, niches, today), schema: RADAR_BRIEF_SCHEMA as unknown as JsonSchema, maxOutputTokens: 4000, temperature: 0.3, validate: parseRadarBrief });
+      await admin.from("radar_brief").insert({ workspace_id: workspace.id, brief });
+    } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
+    revalidatePath("/trends/radar");
+    return { ok: true };
+  } catch (e) { return fail(e, "Could not write the summary"); }
 }

@@ -29,3 +29,4 @@ export * from "./voice";
 export * from "./weather";
 export * from "./price-watch";
 export * from "./radar";
+export * from "./radar-plan";
