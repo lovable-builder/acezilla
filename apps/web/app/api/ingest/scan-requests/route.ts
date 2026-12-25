@@ -9,7 +9,7 @@ const BATCH = 6;
 type QueueRow = { id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string };
 
 /**
- * What you searched in the Keyword explorer (no niche) goes before the background niche scans, oldest first within each.
+ * What you searched in Market research (no niche) goes before the background niche scans, oldest first within each.
  * The batch is then ordered round-robin across sites, so the scanner can move to another site quickly instead of waiting
  * out the polite pause between two pages of the same site.
  */

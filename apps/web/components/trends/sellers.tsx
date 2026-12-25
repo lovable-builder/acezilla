@@ -4,7 +4,7 @@ import { int, money } from "@/lib/format";
 
 /** One line per product: picture, title linked to the listing, pieces, price, rating. Pieces, never money, lead the row. */
 export function SellerList({ rows, currency, showKeyword = true }: { rows: SellerRow[]; currency: string; showKeyword?: boolean }) {
-  if (!rows.length) return <p className="muted">Nothing scanned yet. Open Connections › Market scanner, tick a few keywords and press Scan.</p>;
+  if (!rows.length) return <p className="muted">Nothing scanned yet. Search a keyword in Market research, or press “Scan what’s missing” on its Niches tab.</p>;
   return (
     <ol className="sellers">
       {rows.map((r, i) => (

@@ -13,22 +13,27 @@ import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
+import { CompetitorsTab, NichesTab } from "@/components/trends/research-tabs";
 
-export const metadata = { title: "Keyword explorer · acezilla" };
+export const metadata = { title: "Market research · acezilla" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string; m?: string }> }) {
-  const { k, m: tab } = await searchParams;
+export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string; m?: string; tab?: string; w?: string }> }) {
+  const { k, m: tab, tab: view0, w } = await searchParams;
+  const view = view0 === "competitors" || view0 === "niches" ? view0 : "keywords";
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
+  const { data: queueRows } = await supabase.from("scan_request").select("status").eq("workspace_id", current.id).in("status", ["pending", "claimed", "failed"]).limit(2000);
+  const waiting = (queueRows ?? []).filter((r) => r.status !== "failed").length;
+  const failed = (queueRows ?? []).length - waiting;
   const { data: checks } = await supabase.from("keyword_check").select("id,keyword,demand,verdict,checked_at,tracked").eq("workspace_id", current.id).order("checked_at", { ascending: false }).limit(80);
   const list = checks ?? [];
   const sel = list.find((c) => c.id === k) ?? (k ? undefined : list[0]);
   const cats = await ensureCategories(supabase, current.id);
 
   let detail: React.ReactNode = null;
-  if (sel) {
+  if (sel && view === "keywords") {
     const keyword = sel.keyword as string;
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
@@ -176,22 +181,34 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     );
   }
 
+  const tabs = [["keywords", "Keywords", "/trends/explore?tab=keywords"], ["competitors", "Competitors", "/trends/explore?tab=competitors"], ["niches", "Niches", "/trends/explore?tab=niches"]] as const;
   return (
     <>
       <header className="az-pagehead">
         <div>
-          <h1 className="page">Keyword explorer</h1>
-          <p className="sub">Type any keyword to see if it has potential in Poland: 5 years of Google demand and seasonality right away, then real sales on Allegro, AliExpress and Amazon.pl and running Meta ads from your scanner, then an AI verdict.</p>
+          <div className="eyebrow">Intelligence</div>
+          <h1 className="page">Market research</h1>
+          <p className="sub">One place to search Poland. Type a product keyword to see 5 years of Google demand, real sales on Allegro, AliExpress and Amazon.pl, who advertises on Meta, TikTok and Google, then an AI verdict. Type a competitor&apos;s website to see its ads.</p>
         </div>
+        <Link href="/connections/scanner" className="btn btn-sm btn-ghost">{waiting || failed ? <span className="tabnum">Scanner: {int(waiting)} waiting{failed ? ` · ${int(failed)} failed` : ""}</span> : "Scanner"}</Link>
       </header>
       <Suspense fallback={null}><KeywordSearchFromUrl /></Suspense>
-      <KeywordRail selected={(sel?.id as string | undefined) ?? null} items={[...list].sort((a, b) => Number(!!b.tracked) - Number(!!a.tracked)).map((c) => ({ id: c.id as string, keyword: c.keyword as string, score: (c.verdict as { score?: number } | null)?.score ?? null, tracked: !!c.tracked, ago: ago(c.checked_at as string) }))} />
-      {detail ?? (
-        <section className="card az-empty">
-          <h3>Start with one of your niche keywords</h3>
-          <p className="muted">Each check shows Google demand at once; the marketplace scans follow in your Chrome within a minute or two.</p>
-          <div className="az-tagcloud">{cats.flatMap((c) => c.keywords).slice(0, 16).map((k) => <Link key={k} href={`/trends/explore?q=${encodeURIComponent(k)}`} className="az-tagchip"><b>{k}</b></Link>)}</div>
-        </section>
+      <div className="az-seg" role="tablist" aria-label="Research view">
+        {tabs.map(([id, label, href]) => <Link key={id} href={href} role="tab" aria-selected={view === id} className={view === id ? "on" : ""} scroll={false}>{label}</Link>)}
+      </div>
+      {view === "competitors" ? <CompetitorsTab supabase={supabase} ws={current.id} selected={w ?? null} />
+        : view === "niches" ? <NichesTab supabase={supabase} ws={current.id} cats={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} canWrite />
+        : (
+        <>
+          <KeywordRail selected={(sel?.id as string | undefined) ?? null} items={[...list].sort((a, b) => Number(!!b.tracked) - Number(!!a.tracked)).map((c) => ({ id: c.id as string, keyword: c.keyword as string, score: (c.verdict as { score?: number } | null)?.score ?? null, tracked: !!c.tracked, ago: ago(c.checked_at as string) }))} />
+          {detail ?? (
+            <section className="card az-empty">
+              <h3>Start with one of your niche keywords</h3>
+              <p className="muted">Each check shows Google demand at once; the marketplace scans follow in your Chrome within a minute or two.</p>
+              <div className="az-tagcloud">{cats.flatMap((c) => c.keywords).slice(0, 16).map((kw) => <Link key={kw} href={`/trends/explore?q=${encodeURIComponent(kw)}`} className="az-tagchip"><b>{kw}</b></Link>)}</div>
+            </section>
+          )}
+        </>
       )}
     </>
   );

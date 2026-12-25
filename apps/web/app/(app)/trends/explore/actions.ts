@@ -10,6 +10,7 @@ import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
+import { asDomain, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
 
 /** With TikTok API keys set, TikTok scans are answered on the server right after the response instead of waiting for Chrome. */
 const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
@@ -175,4 +176,52 @@ export async function deleteChecks(target: { ids: string[] } | { untracked: true
     revalidatePath("/trends/explore"); revalidatePath("/trends/ads"); revalidatePath("/trends/best-sellers");
     return { ok: true, message: `Deleted ${list.length}` };
   } catch (e) { return fail(e, "Could not delete"); }
+}
+
+const MAX_WAITING = 40;
+async function queueRows(ws: string, rows: { keyword: string; marketplace: string; category_id: string | null }[]): Promise<{ queued: number; full: boolean }> {
+  const admin = createAdminClient();
+  const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", ws).in("status", ["pending", "claimed"]);
+  const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+  const room = Math.max(0, MAX_WAITING - (waiting ?? []).length);
+  const fresh = rows.filter((r) => !busy.has(`${r.marketplace}|${r.keyword.toLowerCase()}`)).slice(0, room).map((r) => ({ ...r, workspace_id: ws }));
+  if (fresh.length) { const { error } = await admin.from("scan_request").insert(fresh); if (error) throw new Error(error.message); tiktokNow(ws, fresh); }
+  return { queued: fresh.length, full: room < rows.length };
+}
+
+/**
+ * A competitor looked up by website, no keyword needed: Google Ads Transparency by domain, the Meta Ad Library for ads that
+ * mention the website, the TikTok Ad Library by the brand name in the domain.
+ */
+export async function checkWebsite(raw: string, libraries: string[]): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const domain = asDomain(raw);
+    if (!domain) return { ok: false, message: "Type a website like lampy.pl." };
+    const libs = WEBSITE_LIBRARIES.filter((l) => libraries.includes(l));
+    if (!libs.length) return { ok: false, message: "Tick at least one ad library." };
+    await queueRows(workspace.id, libs.map((l: WebsiteLibrary) => ({ keyword: termFor(l, domain), marketplace: l, category_id: null })));
+    revalidatePath("/trends/explore");
+    return { ok: true, id: domain };
+  } catch (e) { return fail(e, "Could not look up the website"); }
+}
+
+/** Queues every niche keyword on every source it has not been scanned on in the last 14 days. */
+export async function scanNicheMissing(categoryId: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const cats = await ensureCategories(admin, workspace.id);
+    const cat = cats.find((c) => c.id === categoryId);
+    if (!cat) return { ok: false, message: "That niche no longer exists." };
+    const since = new Date(Date.now() - STALE_DAYS * 86400e3).toISOString();
+    const kws = cat.keywords.map((k) => normKeyword(k)).filter((k) => k.length >= 2);
+    const { data: fresh } = await admin.from("market_snapshot").select("keyword,marketplace").eq("workspace_id", workspace.id).gte("scanned_at", since).in("marketplace", [...NICHE_SOURCES]).limit(5000);
+    const have = new Set((fresh ?? []).map((r) => `${r.marketplace}|${String(r.keyword).toLowerCase()}`));
+    const rows = kws.flatMap((keyword) => NICHE_SOURCES.filter((m) => !have.has(`${m}|${keyword}`)).map((marketplace) => ({ keyword, marketplace, category_id: cat.id })));
+    if (!rows.length) return { ok: true, message: "Everything in this niche is fresh." };
+    const r = await queueRows(workspace.id, rows);
+    revalidatePath("/trends/explore");
+    return { ok: true, message: r.queued ? `${r.queued} scan${r.queued === 1 ? "" : "s"} queued${r.full ? "; the queue is full, press again when it empties" : ""}.` : "Those scans are already waiting." };
+  } catch (e) { return fail(e, "Could not queue the niche"); }
 }

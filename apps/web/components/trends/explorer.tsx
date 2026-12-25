@@ -2,30 +2,51 @@
 import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
-import { checkKeyword, deleteCheck, deleteScans, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { checkKeyword, checkWebsite, deleteCheck, deleteScans, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
   { id: "allegro", label: "Allegro" },
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
-  { id: "meta_ads", label: "Meta ads in Poland" },
-  { id: "tiktok_ads", label: "TikTok ads in Poland" },
-  { id: "google_search", label: "Google search ads (who bids on it)" },
+  { id: "meta_ads", label: "Meta ads" },
+  { id: "tiktok_ads", label: "TikTok ads" },
+  { id: "google_search", label: "Google search ads" },
+];
+const LIBRARIES = [
+  { id: "google_ads", label: "Google Ads Transparency" },
+  { id: "meta_ads", label: "Meta Ad Library" },
+  { id: "tiktok_ads", label: "TikTok Ad Library" },
 ];
 
+/**
+ * The one search box of Market research. A product keyword checks demand and scans the marketplaces and ad libraries; a
+ * website (lampy.pl) looks that competitor up on the Google, Meta and TikTok ad libraries. It tells which one you typed.
+ */
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
-  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads"]);
+  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads", "tiktok_ads", "google_search"]);
+  const [libs, setLibs] = useState<string[]>(LIBRARIES.map((l) => l.id));
   // Remember which sites you like to scan.
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);
   const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem("az-scan-markets", JSON.stringify(next)); } catch { /* ignore */ } return next; });
+  const toggleLib = (id: string, on: boolean) => setLibs((s) => (on ? [...new Set([...s, id])] : s.filter((x) => x !== id)));
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
+  const site = looksLikeWebsite(q);
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
     start(async () => {
+      if (site) {
+        const r = await checkWebsite(q, libs);
+        if (!r.ok) { setMsg(r.message); return; }
+        wakeScanner();
+        router.push(`/trends/explore?tab=competitors&w=${encodeURIComponent(r.id ?? "")}`);
+        router.refresh();
+        return;
+      }
       const r = await checkKeyword(q, markets);
       if (!r.ok) { setMsg(r.message); return; }
       if (markets.length) wakeScanner();
@@ -37,17 +58,33 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
     <form onSubmit={go} className="az-search">
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type any product keyword, e.g. wentylator sufitowy z pilotem" aria-label="Keyword" maxLength={80} autoFocus />
-        <button className="btn" disabled={pending || q.trim().length < 2}>{pending ? "Reading 5 years of Google…" : "Check potential"}</button>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword (wentylator sufitowy) or a competitor website (lampy.pl)" aria-label="Keyword or website" maxLength={80} autoFocus />
+        <span className={`mr-kind${q.trim().length >= 2 ? " on" : ""}`} aria-live="polite">{q.trim().length < 2 ? "" : site ? "Website" : "Keyword"}</span>
+        <button className="btn" disabled={pending || q.trim().length < 2 || (site ? !libs.length : false)}>{pending ? (site ? "Queuing…" : "Reading 5 years of Google…") : site ? "Find their ads" : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
-        <span className="muted">Also scan:</span>
-        {MARKETS.map((m) => (
-          <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>
-        ))}
+        <span className="muted">{site ? "Look up on:" : "Also scan:"}</span>
+        {site
+          ? LIBRARIES.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={libs.includes(m.id)} onChange={(e) => toggleLib(m.id, e.target.checked)} />{m.label}</label>)
+          : MARKETS.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
       </div>
       {msg && <p className="flash flash-err" role="alert">{msg}</p>}
     </form>
+  );
+}
+
+/** "Scan what's missing" for one niche. */
+export function ScanNicheButton({ id, missing }: { id: string; missing: number }) {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const router = useRouter();
+  return (
+    <span className="inline-actions">
+      <button className="btn btn-sm" disabled={pending || missing === 0} onClick={() => start(async () => { const r = await scanNicheMissing(id); setMsg(r.ok ? r.message ?? null : r.message); wakeScanner(); router.refresh(); })}>
+        {pending ? "Queuing…" : missing === 0 ? "All fresh" : `Scan what's missing (${missing})`}
+      </button>
+      {msg && <span className="muted" role="status">{msg}</span>}
+    </span>
   );
 }
 

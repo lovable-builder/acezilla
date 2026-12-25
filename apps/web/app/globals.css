@@ -1038,3 +1038,8 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .wz-tick.on { border-color: var(--accent); background: var(--accent-soft); }
 .wz-tick span { margin-left: auto; font-size: 12px; }
 @media (max-width: 640px) { .wz-pick { grid-template-columns: minmax(0, 1fr); } }
+
+/* Market research: the one search box says whether it read a keyword or a website. */
+.mr-kind { font: 500 11px var(--font-mono), monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+.mr-kind.on { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); }
+a.az-hchip { padding: 4px 12px; color: var(--ink); }

@@ -6,11 +6,10 @@ export interface NavGroup { label: string; items: NavItem[] }
 export const NAV: NavGroup[] = [
   { label: "Intelligence", items: [
     { href: "/dashboard", name: "Overview", icon: "home" },
-    { href: "/trends/explore", name: "Keyword explorer", icon: "search" },
+    { href: "/trends/explore", name: "Market research", icon: "search" },
     { href: "/trends", name: "Trends", icon: "trend", needsData: true },
     { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
     { href: "/trends/ads", name: "Competitor ads", icon: "target" },
-    { href: "/connections/scanner", name: "Market scanner", icon: "radar" },
   ] },
   { label: "Growth", items: [
     { href: "/seo", name: "SEO & AI search", icon: "globe", needsData: true },
@@ -22,6 +21,7 @@ export const NAV: NavGroup[] = [
   ] },
   { label: "Setup", items: [
     { href: "/connections", name: "Connections", icon: "plug" },
+    { href: "/connections/scanner", name: "Scanner", icon: "radar" },
     { href: "/setup", name: "Categories", icon: "tag" },
     { href: "/strategy", name: "Money", icon: "coins" },
     { href: "/workspace", name: "Workspace", icon: "users" },

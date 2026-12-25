@@ -6,6 +6,7 @@ import { requireWriter } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { createScannerToken } from "@/lib/scanner";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
+import { asDomain } from "@/lib/domain";
 
 type TokenResult = { ok: true; token: string } | { ok: false; error: string };
 type Result = { ok: true; queued: number } | { ok: false; error: string };
@@ -33,13 +34,7 @@ export async function revokeScannerTokens(): Promise<{ ok: boolean }> {
 const MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "google_ads", "google_search", "tiktok", "tiktok_ads"] as const;
 /** categoryId may be empty: the search is then not tied to a niche (a competitor looked up in general). */
 export interface ScanItem { keyword: string; categoryId: string; marketplace: (typeof MARKETS)[number] }
-/** "https://www.Lampy.pl/sklep" -> "lampy.pl"; anything that is not a plain domain -> null. */
-const asDomain = (s: string) => { const d = s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0] ?? ""; return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d) ? d : null; };
 const TIKTOK_KEYWORD = "Trending hashtags in Poland";
-const SECOND_LEVEL = new Set(["com", "co", "net", "org", "edu", "gov", "biz", "info"]);
-/** The brand inside a domain: "lampy.pl" -> "lampy", "sklep.rofhaus.com.pl" -> "rofhaus". TikTok searches advertisers by name. */
-const brandOf = (domain: string) => { const l = domain.split("."); const i = l.length >= 3 && SECOND_LEVEL.has(l[l.length - 2]!) ? l.length - 3 : l.length - 2; return l[Math.max(0, i)] ?? domain; };
-
 /** Queues exactly the searches the person ticked. The browser scanner picks them up while Chrome is open. */
 export async function requestScan(items: ScanItem[]): Promise<Result> {
   try {
@@ -75,20 +70,6 @@ export async function requestScan(items: ScanItem[]): Promise<Result> {
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not queue the scan" }; }
 }
 
-export type AdLibrary = "google_ads" | "meta_ads" | "tiktok_ads";
-/**
- * Looks a competitor up by website on every ticked ad library, without a keyword: Google Ads Transparency by domain, the
- * Meta Ad Library for ads that mention the website, and the TikTok Ad Library by advertiser name (the brand in the domain).
- * The niche is optional.
- */
-export async function requestWebsiteScan(sites: string[], libraries: AdLibrary[], categoryId = ""): Promise<Result> {
-  const domains = [...new Set(sites.map(asDomain).filter((d): d is string => !!d))].slice(0, 10);
-  if (!domains.length) return { ok: false, error: "Type a website like lampy.pl." };
-  const libs = libraries.filter((l) => l === "google_ads" || l === "meta_ads" || l === "tiktok_ads");
-  if (!libs.length) return { ok: false, error: "Tick at least one ad library." };
-  return requestScan(domains.flatMap((d) => libs.map((marketplace) => ({ keyword: marketplace === "tiktok_ads" ? brandOf(d) : d, categoryId, marketplace }))));
-}
-
 /**
  * Clears the request list. "waiting" cancels searches not finished yet (the scanner stops picking them up), "finished"
  * clears done and failed ones, "all" both. Scan results already stored are kept.
@@ -102,4 +83,17 @@ export async function clearScanRequests(which: "waiting" | "finished" | "all"): 
     revalidatePath("/connections/scanner");
     return { ok: true, removed: (data ?? []).length };
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not clear the requests" }; }
+}
+
+/** One request: "retry" puts a failed or stuck search back in the queue, "cancel" removes it. Stored results are kept. */
+export async function changeScanRequest(id: string, what: "retry" | "cancel"): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    if (what === "cancel") await admin.from("scan_request").delete().eq("workspace_id", workspace.id).eq("id", id);
+    else await admin.from("scan_request").update({ status: "pending", error: null, claimed_at: null, started_at: null, completed_at: null }).eq("workspace_id", workspace.id).eq("id", id);
+    revalidatePath("/connections/scanner");
+    revalidatePath("/trends/explore");
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not change the request" }; }
 }
