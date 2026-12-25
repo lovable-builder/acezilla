@@ -6,7 +6,7 @@ const POLL_MIN = 1 // a cheap check; the acezilla page also wakes the scanner th
 const GAP_MS = [20000, 40000] // pause between two searches on the SAME site
 const SWITCH_MS = [2000, 5000] // pause when the next search is on a different site
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
-const DAY_CAP = 40
+const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
 const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums (Elektroda, Wykop, Reddit)', ceneo: 'Ceneo' }
 
@@ -48,21 +48,21 @@ async function poll() {
     const st = await get(['cooldownUntil', 'day'])
     if (st.cooldownUntil && st.cooldownUntil > Date.now()) return status(`Paused after a block signal until ${new Date(st.cooldownUntil).toLocaleTimeString()}`)
     const today = new Date().toISOString().slice(0, 10)
-    let day = st.day && st.day.date === today ? st.day : { date: today, count: 0 }
+    let day = st.day && st.day.date === today && st.day.bySite ? st.day : { date: today, bySite: {} }
     const { requests, more } = await api('/api/ingest/scan-requests')
     if (!requests.length) return status('Nothing waiting')
     // The server hands out a few at a time: come straight back for the rest.
     if (more) again = true
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i]
-      if (day.count >= DAY_CAP) { await report(r.id, false, 'Daily limit reached, try tomorrow'); continue }
+      if ((day.bySite[r.marketplace] || 0) >= DAY_CAP) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace}: today's ${DAY_CAP} scans on this site are used up (it keeps the scanner looking like a person). Other sites still work; this one resets at midnight UTC.`); continue }
       // Slow on the same site (like a person), quick when switching to another site.
       const since = Date.now() - (lastAt[r.marketplace] || 0)
       const gap = rand(GAP_MS)
       await set({ current: { keyword: r.keyword, marketplace: r.marketplace, at: Date.now(), waitUntil: since < gap ? Date.now() + gap - since : null } })
       if (since < gap) await sleep(gap - since)
       else if (i > 0) await sleep(rand(SWITCH_MS))
-      day.count++
+      day.bySite[r.marketplace] = (day.bySite[r.marketplace] || 0) + 1
       await set({ day, current: { keyword: r.keyword, marketplace: r.marketplace, at: Date.now(), waitUntil: null } })
       await status(`Scanning "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}…`)
       started(r.id)
