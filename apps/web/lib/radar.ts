@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ALERT_LEVELS, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, RADAR_CATEGORIES, RADAR_WINDOWS, aggregateHits, buildClassifyPrompt, classifyRise, parseClassify,
-  radarLevel, radarRank, type RadarWindow, type RiseShape, type RisingHit,
+  radarLevel, radarRank, type RadarWindow, type RiseShape, type RisingHit, type TermHits,
 } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
@@ -73,7 +73,7 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
     .filter((t) => !watched.has(t.term));
   if (!agg.length) return { stored: rows.size, terms: 0, classified: 0, shaped: 0, alerts: 0 };
 
-  const { data: known } = await admin.from("radar_term").select("term,first_seen,classified,product,fits,shape,shape_at,status,alerted_at").eq("workspace_id", ws).in("term", agg.map((t) => t.term));
+  const { data: known } = await admin.from("radar_term").select("term,first_seen,classified,product,fits,shape,shape_at,status,alerted_at,level").eq("workspace_id", ws).in("term", agg.map((t) => t.term));
   const byTerm = new Map((known ?? []).map((k) => [k.term as string, k]));
   await admin.from("radar_term").upsert(agg.map((t) => ({
     workspace_id: ws, term: t.term, first_seen: (byTerm.get(t.term)?.first_seen as string | undefined) ?? t.lastSeen, last_seen: t.lastSeen,
@@ -101,7 +101,12 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
   // 4. 5-year shape for the strongest products: new, seasonal or cooling.
   let shaped = 0;
   const stale = (at: unknown) => !at || Date.now() - new Date(String(at)).getTime() > SHAPE_FRESH_DAYS * 86400e3;
-  const needShape = agg.filter((t) => byTerm.get(t.term)?.product === true && stale(byTerm.get(t.term)?.shape_at)).sort((a, b) => b.bestGrowth - a.bestGrowth).slice(0, SHAPES_PER_RUN);
+  // Alerts first (Breaking out, then Spike, then Rising), then the biggest growth.
+  const alertOrder = (t: TermHits) => { const i = (ALERT_LEVELS as readonly string[]).indexOf(String(byTerm.get(t.term)?.level ?? "")); return i < 0 ? ALERT_LEVELS.length : i; };
+  const needShape = agg
+    .filter((t) => byTerm.get(t.term)?.product === true && stale(byTerm.get(t.term)?.shape_at))
+    .sort((a, b) => alertOrder(a) - alertOrder(b) || b.bestGrowth - a.bestGrowth)
+    .slice(0, SHAPES_PER_RUN);
   for (const t of needShape) {
     if (Date.now() > deadline - 15000) break;
     const series = await googleTrends5y(t.term);
