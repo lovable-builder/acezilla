@@ -62,6 +62,16 @@ test("something far above its usual level is new", () => {
   assert.ok((s.yoyPct ?? 0) > 100);
 });
 
+test("a seasonal item that grew in past years but is flat on last year stays seasonal", () => {
+  // Three small years, then a big year; this year is only a little above last year.
+  const years = [...seasonalYear(48, 5, 20), ...seasonalYear(48, 5, 20), ...seasonalYear(48, 5, 20), ...seasonalYear(48, 10, 80)];
+  const now = seasonalYear(48, 10, 84).slice(0, 51);
+  const s = classifyRise(weekly([...years, ...now]));
+  assert.ok((s.vsNormal ?? 0) >= 1.5);
+  assert.ok((s.yoyPct ?? 0) < 30);
+  assert.equal(s.kind, "seasonal");
+});
+
 test("a spike that fell back is cooling, a quiet line is flat, short history is unknown", () => {
   assert.equal(classifyRise(weekly([...Array.from({ length: 30 }, () => 5), 10, 80, 100, 30, 10])).kind, "cooling");
   assert.equal(classifyRise(weekly(Array.from({ length: 120 }, () => 20))).kind, "flat");

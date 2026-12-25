@@ -135,7 +135,9 @@ export function classifyRise(series: Map<string, number>): RiseShape {
   let kind: RiseKind;
   if (recentPeak >= 20 && lastWeek < recentPeak * 0.5) kind = "cooling";
   else if ((growthPct ?? 0) < 25 && (vsNormal === null || vsNormal < 1.5)) kind = "flat";
-  else if (vsNormal === null || vsNormal >= 1.5) kind = "new";
+  // New = above its normal level for these weeks AND clearly above the same weeks last year.
+  // A seasonal item only a few % up on last year (Christmas tree stands in December) stays seasonal.
+  else if ((vsNormal === null || vsNormal >= 1.5) && (yoyPct === null || yoyPct >= 30)) kind = "new";
   else kind = "seasonal";
   return { kind, growthPct, vsNormal, yoyPct, peakMonth, points };
 }
