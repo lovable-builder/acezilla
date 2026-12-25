@@ -8,7 +8,7 @@
  *   TACOS = ad spend ÷ all sales (ad sales + sales you make without ads)
  *   Break-even CPC = price × conversion rate × margin  (pay more per click than this and every sale loses money)
  */
-import { CHANNEL_NAME, type AdChannel, type BudgetPlan, type PlanSignals } from "./media-plan";
+import { CHANNEL_NAME, DESTINATION, type AdChannel, type BudgetPlan, type PlanSignals } from "./media-plan";
 
 export interface ProductEconomics {
   /** Products you would advertise in this niche or for this keyword. */
@@ -211,8 +211,18 @@ export interface AdForecast {
   target: { acos: number; roas: number; cpa: number };
   catalog: { products: number; clicksToJudge: number; costToJudge: number; productsCovered: number; budgetForAll: number; clicksPerProduct: number };
   goal: { sales: number; orders: number; clicks: number; spend: number; affordable: boolean } | null;
+  /**
+   * Ads to people who already visited your website, paid from the money the plan leaves unspent. Rule of thumb: visitors who
+   * come back convert about 3× as often, and their clicks cost about 20% less. null when the plan sends nobody to the website.
+   */
+  remarketing: { visitors: number; spend: number; clicks: number; orders: number; sales: number; profit: number; ready: boolean; fromHeld: boolean } | null;
   notes: string[];
 }
+
+/** The fewest website visitors a month for a remarketing audience worth paying for (Google and Meta can show ads from about 100, but results are noise below this). */
+export const REMARKETING_MIN_VISITORS = 1000;
+/** Remarketing starts at 10 PLN a day: less does not reach the audience often enough. */
+export const REMARKETING_MIN_DAILY = 10;
 
 const round = (n: number, d = 0) => { const f = 10 ** d; return Math.round(n * f) / f; };
 
@@ -331,8 +341,36 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
     goal = { sales: round(econ.goalMonthly), orders: round(gOrders, 1), clicks: Math.round(gClicks), spend: round(gSpend, -1), affordable: gSpend <= econ.goalMonthly * margin };
   }
 
+  // Remarketing: people your website ads bring in, shown ads again. Paid only from money the plan does not spend elsewhere.
+  let remarketing: AdForecast["remarketing"] = null;
+  const later: string[] = [];
+  const web = lines.filter((l) => l.spend > 0 && DESTINATION[l.channel] === "website");
+  if (web.length) {
+    const visitors = Math.round(sum(web.map((l) => l.clicks)));
+    const wSpend = sum(web.map((l) => l.spend)), wClicks = sum(web.map((l) => l.clicks)), wOrders = sum(web.map((l) => l.orders));
+    const rCpc = (wClicks > 0 ? wSpend / wClicks : 1) * 0.8, rCr = Math.min(0.1, (wClicks > 0 ? wOrders / wClicks : 0.01) * 3);
+    const ready = visitors >= REMARKETING_MIN_VISITORS && stockShare === 1;
+    const want = Math.max(REMARKETING_MIN_DAILY * 30, wSpend * 0.15);
+    const rSpend = ready ? round(Math.min(want, total.held), -1) : 0;
+    // Each visitor can be won back once: at most 4% of the month's visitors buy through remarketing.
+    const rClicks = Math.round(rSpend / Math.max(rCpc, 0.01));
+    const rOrders = round(Math.min(rClicks * rCr, visitors * 0.04), 1);
+    const wMargin = mOf(web[0]!.channel);
+    remarketing = { visitors, spend: rSpend, clicks: rClicks, orders: rOrders, sales: round(rOrders * price), profit: round(rOrders * price * wMargin - rSpend), ready, fromHeld: rSpend > 0 };
+    if (stockShare < 1) later.push(`Remarketing waits: your stock already limits the sales.`);
+    else if (!ready) later.push(`Remarketing (ads to people who already visited your website) waits: these ads bring about ${int(visitors)} visitors a month, and an audience is worth paying for from about ${int(REMARKETING_MIN_VISITORS)}. Switch it on once the website gets that many.`);
+    else if (rSpend >= REMARKETING_MIN_DAILY * 30) later.push(`Remarketing: ${money(rSpend)} of the unspent money shows ads again to the ${int(visitors)} visitors your website ads bring (about ${REMARKETING_MIN_DAILY}+ ${currency} a day on Google display and Meta). Returning visitors buy about 3× as often: about ${Math.round(rOrders)} extra orders. This is on top of the totals above.`);
+    else later.push(`Remarketing would pay here, but the plan spends almost all of the budget: it needs at least ${money(REMARKETING_MIN_DAILY * 30)} a month (${REMARKETING_MIN_DAILY} ${currency} a day) on top.`);
+  }
+
   const cut = lines.filter((l) => l.verdict === "cut");
   for (const l of lines.filter((x) => x.verdict === "test")) notes.push(`${CHANNEL_NAME[l.channel]} gets a capped test of ${money(l.spend)}: at the estimated rates a sale costs a little more than your limit there, and two weeks of real clicks will show whether it pays. Stop it if a sale still costs more than you keep.`);
+  // Shopping campaigns (Performance Max) learn from conversions: at the minimum daily budget they need weeks, not days.
+  const shop = lines.find((l) => l.channel === "google_shopping" && l.spend > 0);
+  if (shop) {
+    const daily = Math.round(shop.spend / 30), perWeek = round((shop.orders / 30) * 7, 1);
+    if (daily < 30) notes.push(`Google Shopping runs at about ${daily} ${currency} a day. That is enough to show your products, but Performance Max learns from sales, and at this budget it gets about ${perWeek} a week. Judge it after 3–4 weeks, not 2, and don't change the budget or the products during that time. From about 30 ${currency} a day it learns in 1–2 weeks.`);
+  }
   if (!kept.length) notes.push(`No platform reaches your target ACOS of ${(tAcos * 100).toFixed(0)}% at these numbers, so nothing is spent. Raise the price or margin, choose a less strict aim, or type better CPC and conversion rates if you know them.`);
   for (const l of cut) { const t = tOf(l.channel), crm = l.cr; notes.push(`${CHANNEL_NAME[l.channel]} is not funded: expected ACOS ${pctTxt(l.acos)} is above its ${(t * 100).toFixed(0)}% target (${l.cpc.toFixed(2)} ${currency} per click; it needs ${(price * crm * t).toFixed(2)} or less, or a conversion rate of ${((l.cpc / (price * t * incOf(l.channel))) * 100).toFixed(1)}% or more). Its ${money(l.planned)} is not spent there.`); }
   const movedLines = lines.filter((l) => l.moved > 0);
@@ -352,8 +390,11 @@ export function forecastAds(budget: BudgetPlan, econ: ProductEconomics, assumeIn
   if (total.spend > 0 && total.profit < 0) notes.push(`Expected ACOS ${pctTxt(total.acos)} is above what you keep per sale: the ads lose ${money(-total.profit)} a month on the first order. That is the cost of your “growth” aim; it pays only if customers come back.`);
   if (goal && !goal.affordable) notes.push(`Reaching ${money(goal.sales)} of ad sales would need about ${money(goal.spend)} of spend, more than the ${money(goal.sales * margin)} gross profit it brings.`);
   if (lines.some((l) => l.source === "typical" || l.source === "niche estimate")) notes.push("CPC and conversion rates marked “niche estimate” or “typical” are planning estimates from the price and the niche’s competition, not quotes. Run a 2-week test or type the real numbers to replace them.");
-  return { lines, total, breakEven, target, catalog, goal, notes };
+  notes.push(...later);
+  return { lines, total, breakEven, target, catalog, goal, remarketing, notes };
 }
+
+const int = (n: number) => Math.round(n).toLocaleString("en-US");
 
 const pctTxt = (v: number | null) => (v === null ? "—" : `${(v * 100).toFixed(0)}%`);
 

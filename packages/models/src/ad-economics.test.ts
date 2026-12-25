@@ -366,3 +366,25 @@ test("capped test: a platform just past its limit spends its cap, never more, an
   assert.ok(f.total.spend <= 3000);
   assert.ok(f.notes.some((n) => n.includes("capped test")));
 });
+
+test("remarketing: website visitors shown ads again, paid only from unspent money", () => {
+  // Nothing held back: the audience is ready, but there is no money for it.
+  const full = forecastAds(budget, econ, flat);
+  assert.equal(full.remarketing!.visitors, 1500);
+  assert.equal(full.remarketing!.ready, true);
+  assert.equal(full.remarketing!.spend, 0);
+  // Allegro is cut (50 per click) and Google search is limited by its market depth, so money is left unspent:
+  // remarketing takes max(300, 15% of the website spend), within what is unspent.
+  const dear = { ...flat, allegro_ads: { ...flat.allegro_ads, cpc: 50 }, google_search: { ...flat.google_search, depth: 1000 } };
+  const f = forecastAds(budget, econ, dear), r = f.remarketing!;
+  const gs = f.lines.find((l) => l.channel === "google_search")!;
+  assert.ok(f.total.held >= 300);
+  assert.equal(r.spend, Math.round(Math.min(Math.max(300, gs.spend * 0.15), f.total.held) / 10) * 10);
+  const rCpc = (gs.spend / gs.clicks) * 0.8;
+  assert.equal(r.clicks, Math.round(r.spend / rCpc));
+  assert.equal(r.orders, Math.round(Math.min(r.clicks * Math.min(0.1, (gs.orders / gs.clicks) * 3), r.visitors * 0.04) * 10) / 10); // 2% × 3
+  assert.equal(r.sales, Math.round(r.orders * 200));
+  // Too few visitors: it waits.
+  const small: BudgetPlan = { ...budget, lines: [{ channel: "google_search", role: "core", share: 100, monthly: 500, daily: 17 }] };
+  assert.equal(forecastAds(small, econ, flat).remarketing!.ready, false);
+});

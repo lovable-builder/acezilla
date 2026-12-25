@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { adviseBudget, applyAnalysis, buildAnalysisPrompt, ANALYSIS_MAX_TOKENS, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, parseMediaAnalysis, fitAiBudget, type MediaAnalysis, type CustomerVoice, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
+import { matchesNiche, adviseBudget, applyAnalysis, buildAnalysisPrompt, ANALYSIS_MAX_TOKENS, ANALYSIS_SCHEMA, ANALYSIS_SYSTEM, parseMediaAnalysis, fitAiBudget, type MediaAnalysis, type CustomerVoice, parseChannelPick, MIN_DAILY, type BudgetAdvice, allocateMediaBudget, buildMediaPrompt, DESTINATION, INCREMENTAL, type Destination, channelAssumptions, forecastAds, nicheRead, CHANNEL_NAME, type AdChannel, type AdForecast, type ChannelAssumption, type ProductEconomics, demandStats, MEDIA_MAX_TOKENS, MEDIA_SCHEMA, MEDIA_SYSTEM, parseMediaPlan, scoreChannels, type BudgetPlan, type ChannelScore, type KeywordDemand, type MediaPlan, type PlanSignals, type ShopRead } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
@@ -34,7 +34,9 @@ function shopRead(snaps: Snap[], market: string): ShopRead | null {
   return best;
 }
 
-export interface PlanContext { signals: PlanSignals; topSellers: unknown[]; autocomplete: string[]; competitors: unknown[]; label: string; storeMonthly: number | null }
+export interface PlanContext { signals: PlanSignals; topSellers: unknown[]; autocomplete: string[]; competitors: unknown[]; label: string; storeMonthly: number | null;
+  /** Your own products in this niche, counted from the connected shops (WooCommerce and Allegro), the same product once. */
+  catalog: { count: number; website: number; allegro: number } | null }
 
 /** Everything the planner knows about a niche or a checked keyword, plus your own ad results and money targets. */
 export async function buildPlanContext(supabase: SupabaseClient, ws: { id: string; currency: string }, scope: Scope): Promise<PlanContext | null> {
@@ -57,12 +59,21 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     if (c) evidence = await buildMarketEvidence(supabase, ws, c);
   }
   const or = keywords.map((k) => `keyword.ilike.${likeExact(k).replace(/[,()]/g, " ")}`).join(",");
-  const [{ data: snapsRaw }, { data: conns }, { data: plan }, orders30] = await Promise.all([
+  const nicheId = scope.kind === "niche" ? scope.id : cats.find((x) => x.keywords.some((k) => k.toLowerCase() === subject.toLowerCase()))?.id ?? null;
+  const [{ data: snapsRaw }, { data: conns }, { data: plan }, orders30, { data: myProducts }, { data: mapped }] = await Promise.all([
     supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws.id).or(or).order("scanned_at", { ascending: false }).limit(60),
     supabase.from("connection").select("platform,status").eq("workspace_id", ws.id),
     supabase.from("strategy_plan").select("margin,cushion,aov").eq("workspace_id", ws.id).maybeSingle(),
     loadOrders(supabase, ws.id, new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10)).catch(() => []),
+    supabase.from("store_product").select("platform,external_id,name,status").eq("workspace_id", ws.id).in("platform", ["woocommerce", "allegro"]).limit(5000),
+    nicheId ? supabase.from("product_category").select("source,external_id").eq("workspace_id", ws.id).eq("category_id", nicheId).limit(5000) : Promise.resolve({ data: [] as { source: string; external_id: string }[] }),
   ]);
+  // Your products in this niche: the ones you put in it under Categories, or whose name shares a word with its keywords.
+  const inNiche = new Set((mapped ?? []).map((m) => `${m.source}|${m.external_id}`));
+  const mine = (myProducts ?? []).filter((p) => p.status !== "draft" && p.status !== "trash" && (inNiche.has(`${p.platform}|${p.external_id}`) || matchesNiche(String(p.name), keywords)));
+  const byName = (pl: string) => new Set(mine.filter((p) => p.platform === pl).map((p) => String(p.name).toLowerCase().replace(/\s+/g, " ").trim()));
+  const web = byName("woocommerce"), alg = byName("allegro");
+  const catalog = mine.length ? { count: new Set([...web, ...alg]).size, website: web.size, allegro: alg.size } : null;
   const snaps = (snapsRaw ?? []) as Snap[];
   const metaSnaps = snaps.filter((s) => s.marketplace === "meta_ads");
   const metaLatest = new Map<string, Snap>(); for (const s of metaSnaps) if (!metaLatest.has(s.keyword.toLowerCase())) metaLatest.set(s.keyword.toLowerCase(), s);
@@ -87,7 +98,7 @@ export async function buildPlanContext(supabase: SupabaseClient, ws: { id: strin
     hasShop: (conns ?? []).some((c) => c.platform === "woocommerce" || c.platform === "merchant"), sellsOnAllegro: (conns ?? []).some((c) => c.platform === "allegro"),
   };
   return {
-    signals, label: subject, storeMonthly: orders30.length ? Math.round(orders30.reduce((a, o) => a + o.revenue, 0)) : null,
+    signals, label: subject, catalog, storeMonthly: orders30.length ? Math.round(orders30.reduce((a, o) => a + o.revenue, 0)) : null,
     topSellers: (evidence?.topSellers ?? []).slice(0, 12),
     autocomplete: (demand?.suggestions ?? evidence?.autocomplete ?? []).slice(0, 25),
     competitors: [...(evidence?.metaAds ?? []).map((m) => ({ channel: "meta", ...m })), ...(evidence?.googleCompetitors ?? []).map((g) => ({ channel: "google", ...g }))].slice(0, 12),
@@ -157,12 +168,12 @@ export function readEconomics(q: Q, ctx: PlanContext): EconInput {
   const pick = parseChannelPick(q.ch);
   return {
     places, marginBase: base, channels: pick.channels, pickInvalid: pick.invalid,
-    econ: { products: n ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock, marginBy, incremental: INCREMENTAL },
+    econ: { products: n ?? ctx.catalog?.count ?? 10, price, margin, organicMonthly: org ?? ctx.storeMonthly ?? 0, goalMonthly: goal, targetAcos: margin * AIM_SHARE[aim], stockMonthly: stock, marginBy, incremental: INCREMENTAL },
     // The estimates follow the price you sell at: a dearer order converts less often per click and its clicks cost more.
     assume: channelAssumptions(s.own, typed, { ...niche, price }), aim, costsTyped,
     keepPerOrder: Math.round(price * margin),
     from: {
-      products: n ? "your number" : "not answered yet: 10 assumed",
+      products: n ? "your number" : ctx.catalog ? `your products in this niche: ${[ctx.catalog.website ? `${ctx.catalog.website} on your website` : "", ctx.catalog.allegro ? `${ctx.catalog.allegro} on Allegro` : ""].filter(Boolean).join(", ")}${ctx.catalog.website && ctx.catalog.allegro ? " (the same product counted once)" : ""}` : "no products of yours match this niche yet: 10 assumed",
       price: pr ? "your number" : niche.price ? "typical price in this niche (your scans)" : s.money.aov ? "your shop's average order" : "assumed",
       margin: fromCosts !== null ? (fromCosts <= 0.01 ? "your costs leave nothing for ads" : "from your costs and fees") : m !== null ? "your number" : marginSaved ? "your margin in Money" : "assumed 30%",
       organic: org !== null ? "your number" : ctx.storeMonthly !== null ? "your shop, last 30 days" : "no shop data yet",

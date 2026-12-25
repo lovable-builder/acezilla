@@ -275,6 +275,13 @@ export function Forecast({ f, econ, currency }: { f: AdForecast; econ: ProductEc
               <td className={`num ${l.profit >= 0 ? "pos" : "neg"}`}>{int(l.profit)}</td><td style={{ textAlign: "left" }}><span className={VERDICT[l.verdict].cls}>{VERDICT[l.verdict].label}</span></td>
             </tr>
           ))}
+          {f.remarketing && f.remarketing.spend > 0 && (
+            <tr>
+              <td>Remarketing <span className="tag" title="Rule of thumb: returning visitors convert about 3× as often, clicks about 20% cheaper">website visitors</span></td>
+              <td className="num">{int(f.remarketing.spend)}<small className="muted"> from unspent</small></td><td className="num">{f.remarketing.clicks ? (f.remarketing.spend / f.remarketing.clicks).toFixed(2) : "—"}</td><td className="num">{f.remarketing.clicks ? pct(f.remarketing.orders / f.remarketing.clicks) : "—"}</td><td className="num">{int(f.remarketing.clicks)}</td><td className="num">{Math.round(f.remarketing.orders)}</td><td className="num">{int(f.remarketing.sales)}</td>
+              <td className="num">{f.remarketing.spend ? `${(f.remarketing.sales / f.remarketing.spend).toFixed(2)}x` : "—"}</td><td className="num muted">—</td><td className="num">{f.remarketing.sales ? pct(f.remarketing.spend / f.remarketing.sales) : "—"}</td><td /><td className={`num ${f.remarketing.profit >= 0 ? "pos" : "neg"}`}>{int(f.remarketing.profit)}</td><td style={{ textAlign: "left" }}><span className="status applied">Add on</span></td>
+            </tr>
+          )}
           <tr className="mp-total"><td>Total</td><td className="num">{int(f.total.spend)}</td><td /><td /><td className="num">{int(f.total.clicks)}</td><td className="num">{Math.round(f.total.orders)}</td><td className="num">{int(f.total.sales)}</td><td className="num">{f.total.roas === null ? "—" : `${f.total.roas.toFixed(2)}x`}</td><td className="num muted">{platformTotal === null ? "—" : `${platformTotal.toFixed(2)}x`}</td><td className="num">{pct(f.total.acos)}</td><td /><td className={`num ${f.total.profit >= 0 ? "pos" : "neg"}`}>{int(f.total.profit)}</td><td /></tr>
         </tbody>
       </table>
