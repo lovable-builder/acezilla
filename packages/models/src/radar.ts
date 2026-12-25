@@ -149,7 +149,7 @@ export const ALERT_LEVELS: RadarLevel[] = ["breaking_out", "spike", "rising"];
 
 /**
  * The alert level for one term.
- * breaking_out: rising in both the 1-month and 3-month lists (or seen on 3+ days or in 2+ categories) and above its normal level;
+ * breaking_out: rising in both the 1-month and 3-month lists (or seen on 3+ days or in 2+ categories) and the 5-year history says it is above its normal level;
  * spike: a jump in the last month (250%+ or Breakout); rising: in the 3-month rising list.
  * The 5-year shape overrides: a normal yearly rise is seasonal, a fading one is cooling.
  */
@@ -158,7 +158,8 @@ export function radarLevel(h: TermHits, shape: RiseShape | null): RadarLevel {
   if (shape?.kind === "seasonal") return "seasonal";
   if (shape?.kind === "flat" && !h.breakout) return "quiet";
   const confirmed = h.windows.length >= 2 || h.days >= 3 || h.categoryIds.length >= 2;
-  if (confirmed && (shape === null || shape.kind === "new" || shape.kind === "unknown") && (h.bestGrowth >= 150 || h.breakout)) return "breaking_out";
+  // Breaking out needs the 5-year history to show it is above its normal level for this time of year (not just the season).
+  if (confirmed && shape?.kind === "new" && (h.bestGrowth >= 150 || h.breakout)) return "breaking_out";
   if (h.windows.includes("today 1-m") && (h.bestGrowth >= 250 || h.breakout)) return "spike";
   if (h.windows.includes("today 3-m") || h.bestGrowth >= 100) return "rising";
   return "quiet";

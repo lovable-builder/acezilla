@@ -73,7 +73,8 @@ const shape = (kind: "new" | "seasonal" | "cooling" | "flat" | "unknown") => ({ 
 
 test("radarLevel: confirmed and above normal is breaking out; the 5-year shape overrides", () => {
   assert.equal(radarLevel(hits({ windows: ["today 1-m", "today 3-m"] }), shape("new")), "breaking_out");
-  assert.equal(radarLevel(hits({ days: 3 }), null), "breaking_out");
+  assert.equal(radarLevel(hits({ days: 3 }), null), "rising"); // no 5-year history yet: never breaking out
+  assert.equal(radarLevel(hits({ days: 3 }), shape("new")), "breaking_out");
   assert.equal(radarLevel(hits({ windows: ["today 1-m"], bestGrowth: 400 }), null), "spike");
   assert.equal(radarLevel(hits({}), null), "rising");
   assert.equal(radarLevel(hits({ windows: ["today 1-m", "today 3-m"] }), shape("seasonal")), "seasonal");

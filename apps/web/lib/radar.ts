@@ -11,7 +11,7 @@ import { googleTrends5y, trendsCookie, trendsRising } from "@/lib/signals";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DAYS_KEPT = 14;
 /** Terms whose 5-year shape is fetched per run (each costs about 3 Google calls). */
-const SHAPES_PER_RUN = 12;
+const SHAPES_PER_RUN = 30;
 const SHAPE_FRESH_DAYS = 3;
 
 /** One sweep of Google's rising searches over every radar category and window. Stops early when Google blocks us. */
