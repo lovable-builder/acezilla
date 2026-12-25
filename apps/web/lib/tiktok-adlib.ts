@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { weekStart } from "@acezilla/models";
+import { tiktokAdvertiserMatches, tiktokTerm, weekStart } from "@acezilla/models";
 import { adlibToken, searchAdlib, TikTokAdlibError } from "@acezilla/connectors";
 
 /**
@@ -34,14 +34,15 @@ export async function runTikTokApiScans(admin: SupabaseClient, ws: string, limit
     const { data: got } = await admin.from("scan_request").update({ status: "claimed", claimed_at: now, started_at: now }).eq("id", r.id).eq("status", "pending").select("id");
     if (!got?.length) continue;
     try {
-      const res = await searchAdlib(await token(), { term: String(r.keyword), country: "PL", days: 90, limit: 50 });
-      const offers = res.ads.map((a) => ({
+      const res = await searchAdlib(await token(), { term: tiktokTerm(String(r.keyword)), country: "PL", days: 90, limit: 50 });
+      // TikTok matches advertiser names only: keep the ads whose advertiser really matches the search.
+      const offers = res.ads.filter((a) => tiktokAdvertiserMatches(String(r.keyword), a.advertiser)).map((a) => ({
         id: a.id, name: a.advertiser || "TikTok advertiser", price: null, sold: daysSince(a.firstShown), kind: null, reviews: null, sponsored: true,
         views: null, reach: a.reach, url: `https://library.tiktok.com/ads/detail/?ad_id=${a.id}`, image: null, rating: null, started: a.firstShown, active: a.active,
       }));
       await admin.from("market_snapshot").insert({
         workspace_id: ws, category_id: r.category_id, marketplace: "tiktok_ads", keyword: r.keyword, week: weekStart(new Date()),
-        offer_total: res.hasMore ? Math.max(offers.length, 50) : offers.length, cards: offers.length, median_price: null, sponsored_share: offers.length ? 1 : null, offers,
+        offer_total: offers.length === res.ads.length && res.hasMore ? Math.max(offers.length, 50) : offers.length, cards: offers.length, median_price: null, sponsored_share: offers.length ? 1 : null, offers,
       });
       await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", r.id);
       done++;

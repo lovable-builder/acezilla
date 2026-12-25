@@ -69,3 +69,21 @@ export function voiceForPrompt(v: CustomerVoice | null) {
 
 /** True when there is anything at all to read. */
 export const hasVoice = (v: CustomerVoice | null) => !!v && (v.complaintSearches.length + v.comments.length + v.own.length) > 0;
+
+/**
+ * TikTok's ad library matches the search against advertiser NAMES only. Short words ("z", "do", "led") match almost every
+ * Polish company ("Sp. z o.o."), so they are dropped from the search; the phrase is sent only when nothing longer is left.
+ */
+export function tiktokTerm(keyword: string): string {
+  const long = keyword.trim().split(/\s+/).filter((w) => w.length >= 4);
+  return (long.length ? long.join(" ") : keyword.trim()).slice(0, 50);
+}
+
+/** True when a TikTok advertiser's name really belongs to the search: it contains the whole term or shares a word with it. */
+export function tiktokAdvertiserMatches(term: string, advertiser: string | null | undefined): boolean {
+  if (!advertiser) return false;
+  const a = advertiser.toLowerCase();
+  const t = term.trim().toLowerCase();
+  if (t.length >= 3 && a.includes(t)) return true;
+  return matchesNiche(advertiser, [term]);
+}

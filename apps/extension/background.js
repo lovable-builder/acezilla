@@ -109,12 +109,15 @@ async function scan(keyword, marketplace) {
   const ali = marketplace === 'aliexpress'
   const aliSlug = keyword.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
   const q = encodeURIComponent(keyword)
+  // TikTok matches advertiser names only; short words like "z" match every "Sp. z o.o." company, so they are left out.
+  const ttWords = keyword.trim().split(/\s+/).filter((w) => w.length >= 4)
+  const ttTerm = (ttWords.length ? ttWords.join(' ') : keyword.trim()).slice(0, 50)
   const PAGES = {
     meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
     google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
     google_search: [`https://www.google.pl/search?q=${q}&hl=pl&gl=pl&pws=0`, readGoogleSearchAds],
     tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
-    tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${q}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
+    tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
   }
   const page = PAGES[marketplace]
   const url = page ? page[0] : amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
@@ -129,7 +132,7 @@ async function scan(keyword, marketplace) {
     const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
     // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
     for (let attempt = 0; ; attempt++) {
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [keyword] : [], world: ali ? 'MAIN' : 'ISOLATED' })
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : [], world: ali ? 'MAIN' : 'ISOLATED' })
       const r = res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
       if (r.blocked || r.offers.length || r.offerTotal != null || attempt >= 2) {
         if (marketplace === 'google_ads' && !r.blocked) await googleDates(tab.id, r.offers)

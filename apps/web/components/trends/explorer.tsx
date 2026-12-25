@@ -10,7 +10,7 @@ const MARKETS = [
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
   { id: "meta_ads", label: "Meta ads" },
-  { id: "tiktok_ads", label: "TikTok ads" },
+  { id: "tiktok_ads", label: "TikTok ads (by advertiser name)" },
   { id: "google_search", label: "Google search ads" },
 ];
 const LIBRARIES = [

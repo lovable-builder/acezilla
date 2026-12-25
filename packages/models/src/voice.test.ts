@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasVoice, matchesNiche, pickComplaintSearches, voiceForPrompt, type CustomerVoice } from "./voice";
+import { hasVoice, matchesNiche, pickComplaintSearches, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
 import { buildAnalysisPrompt, parseMediaAnalysis } from "./media-analysis";
 
 test("own products are matched to the niche by shared words, Polish endings included", () => {
@@ -42,4 +42,13 @@ test("voice text reaches the prompt only inside a data block; analyses saved wit
   assert.deepEqual(old?.voice, { read: "", complaints: [], praise: [], questions: [], angles: [] });
   const fresh = parseMediaAnalysis({ summary: "s", budget: { monthly: 900, why: "" }, channels: [{ channel: "allegro_ads", priority: 60, role: "core", why: "" }], voice: { read: "r", complaints: ["Noisy motor"], praise: [], questions: ["Does the remote work?"], angles: ["Quiet motor"] } });
   assert.deepEqual(fresh?.voice.complaints, ["Noisy motor"]);
+});
+
+test("TikTok search: short words are dropped and only advertisers whose name matches are kept", () => {
+  assert.equal(tiktokTerm("wentylator z oświetleniem"), "wentylator oświetleniem");
+  assert.equal(tiktokTerm("led"), "led");
+  assert.equal(tiktokAdvertiserMatches("wentylator z oświetleniem", "IMLA GROUP SP Z O O"), false);
+  assert.equal(tiktokAdvertiserMatches("wentylator z oświetleniem", "Wentylatory Sufitowe PL"), true);
+  assert.equal(tiktokAdvertiserMatches("lampy", "Lampy.pl Sp. z o.o."), true);
+  assert.equal(tiktokAdvertiserMatches("abc", "ABC Shop"), true);
 });
