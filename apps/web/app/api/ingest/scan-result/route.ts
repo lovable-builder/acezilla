@@ -75,5 +75,23 @@ export async function POST(req: Request) {
     offer_total: total, cards: offers.length, median_price: median, sponsored_share: offers.length ? Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100 : null, offers,
   });
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
+  if (request.marketplace === "google_search") await queueTransparency(admin, ws, request.category_id as string | null, offers.map((o) => o.id));
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * The shops bidding on a keyword in Google search, looked up on Google Ads Transparency by website, so their ads show up
+ * under Competitor ads. Skips shops already waiting or checked in the last 14 days; at most 8 per keyword.
+ */
+async function queueTransparency(admin: ReturnType<typeof createAdminClient>, ws: string, categoryId: string | null, hosts: string[]) {
+  const domains = [...new Set(hosts.filter((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h)))].slice(0, 8);
+  if (!domains.length) return;
+  const since = new Date(Date.now() - 14 * 86400e3).toISOString();
+  const [{ data: waiting }, { data: recent }] = await Promise.all([
+    admin.from("scan_request").select("keyword").eq("workspace_id", ws).eq("marketplace", "google_ads").in("status", ["pending", "claimed"]).in("keyword", domains),
+    admin.from("market_snapshot").select("keyword").eq("workspace_id", ws).eq("marketplace", "google_ads").gte("scanned_at", since).in("keyword", domains),
+  ]);
+  const skip = new Set([...(waiting ?? []), ...(recent ?? [])].map((r) => String(r.keyword)));
+  const rows = domains.filter((d) => !skip.has(d)).map((keyword) => ({ workspace_id: ws, category_id: categoryId, keyword, marketplace: "google_ads" }));
+  if (rows.length) await admin.from("scan_request").insert(rows);
 }

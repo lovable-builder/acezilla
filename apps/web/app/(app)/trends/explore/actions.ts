@@ -15,7 +15,7 @@ import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
 const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
 
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
-const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "tiktok_ads"] as const;
+const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "meta_ads", "tiktok_ads", "google_search"] as const;
 const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e instanceof Error ? e.message : fallback });
 
 /** Checks one keyword: live demand now, and marketplace scans queued for the Chrome scanner (about a minute). */

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "acezilla market scanner",
-  "version": "0.7.3",
-  "description": "Reads public Allegro search results for your niches, slowly, in your own browser, and sends them to your acezilla workspace.",
+  "version": "0.8.0",
+  "description": "Reads public marketplace listings and ad libraries for your niches, slowly, in your own browser, and sends them to your acezilla workspace.",
   "permissions": ["storage", "alarms", "tabs", "scripting"],
-  "host_permissions": ["https://allegro.pl/*", "https://www.allegro.pl/*", "https://www.amazon.pl/*", "https://amazon.pl/*", "https://pl.aliexpress.com/*", "https://www.aliexpress.com/*", "https://www.facebook.com/*", "https://adstransparency.google.com/*", "https://ads.tiktok.com/*", "https://library.tiktok.com/*", "https://acezilla.vercel.app/*"],
+  "host_permissions": ["https://allegro.pl/*", "https://www.allegro.pl/*", "https://www.amazon.pl/*", "https://amazon.pl/*", "https://pl.aliexpress.com/*", "https://www.aliexpress.com/*", "https://www.facebook.com/*", "https://adstransparency.google.com/*", "https://www.google.pl/*", "https://ads.tiktok.com/*", "https://library.tiktok.com/*", "https://acezilla.vercel.app/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [{ "matches": ["https://acezilla.vercel.app/*"], "js": ["bridge.js"], "run_at": "document_idle" }],

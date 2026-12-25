@@ -33,8 +33,10 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   }
   const meta = latest.get("meta_ads");
   const tt = latest.get("tiktok_ads");
+  const gs = latest.get("google_search");
+  const googleBidders = gs ? { count: Number(gs.offer_total ?? 0), sites: ((gs.offers as Offer[] | null) ?? []).map((o) => o.id).slice(0, 8) } : null;
   return {
-    market: { shops, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
+    market: { shops, googleBidders, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],
   };
@@ -55,7 +57,7 @@ export async function refreshTrackedKeywords(admin: SupabaseClient, ws: string):
     const keyword = t.keyword as string;
     try { const demand = await fetchDemand(keyword); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
     const { data: seen } = await admin.from("market_snapshot").select("marketplace").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(50);
-    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads"].includes(m));
+    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search"].includes(m));
     const rows = (sites.length ? sites : DEFAULT_RESCAN).filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));
     if (rows.length && busy.size + queued + rows.length <= 60) { await admin.from("scan_request").insert(rows); queued += rows.length; }
   }

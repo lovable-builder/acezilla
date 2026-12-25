@@ -30,7 +30,7 @@ export default async function ScannerPage() {
   const { data: allSnaps } = await supabase.from("market_snapshot").select("keyword,marketplace,scanned_at").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(3000);
   const past = new Map<string, { keyword: string; marketplace: string; n: number; last: string }>();
   for (const r of allSnaps ?? []) { const key = `${r.marketplace}|${String(r.keyword).toLowerCase()}`; const p = past.get(key); if (p) p.n++; else past.set(key, { keyword: r.keyword as string, marketplace: r.marketplace as string, n: 1, last: r.scanned_at as string }); }
-  const MK: Record<string, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" };
+  const MK: Record<string, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" };
   const hasToken = (live ?? []).length > 0;
   const lastSeen = (live ?? [])[0]?.last_used_at as string | null | undefined;
   const label: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
@@ -39,7 +39,7 @@ export default async function ScannerPage() {
       <div>
         <Link href="/connections" className="link">← Connections</Link>
         <h1 className="page" style={{ margin: "6px 0 0" }}>Market scanner</h1>
-        <p className="sub">A small Chrome extension reads Allegro, Amazon.pl, AliExpress, Meta Ad Library, Google Ads Transparency and TikTok in your own browser and sends the results here. To check a brand-new keyword, use the Keyword explorer.</p>
+        <p className="sub">A small Chrome extension reads Allegro, Amazon.pl, AliExpress, Meta Ad Library, Google search ads, Google Ads Transparency and TikTok in your own browser and sends the results here. To check a brand-new keyword, use the Keyword explorer.</p>
       </div>
       <div className="stat-row">
         <div className="stat"><b>{hasToken ? "Token active" : "No token"}</b><span>{lastSeen ? `Scanner last seen ${ago(lastSeen)}` : "Scanner has not connected yet"}</span></div>
@@ -72,7 +72,7 @@ export default async function ScannerPage() {
       <div className="panel">
         <div className="az-card-head"><h3>Requests <span className="muted tabnum">({int(waitingN)} waiting · {int(finishedN)} finished)</span></h3><ClearRequests waiting={waitingN} finished={finishedN} /></div>
         {(requests ?? []).length === 0 ? <span className="muted">None yet.</span> : (requests ?? []).map((r) => (
-          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" } as Record<string, string>)[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span></div>
+          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" } as Record<string, string>)[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span></div>
         ))}
       </div>
       {past.size > 0 && (
@@ -92,8 +92,9 @@ export default async function ScannerPage() {
       <div className="panel">
         <h3>What the scanner saw</h3>
         {(snaps ?? []).length === 0 ? <span className="muted">Nothing yet.</span> : (snaps ?? []).map((s, i) => (
-          <div key={i} className="rowline"><span><b>{s.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" } as Record<string, string>)[s.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(s.scanned_at as string)}</span></span><span className="tabnum">{s.marketplace === "meta_ads" ? `${int(Number(s.offer_total ?? 0))} active ads in Poland · ${int(s.cards as number)} read`
+          <div key={i} className="rowline"><span><b>{s.keyword as string}</b> <span className="tag">{({ allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads" } as Record<string, string>)[s.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(s.scanned_at as string)}</span></span><span className="tabnum">{s.marketplace === "meta_ads" ? `${int(Number(s.offer_total ?? 0))} active ads in Poland · ${int(s.cards as number)} read`
             : s.marketplace === "google_ads" ? `${int(Number(s.offer_total ?? 0))} ads in Poland · ${[...new Set(((s.offers as { name: string }[]) ?? []).map((o) => o.name).filter(Boolean))].slice(0, 3).join(", ")}`
+            : s.marketplace === "google_search" ? `${int(Number(s.offer_total ?? 0))} shops bid on it · ${((s.offers as { id: string }[]) ?? []).slice(0, 4).map((o) => o.id).join(", ")}`
             : s.marketplace === "tiktok" ? `${int(s.cards as number)} hashtags · top: ${((s.offers as { id: string }[]) ?? []).slice(0, 3).map((o) => o.id).join(" ")}`
             : `${s.offer_total ? `${int(Number(s.offer_total))} offers · ` : ""}${int(s.cards as number)} read · median ${s.median_price ? money(Number(s.median_price), current.currency) : "—"} · ${Math.round(Number(s.sponsored_share ?? 0) * 100)}% sponsored`}</span></div>
         ))}

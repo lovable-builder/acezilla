@@ -49,7 +49,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       const snap = (snaps ?? []).find((n) => n.marketplace === r.marketplace && n.scanned_at >= (r.created_at as string));
       scanRows.push({ marketplace: r.marketplace as string, label: MARKET_NAME[r.marketplace as Market] ?? String(r.marketplace), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
     }
-    const ORDER = ["allegro", "aliexpress", "amazon", "meta_ads", "google_ads", "tiktok"];
+    const ORDER = ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "google_ads", "tiktok"];
     scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
     const lastScan = (snaps ?? [])[0]?.scanned_at as string | undefined;
     const verdictAt = (sel.verdict as { at?: string } | null)?.at;
@@ -137,6 +137,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                   <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
+              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? market.googleBidders.sites.slice(0, 4).join(", ") : "no sponsored results on google.pl"}</small></div>}
               {(market.tiktokAds ?? null) !== null && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
             </div>

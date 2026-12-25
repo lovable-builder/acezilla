@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 40
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -112,6 +112,7 @@ async function scan(keyword, marketplace) {
   const PAGES = {
     meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
     google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
+    google_search: [`https://www.google.pl/search?q=${q}&hl=pl&gl=pl&pws=0`, readGoogleSearchAds],
     tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
     tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${q}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
   }
@@ -417,6 +418,42 @@ function readGoogleAds() {
     if (offers.length >= 48) break
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
+}
+
+// Google search results for a keyword in Poland: which shops pay to appear (text ads and shopping ads marked "Sponsorowane").
+// Reads only what is on the page. A check page or the cookie banner stops it: the person answers those, never the scanner.
+function readGoogleSearchAds() {
+  const text = (document.body && document.body.innerText) || ''
+  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google/i.test(text.slice(0, 2000))) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open google.pl in Chrome, choose an option yourself, then press Retry.' }
+  }
+  const hostOf = (href) => {
+    try {
+      const u = new URL(href, location.href)
+      const inner = u.searchParams.get('adurl') || u.searchParams.get('url') || u.searchParams.get('q')
+      const h = (inner && /^https?:/.test(inner) ? new URL(inner) : u).hostname.toLowerCase().replace(/^www\./, '')
+      return /(^|\.)(google|googleadservices|doubleclick|gstatic|youtube)\.[a-z.]+$/.test(h) ? null : h
+    } catch (_e) { return null }
+  }
+  const boxes = new Set(document.querySelectorAll('[data-text-ad], .pla-unit, [data-pla-slot-pos], #tads, #tadsb, #bottomads, .commercial-unit-desktop-top, .commercial-unit-desktop-rhs'))
+  for (const el of document.querySelectorAll('span, div')) {
+    const t = (el.textContent || '').trim()
+    if ((t === 'Sponsorowane' || t === 'Sponsored') && el.closest) { const box = el.closest('[data-hveid], [jscontroller]'); if (box) boxes.add(box) }
+  }
+  const offers = []
+  const seen = new Set()
+  for (const box of boxes) {
+    const shopping = !!(box.matches && box.matches('.pla-unit, [data-pla-slot-pos]')) || !!box.querySelector('.pla-unit')
+    for (const a of box.querySelectorAll('a[href]')) {
+      const host = hostOf(a.getAttribute('href') || '')
+      if (!host || seen.has(host) || host.length > 60) continue
+      seen.add(host)
+      offers.push({ id: host, name: host, price: null, sold: null, soldKind: null, reviews: null, sponsored: true, views: shopping ? 1 : 0 })
+      if (offers.length >= 30) break
+    }
+  }
+  return { blocked: false, offers, offerTotal: offers.length }
 }
 
 // TikTok Creative Center: trending hashtags in Poland with posts and views. Without a login TikTok may show the US list instead.

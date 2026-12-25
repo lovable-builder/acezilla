@@ -46,7 +46,7 @@ export function demandStats(trend: [string, number][]): DemandStats {
 }
 
 export interface MarketRead { market: string; products: number; topPieces: number | null; medianPrice: number | null; sponsoredShare: number | null; offerTotal: number | null }
-export interface KeywordMarket { shops: MarketRead[]; metaAds: number | null; tiktokAds?: number | null }
+export interface KeywordMarket { shops: MarketRead[]; metaAds: number | null; tiktokAds?: number | null; /** Shops paying to appear in Google search for the keyword, and their websites. */ googleBidders?: { count: number; sites: string[] } | null }
 export interface Factor { label: string; points: number; max: number; note: string }
 export interface Potential { score: number; label: "Strong" | "Promising" | "Weak" | "Not enough data"; factors: Factor[] }
 

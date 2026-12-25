@@ -18,7 +18,7 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
   const [extra, setExtra] = useState<{ keyword: string; categoryId: string }[]>([]);
   // Which market each phrase was already read on in the last 7 days, so it is not scanned twice by accident.
   const recentSet = new Set(recent);
-  const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"], ["meta_ads", "Meta"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
+  const doneOn = (kw: string) => ([["allegro", "Allegro"], ["amazon", "Amazon"], ["aliexpress", "Ali"], ["meta_ads", "Meta"], ["tiktok_ads", "TikTok"], ["google_search", "Google"]] as const).filter(([m]) => recentSet.has(`${m}|${kw.toLowerCase()}`)).map(([, l]) => l);
   const [domains, setDomains] = useState("");
   const [domainCat, setDomainCat] = useState("");
   const [libs, setLibs] = useState<Set<AdLibrary>>(new Set(["google_ads", "meta_ads", "tiktok_ads"]));
@@ -61,7 +61,7 @@ export function ScannerControls({ hasToken, canWrite, categories, recent = [] }:
         </div>
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", fontSize: 14 }}>
           <span className="muted">Search on:</span>
-          {([["allegro", "Allegro"], ["amazon", "Amazon.pl"], ["aliexpress", "AliExpress (ships from Poland)"], ["meta_ads", "Meta ads running in Poland"]] as const).map(([m, label]) => (
+          {([["allegro", "Allegro"], ["amazon", "Amazon.pl"], ["aliexpress", "AliExpress (ships from Poland)"], ["meta_ads", "Meta ads running in Poland"], ["tiktok_ads", "TikTok ads in Poland"], ["google_search", "Google search ads (who bids on it)"]] as const).map(([m, label]) => (
             <label key={m} style={{ display: "flex", gap: 6, alignItems: "center" }}><input type="checkbox" checked={markets.has(m)} onChange={() => toggleMarket(m)} style={{ accentColor: "var(--accent)" }} />{label}</label>
           ))}
         </div>

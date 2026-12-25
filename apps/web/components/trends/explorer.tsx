@@ -10,6 +10,7 @@ const MARKETS = [
   { id: "amazon", label: "Amazon.pl" },
   { id: "meta_ads", label: "Meta ads in Poland" },
   { id: "tiktok_ads", label: "TikTok ads in Poland" },
+  { id: "google_search", label: "Google search ads (who bids on it)" },
 ];
 
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
