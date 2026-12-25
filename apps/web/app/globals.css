@@ -652,6 +652,8 @@ a.seller-title:hover { color: var(--accent-ink); text-decoration: underline; tex
 .btn-sm { padding: 7px 12px; font-size: 13px; }
 .btn-ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--line2); }
 .btn-ghost:hover { background: var(--surface2); opacity: 1; }
+/* The dark theme gives solid buttons dark text; outline buttons sit on a dark surface, so they keep the page's text colour. */
+[data-theme="dark"] .btn-ghost { color: var(--ink); }
 .field { border-radius: var(--radius-sm); border-color: var(--line2); }
 .link { color: var(--accent-ink); font-weight: 500; font-size: 13.5px; }
 table.t th { font: 600 11.5px var(--font-ui), sans-serif; text-transform: none; letter-spacing: 0; color: var(--ink3); background: var(--surface2); }

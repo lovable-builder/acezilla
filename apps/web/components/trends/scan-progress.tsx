@@ -114,7 +114,8 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
       {note && <p className="muted">{note}</p>}
       {open > 0 && (
         <p className="sp-foot muted">
-          {missing ? <>The scanner extension isn&apos;t answering in this browser. Open this page in the Chrome where the <a href="/connections/scanner">acezilla scanner</a> (v0.6 or newer) is installed; scans resume there.</>
+          {missing && rows.some((r) => r.status === "claimed") ? <>The scanner picked these up and is working through its queue, one scan at a time (scans you queued earlier go first). This tab can&apos;t show its live detail: update the <a href="/connections/scanner">acezilla scanner</a> to 0.9.1 for that.</>
+            : missing ? <>The scanner extension isn&apos;t answering in this browser. Open this page in the Chrome where the <a href="/connections/scanner">acezilla scanner</a> (v0.6 or newer) is installed; scans resume there.</>
             : paused ? `The scanner is paused after a block signal until ${new Date(paused).toLocaleTimeString()}.`
             : other ? `The scanner is finishing "${other.keyword}" first.`
             : live?.status ? `Scanner: ${live.status.text}`
