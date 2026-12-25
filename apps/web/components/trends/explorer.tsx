@@ -10,7 +10,7 @@ const MARKETS = [
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
   { id: "meta_ads", label: "Meta ads" },
-  { id: "tiktok_ads", label: "TikTok ads (by advertiser name)" },
+  { id: "tiktok_ads", label: "TikTok ads (by advertiser name; Meta advertisers are checked on TikTok anyway)" },
   { id: "google_search", label: "Google search ads" },
 ];
 const LIBRARIES = [
@@ -25,7 +25,7 @@ const LIBRARIES = [
  */
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
-  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads", "tiktok_ads", "google_search"]);
+  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "meta_ads", "google_search"]);
   const [libs, setLibs] = useState<string[]>(LIBRARIES.map((l) => l.id));
   // Remember which sites you like to scan.
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);

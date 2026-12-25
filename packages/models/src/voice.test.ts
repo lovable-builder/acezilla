@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasVoice, matchesNiche, pickComplaintSearches, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
+import { hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
 import { buildAnalysisPrompt, parseMediaAnalysis } from "./media-analysis";
 
 test("own products are matched to the niche by shared words, Polish endings included", () => {
@@ -51,4 +51,11 @@ test("TikTok search: short words are dropped and only advertisers whose name mat
   assert.equal(tiktokAdvertiserMatches("wentylator z oświetleniem", "Wentylatory Sufitowe PL"), true);
   assert.equal(tiktokAdvertiserMatches("lampy", "Lampy.pl Sp. z o.o."), true);
   assert.equal(tiktokAdvertiserMatches("abc", "ABC Shop"), true);
+});
+
+test("Meta advertisers to look up on TikTok: generic words do not make a match", () => {
+  assert.equal(tiktokTerm("Leroy Merlin Polska"), "Leroy Merlin");
+  assert.equal(tiktokAdvertiserMatches("Leroy Merlin Polska", "Leroy Merlin Polska Sp. z o.o."), true);
+  assert.equal(tiktokAdvertiserMatches("Belineli Polska", "Leroy Merlin Polska"), false);
+  assert.deepEqual(metaAdvertisers([{ name: "Belineli Polska" }, { name: "Leroy Merlin Polska" }, { name: "Belineli Polska" }, { name: "Ad" }, { name: "Polska" }]), ["Belineli Polska", "Leroy Merlin Polska"]);
 });

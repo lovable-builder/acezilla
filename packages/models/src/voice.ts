@@ -70,20 +70,39 @@ export function voiceForPrompt(v: CustomerVoice | null) {
 /** True when there is anything at all to read. */
 export const hasVoice = (v: CustomerVoice | null) => !!v && (v.complaintSearches.length + v.comments.length + v.own.length) > 0;
 
+/** Words in company names that say nothing about who the company is ("Leroy Merlin Polska" and "Belineli Polska" share "polska"). */
+const GENERIC = new Set(["polska", "poland", "polski", "group", "grupa", "shop", "sklep", "store", "official", "oficjalny", "company", "gmbh", "limited", "spółka", "europe", "online", "global", "international", "trade", "trading"]);
+const meaningful = (s: string) => s.trim().split(/\s+/).filter((w) => w.length >= 4 && !GENERIC.has(w.toLowerCase().replace(/[^a-ząćęłńóśźż0-9]/g, "")));
+
 /**
  * TikTok's ad library matches the search against advertiser NAMES only. Short words ("z", "do", "led") match almost every
- * Polish company ("Sp. z o.o."), so they are dropped from the search; the phrase is sent only when nothing longer is left.
+ * Polish company ("Sp. z o.o."), and words like "Polska" match thousands, so both are dropped from the search; the phrase is
+ * sent as it is only when nothing else is left.
  */
 export function tiktokTerm(keyword: string): string {
-  const long = keyword.trim().split(/\s+/).filter((w) => w.length >= 4);
+  const long = meaningful(keyword);
   return (long.length ? long.join(" ") : keyword.trim()).slice(0, 50);
 }
 
-/** True when a TikTok advertiser's name really belongs to the search: it contains the whole term or shares a word with it. */
+/** True when a TikTok advertiser's name really belongs to the search: it contains the whole term or shares a real word with it. */
 export function tiktokAdvertiserMatches(term: string, advertiser: string | null | undefined): boolean {
   if (!advertiser) return false;
   const a = advertiser.toLowerCase();
   const t = term.trim().toLowerCase();
   if (t.length >= 3 && a.includes(t)) return true;
-  return matchesNiche(advertiser, [term]);
+  const core = meaningful(term).join(" ");
+  if (core.length >= 3 && a.includes(core.toLowerCase())) return true;
+  return core ? matchesNiche(meaningful(advertiser).join(" "), [core]) : false;
+}
+
+/** The advertisers behind a Meta ad scan, most ads first, without placeholders: the shops to look up on TikTok next. */
+export function metaAdvertisers(offers: { name?: string | null }[], max = 6): string[] {
+  const n = new Map<string, { name: string; c: number }>();
+  for (const o of offers) {
+    const name = (o.name ?? "").trim();
+    if (name.length < 3 || /^(ad|ads|reklama|sponsored|sponsorowane|unknown advertiser|tiktok advertiser)$/i.test(name) || !meaningful(name).length) continue;
+    const k = name.toLowerCase();
+    const p = n.get(k); if (p) p.c++; else n.set(k, { name, c: 1 });
+  }
+  return [...n.values()].sort((a, b) => b.c - a.c).slice(0, max).map((x) => x.name);
 }

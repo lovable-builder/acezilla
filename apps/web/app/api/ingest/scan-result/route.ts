@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
-import { tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { NextResponse, after } from "next/server";
+import { metaAdvertisers, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
 
@@ -80,6 +81,8 @@ export async function POST(req: Request) {
   });
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
   if (request.marketplace === "google_search") await queueTransparency(admin, ws, request.category_id as string | null, offers.map((o) => o.id));
+  // A keyword's Meta advertisers are the real competitors: check the same shops on TikTok (it searches by advertiser name).
+  if (request.marketplace === "meta_ads" && !String(request.keyword).includes(".")) await queueTikTokFollowUp(admin, ws, request.category_id as string | null, metaAdvertisers(offers));
   return NextResponse.json({ ok: true });
 }
 
@@ -98,4 +101,22 @@ async function queueTransparency(admin: ReturnType<typeof createAdminClient>, ws
   const skip = new Set([...(waiting ?? []), ...(recent ?? [])].map((r) => String(r.keyword)));
   const rows = domains.filter((d) => !skip.has(d)).map((keyword) => ({ workspace_id: ws, category_id: categoryId, keyword, marketplace: "google_ads" }));
   if (rows.length) await admin.from("scan_request").insert(rows);
+}
+
+/**
+ * The shops advertising a keyword on Meta, looked up on TikTok's ad library by name, so you see which real competitors also
+ * advertise there. Skips names already waiting or checked in the last 14 days; at most 6 per keyword.
+ */
+async function queueTikTokFollowUp(admin: ReturnType<typeof createAdminClient>, ws: string, categoryId: string | null, names: string[]) {
+  if (!names.length) return;
+  const since = new Date(Date.now() - 14 * 86400e3).toISOString();
+  const [{ data: waiting }, { data: recent }] = await Promise.all([
+    admin.from("scan_request").select("keyword").eq("workspace_id", ws).eq("marketplace", "tiktok_ads").in("status", ["pending", "claimed"]).in("keyword", names),
+    admin.from("market_snapshot").select("keyword").eq("workspace_id", ws).eq("marketplace", "tiktok_ads").gte("scanned_at", since).in("keyword", names),
+  ]);
+  const skip = new Set([...(waiting ?? []), ...(recent ?? [])].map((r) => String(r.keyword).toLowerCase()));
+  const rows = names.filter((n) => !skip.has(n.toLowerCase())).map((keyword) => ({ workspace_id: ws, category_id: categoryId, keyword, marketplace: "tiktok_ads" }));
+  if (!rows.length) return;
+  await admin.from("scan_request").insert(rows);
+  if (tiktokApiReady()) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined));
 }

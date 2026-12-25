@@ -23,6 +23,6 @@ export type WebsiteLibrary = (typeof WEBSITE_LIBRARIES)[number];
 export const termFor = (lib: WebsiteLibrary, domain: string) => (lib === "tiktok_ads" ? brandOf(domain) : domain);
 
 /** The sources a niche keyword is kept fresh on, and when a reading counts as old. Amazon is left out: it hides sales. */
-export const NICHE_SOURCES = ["allegro", "aliexpress", "meta_ads", "tiktok_ads", "google_search"] as const;
+export const NICHE_SOURCES = ["allegro", "aliexpress", "meta_ads", "google_search"] as const;
 export const STALE_DAYS = 14;
 export const SOURCE_SHORT: Record<string, string> = { allegro: "Allegro", aliexpress: "AliExpress", amazon: "Amazon", meta_ads: "Meta", tiktok_ads: "TikTok", google_search: "Google", google_ads: "Google ads" };
