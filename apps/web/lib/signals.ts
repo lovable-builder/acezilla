@@ -1,4 +1,4 @@
-import { COMPLAINT_TAILS, addWeeks, averageSeries, bucketNews, parseTrendsWeekly, stripTrendsPrefix, weekStart, type VoiceComment, type VoiceVideo, type WeeklySeries } from "@acezilla/models";
+import { COMPLAINT_TAILS, parseRising, type RadarWindow, type RisingHit, addWeeks, averageSeries, bucketNews, parseTrendsWeekly, stripTrendsPrefix, weekStart, type VoiceComment, type VoiceVideo, type WeeklySeries } from "@acezilla/models";
 
 /**
  * Free signals for the trend radar. Every fetcher returns an empty series when its source is unreachable or blocks us:
@@ -8,7 +8,7 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Google Trends cookie. The explore page itself answers 429 but still sets the cookie the data calls need. */
-async function trendsCookie(): Promise<string | null> {
+export async function trendsCookie(): Promise<string | null> {
   try {
     const res = await fetch("https://trends.google.com/trends/explore?geo=PL&q=x", { headers: { "User-Agent": UA }, redirect: "manual", signal: AbortSignal.timeout(10000) });
     const raw = res.headers.getSetCookie?.() ?? [];
@@ -148,4 +148,23 @@ export async function youtubeVoice(keyword: string, videosMax = 6, perVideo = 30
     }).filter((c) => c.text.trim().length >= 8));
     return { videos, comments };
   } catch { return empty; }
+}
+
+/**
+ * Rising searches in Poland for one Google product category and time window (the "Rising" list under related queries).
+ * Throws on a block or rate limit so the radar can back off.
+ */
+export async function trendsRising(cookie: string, categoryId: number, window: RadarWindow): Promise<RisingHit[]> {
+  const headers = { "User-Agent": UA, Cookie: cookie };
+  const get = async (path: string, params: Record<string, string>) => {
+    const res = await fetch(`https://trends.google.com/trends/api/${path}?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(String(res.status));
+    return JSON.parse(stripTrendsPrefix(await res.text()));
+  };
+  const req = JSON.stringify({ comparisonItem: [{ keyword: "", geo: "PL", time: window }], category: categoryId, property: "" });
+  const ex = await get("explore", { hl: "pl", tz: "-60", req });
+  const w = (ex.widgets as { id: string; token: string; request: unknown }[]).find((x) => x.id === "RELATED_QUERIES");
+  if (!w) return [];
+  const data = await get("widgetdata/relatedsearches", { hl: "pl", tz: "-60", req: JSON.stringify(w.request), token: w.token });
+  return parseRising(data, window, categoryId);
 }

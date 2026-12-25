@@ -6,6 +6,7 @@ import { loadBestSellers } from "@/lib/best-sellers";
 import { isHeatNiche, shiftDate } from "@acezilla/models";
 import { polandForecast, todayPL } from "@/lib/weather";
 import { WeatherCard } from "@/components/trends/weather-card";
+import { LevelTag, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
@@ -35,6 +36,9 @@ export default async function Overview() {
     supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
     polandForecast(),
   ]);
+  const { data: radar } = await supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape")
+    .eq("workspace_id", current.id).eq("product", true).eq("status", "new").in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", shiftDate(today, -7)).order("rank", { ascending: false }).limit(3);
+  const radarAlerts = (radar ?? []) as RadarRow[];
   const heat = rows.map((r) => r.category).filter((c) => isHeatNiche(c.keywords, c.name));
   const cut = shiftDate(today, -30);
   const recent = orders.filter((o) => o.createdAt.slice(0, 10) > cut);
@@ -60,6 +64,19 @@ export default async function Overview() {
       </header>
 
       {top && <div className="card az-callout"><b>Budget draft waiting</b><DraftButtons id={top.id} status="draft" /></div>}
+      {radarAlerts.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Trend radar: new things taking off</h3><Link className="link" href="/trends/radar">See all</Link></div>
+          <div className="rd-alerts">
+            {radarAlerts.map((r) => (
+              <div key={r.term}>
+                <div className="rd-alert"><span><LevelTag level={r.level} /> <b>{r.term}</b>{r.en && r.en.toLowerCase() !== r.term ? <span className="muted"> · {r.en}</span> : null}</span><b className="tabnum pos">{growthText(r)}</b></div>
+                <small className="muted">{radarWhy(r)}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {heat.length > 0 && <WeatherCard days={forecast} today={todayPL()} niches={heat.map((c) => c.name)} />}
 
       {orders.length > 0 && (

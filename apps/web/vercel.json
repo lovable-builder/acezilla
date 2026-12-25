@@ -2,6 +2,7 @@
   "regions": ["dub1"],
   "crons": [
     { "path": "/api/cron/sync", "schedule": "0 5 * * *" },
-    { "path": "/api/cron/trends", "schedule": "30 5 * * 1" }
+    { "path": "/api/cron/trends", "schedule": "30 5 * * 1" },
+    { "path": "/api/cron/radar", "schedule": "0 6 * * *" }
   ]
 }

@@ -1,0 +1,140 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  ALERT_LEVELS, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, RADAR_CATEGORIES, RADAR_WINDOWS, aggregateHits, buildClassifyPrompt, classifyRise, parseClassify,
+  radarLevel, radarRank, type RadarWindow, type RiseShape, type RisingHit,
+} from "@acezilla/models";
+import type { JsonSchema } from "@acezilla/llm";
+import { getLlm } from "@/lib/llm";
+import { googleTrends5y, trendsCookie, trendsRising } from "@/lib/signals";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const DAYS_KEPT = 14;
+/** Terms whose 5-year shape is fetched per run (each costs about 3 Google calls). */
+const SHAPES_PER_RUN = 12;
+const SHAPE_FRESH_DAYS = 3;
+
+/** One sweep of Google's rising searches over every radar category and window. Stops early when Google blocks us. */
+export async function sweepGoogle(deadline: number): Promise<{ hits: RisingHit[]; asked: number; failed: number }> {
+  const cookie = await trendsCookie();
+  if (!cookie) return { hits: [], asked: 0, failed: 1 };
+  const hits: RisingHit[] = [];
+  let asked = 0, failed = 0, inARow = 0;
+  for (const window of RADAR_WINDOWS) {
+    for (const c of RADAR_CATEGORIES) {
+      if (Date.now() > deadline || inARow >= 4) return { hits, asked, failed };
+      asked++;
+      try { hits.push(...(await trendsRising(cookie, c.id, window))); inARow = 0; }
+      catch { failed++; inARow++; await sleep(4000); }
+      await sleep(1100);
+    }
+  }
+  return { hits, asked, failed };
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
+
+/** Words and brands the workspace already watches: they are not news to the radar. */
+async function watchedTerms(admin: SupabaseClient, ws: string): Promise<{ watched: Set<string>; niches: string[] }> {
+  const [{ data: kw }, { data: cats }, { data: brands }] = await Promise.all([
+    admin.from("keyword_check").select("keyword").eq("workspace_id", ws).eq("tracked", true),
+    admin.from("categories").select("name,keywords").eq("workspace_id", ws),
+    admin.from("brand_watch").select("brand").eq("workspace_id", ws),
+  ]);
+  const watched = new Set<string>();
+  for (const k of kw ?? []) watched.add(String(k.keyword).toLowerCase());
+  for (const c of cats ?? []) for (const k of (c.keywords as string[] | null) ?? []) watched.add(k.toLowerCase());
+  for (const b of brands ?? []) watched.add(String(b.brand).toLowerCase());
+  const niches = (cats ?? []).map((c) => `${c.name as string}: ${((c.keywords as string[] | null) ?? []).slice(0, 4).join(", ")}`);
+  return { watched, niches };
+}
+
+/** Stores one sweep for a workspace, sorts new terms with the AI, reads the 5-year shape of the strongest, and sets alert levels. */
+export async function scoreRadar(admin: SupabaseClient, ws: string, hits: RisingHit[], deadline: number) {
+  const day = today();
+  // 1. Today's hits (one row per term, window and category; the highest growth wins).
+  const rows = new Map<string, { workspace_id: string; term: string; day: string; time_window: RadarWindow; category_id: number; growth: number; breakout: boolean }>();
+  for (const h of hits) {
+    const key = `${h.term}|${h.window}|${h.categoryId}`;
+    const prev = rows.get(key);
+    if (!prev || h.growth > prev.growth) rows.set(key, { workspace_id: ws, term: h.term, day, time_window: h.window, category_id: h.categoryId, growth: Math.min(h.growth, 2_000_000_000), breakout: h.breakout });
+  }
+  if (rows.size) {
+    const { error } = await admin.from("radar_hit").upsert([...rows.values()], { onConflict: "workspace_id,term,day,time_window,category_id" });
+    if (error) throw new Error(error.message);
+  }
+  await admin.from("radar_hit").delete().eq("workspace_id", ws).lt("day", daysAgo(60));
+
+  // 2. Roll up the last two weeks, without the terms already watched.
+  const { data: recent } = await admin.from("radar_hit").select("term,day,time_window,category_id,growth,breakout").eq("workspace_id", ws).gte("day", daysAgo(DAYS_KEPT)).limit(10000);
+  const { watched, niches } = await watchedTerms(admin, ws);
+  const agg = aggregateHits((recent ?? []).map((r) => ({ term: r.term as string, day: r.day as string, window: r.time_window as RadarWindow, categoryId: Number(r.category_id), growth: Number(r.growth), breakout: !!r.breakout })))
+    .filter((t) => !watched.has(t.term));
+  if (!agg.length) return { stored: rows.size, terms: 0, classified: 0, shaped: 0, alerts: 0 };
+
+  const { data: known } = await admin.from("radar_term").select("term,first_seen,classified,product,fits,shape,shape_at,status,alerted_at").eq("workspace_id", ws).in("term", agg.map((t) => t.term));
+  const byTerm = new Map((known ?? []).map((k) => [k.term as string, k]));
+  await admin.from("radar_term").upsert(agg.map((t) => ({
+    workspace_id: ws, term: t.term, first_seen: (byTerm.get(t.term)?.first_seen as string | undefined) ?? t.lastSeen, last_seen: t.lastSeen,
+    windows: t.windows, category_ids: t.categoryIds, days_seen: t.days, best_growth: Math.min(t.bestGrowth, 2_000_000_000), breakout: t.breakout, updated_at: new Date().toISOString(),
+  })), { onConflict: "workspace_id,term" });
+
+  // 3. The AI sorts new terms: product or not, which category, does it fit the shop. Two calls at most per run.
+  let classified = 0;
+  const todo = agg.filter((t) => !byTerm.get(t.term)?.classified).sort((a, b) => b.bestGrowth - a.bestGrowth).map((t) => t.term);
+  for (let i = 0; i < Math.min(todo.length, 160) && Date.now() < deadline - 30000; i += 80) {
+    const batch = todo.slice(i, i + 80);
+    try {
+      const out = await getLlm().generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 8000, temperature: 0, validate: parseClassify });
+      const got = new Map(out.map((c) => [c.term, c]));
+      for (const term of batch) {
+        const c = got.get(term);
+        const patch = c ? { classified: true, product: c.product, term_type: c.type, product_category: c.category || null, en: c.en || null, fits: c.fits } : { classified: true, product: false, term_type: "other" };
+        await admin.from("radar_term").update(patch).eq("workspace_id", ws).eq("term", term);
+        byTerm.set(term, { ...(byTerm.get(term) ?? { term, first_seen: day, shape: null, shape_at: null, status: "new", alerted_at: null }), ...patch } as never);
+        classified++;
+      }
+    } catch (e) { console.warn("[radar] classify failed:", e instanceof Error ? e.message : e); break; }
+  }
+
+  // 4. 5-year shape for the strongest products: new, seasonal or cooling.
+  let shaped = 0;
+  const stale = (at: unknown) => !at || Date.now() - new Date(String(at)).getTime() > SHAPE_FRESH_DAYS * 86400e3;
+  const needShape = agg.filter((t) => byTerm.get(t.term)?.product === true && stale(byTerm.get(t.term)?.shape_at)).sort((a, b) => b.bestGrowth - a.bestGrowth).slice(0, SHAPES_PER_RUN);
+  for (const t of needShape) {
+    if (Date.now() > deadline - 15000) break;
+    const series = await googleTrends5y(t.term);
+    if (series.size) {
+      const shape = classifyRise(series);
+      await admin.from("radar_term").update({ shape, shape_at: new Date().toISOString() }).eq("workspace_id", ws).eq("term", t.term);
+      byTerm.set(t.term, { ...(byTerm.get(t.term) as object), shape, shape_at: new Date().toISOString() } as never);
+      shaped++;
+    }
+    await sleep(1200);
+  }
+
+  // 5. Alert level and rank for every term seen in the last two weeks; older ones go quiet.
+  let alerts = 0;
+  for (const t of agg) {
+    const k = byTerm.get(t.term);
+    const level = radarLevel(t, (k?.shape as RiseShape | null) ?? null);
+    const isAlert = ALERT_LEVELS.includes(level) && k?.product === true && k?.status === "new";
+    const patch: Record<string, unknown> = { level, rank: Math.round(radarRank(level, (k?.fits as boolean | null) ?? null, t.bestGrowth)) };
+    if (isAlert && !k?.alerted_at) { patch.alerted_at = new Date().toISOString(); alerts++; }
+    await admin.from("radar_term").update(patch).eq("workspace_id", ws).eq("term", t.term);
+  }
+  await admin.from("radar_term").update({ level: "quiet", rank: 0 }).eq("workspace_id", ws).lt("last_seen", daysAgo(DAYS_KEPT));
+  return { stored: rows.size, terms: agg.length, classified, shaped, alerts };
+}
+
+/** The whole daily run: one Google sweep, then scoring for every workspace. */
+export async function runRadar(admin: SupabaseClient, workspaceIds: string[], budgetMs = 270000) {
+  const deadline = Date.now() + budgetMs;
+  const sweep = await sweepGoogle(deadline - 90000);
+  const out: Record<string, unknown> = { asked: sweep.asked, failed: sweep.failed, hits: sweep.hits.length };
+  for (const ws of workspaceIds) {
+    try { out[ws] = await scoreRadar(admin, ws, sweep.hits, deadline); } catch (e) { out[ws] = { error: e instanceof Error ? e.message : "failed" }; }
+  }
+  return out;
+}

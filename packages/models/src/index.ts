@@ -28,3 +28,4 @@ export * from "./media-analysis";
 export * from "./voice";
 export * from "./weather";
 export * from "./price-watch";
+export * from "./radar";

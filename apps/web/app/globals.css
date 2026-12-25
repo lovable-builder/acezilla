@@ -1049,3 +1049,29 @@ a.az-hchip { padding: 4px 12px; color: var(--ink); }
 .wx-day { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 26px; font-size: 11px; }
 .wx-day i { display: block; width: 14px; border-radius: 4px; background: var(--line); }
 .wx-day.hot i { background: var(--accent); }
+
+/* Trend radar */
+.rd-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 4px 0 12px; }
+.rd-run { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 320px; text-align: right; }
+.rd-list { padding: 0; }
+.rd-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px 170px; gap: 16px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--line); }
+.rd-row:first-child { border-top: 0; }
+.rd-title { font-size: 16px; }
+.rd-term { font-weight: 650; color: var(--ink); }
+.rd-tags { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.rd-why { margin: 4px 0; color: var(--ink2); font-size: 14px; line-height: 1.45; }
+.rd-chart { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.rd-num { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.rd-num > b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.rd-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-top: 4px; }
+.rd-note { font-size: 13px; color: var(--ink2); }
+.rd-level { padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; border: 1px solid var(--line); background: var(--surface2); color: var(--ink2); }
+.rd-hot { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.rd-spike { color: var(--warn); border-color: var(--warn); background: var(--surface); }
+.rd-rise { color: var(--pos); border-color: var(--pos); background: var(--surface); }
+.rd-season { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-soft); }
+.rd-cool, .rd-quiet { color: var(--ink3); }
+.rd-fit { background: var(--accent-soft); color: var(--accent-ink); }
+.rd-alerts { display: flex; flex-direction: column; gap: 10px; }
+.rd-alert { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+@media (max-width: 800px) { .rd-row { grid-template-columns: 1fr; } .rd-num { align-items: flex-start; text-align: left; } .rd-actions { justify-content: flex-start; } .rd-run { align-items: flex-start; text-align: left; } }
