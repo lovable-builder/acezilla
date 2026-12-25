@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { CHANNEL_NAME, type AdChannel } from "@acezilla/models";
+import { CHANNEL_NAME, isHeatNiche, type AdChannel } from "@acezilla/models";
+import { polandForecast, todayPL } from "@/lib/weather";
+import { WeatherCard } from "@/components/trends/weather-card";
 import { buildPlanContext, econQuery, loadAnalysis, loadMediaPlan, parseScope, planFor, readEconomics, scopeKey, type Scope } from "@/lib/media-plan";
 import { AnalysisCard, BudgetAdviceBar, Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
 import { WritePlanButton } from "@/components/plan/write-button";
@@ -38,7 +40,8 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
   if (!ctx || !scope) return <>{head}<section className="card"><p>Check a keyword in <Link href="/trends/explore">Market research</Link> or add a niche first; the plan is built from that evidence.</p></section></>;
 
   const input = readEconomics(sp, ctx);
-  const [ai, saved] = await Promise.all([loadAnalysis(supabase, current.id, scope), loadMediaPlan(supabase, current.id, scope)]);
+  const heat = isHeatNiche(ctx.signals.keywords, ctx.label);
+  const [ai, saved, forecastDays] = await Promise.all([loadAnalysis(supabase, current.id, scope), loadMediaPlan(supabase, current.id, scope), heat ? polandForecast() : Promise.resolve([])]);
   const { scores, budget, forecast, signals, advice, testOnly, aiSkip, monthly, phase, aiBudget, useAi } = planFor(ctx, sp, input, ai?.analysis ?? null);
   const e = input.econ;
   // Links keep the AI switch; the budget stays out of them when the AI chose it.
@@ -84,6 +87,8 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
         {ai ? <AnalysisCard a={ai.analysis} day={ai.day} currency={cur} aiBudget={aiBudget} used={useAi} />
           : <p className="muted">Not run yet for {ctx.label}. Press “Analyse the market with AI” above: it studies the search trend and season, what sells on Allegro and other shops, and where competitors advertise, then sets the budget and which platforms get it. Until then the plan below uses the maths only.</p>}
       </section>
+
+      {heat && <WeatherCard days={forecastDays} today={todayPL()} niches={[ctx.label]} />}
 
       <div id="results" className="az-kpis">
         <div className="az-kpi"><span>Search demand (Google, 12 wk)</span><b className="tabnum">{s.demand.recent === null ? "—" : int(s.demand.recent)}</b><small className="muted">{s.demand.growthPct === null ? "Check the keyword for 5-year data" : `${s.demand.growthPct >= 0 ? "+" : ""}${s.demand.growthPct}% vs a year ago`}</small></div>

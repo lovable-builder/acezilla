@@ -1,6 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { metaAdvertisers, type KeywordDemand, type KeywordMarket, type MarketRead } from "@acezilla/models";
+import { metaAdvertisers, priceWatch, type PriceWatch, type KeywordDemand, type KeywordMarket, type MarketRead } from "@acezilla/models";
 import { expandedSuggestions, googleTrends5y, youtubeMomentum } from "@/lib/signals";
 import type { SellerRow, Market } from "@/lib/best-sellers";
 
@@ -19,8 +19,8 @@ type Offer = { id: string; name?: string; url?: string | null; image?: string | 
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress"];
 
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
-export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[] }> {
-  const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(20);
+export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[] }> {
+  const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(40);
   const latest = new Map<string, NonNullable<typeof data>[number]>();
   for (const s of data ?? []) if (!latest.has(s.marketplace as string)) latest.set(s.marketplace as string, s);
   const shops: MarketRead[] = []; const products: SellerRow[] = [];
@@ -48,7 +48,16 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
     metaOnTikTok = { advertisers: names.length, checked: names.filter((n) => seen.has(n)).length, waiting: names.filter((n) => !seen.has(n) && waiting.has(n)).length, onTikTok: names.filter((n) => (seen.get(n) ?? 0) > 0).map((n) => ({ name: n, ads: seen.get(n)! })) };
   }
   const googleBidders = gs ? { count: Number(gs.offer_total ?? 0), sites: ((gs.offers as Offer[] | null) ?? []).map((o) => o.id).slice(0, 8) } : null;
+  // Price changes and stock-outs: the latest shop scan against the one before it (at least 2 days older).
+  const watch: { market: Market; watch: PriceWatch }[] = [];
+  for (const m of ["allegro", "aliexpress"] as Market[]) {
+    const now = latest.get(m); if (!now) continue;
+    const cutoff = new Date(new Date(now.scanned_at as string).getTime() - 2 * 86400e3).toISOString();
+    const prev = (data ?? []).find((s) => s.marketplace === m && (s.scanned_at as string) <= cutoff);
+    if (prev) watch.push({ market: m, watch: priceWatch((prev.offers as Offer[] | null) ?? [], (now.offers as Offer[] | null) ?? [], prev.scanned_at as string) });
+  }
   return {
+    watch,
     market: { shops, googleBidders, metaOnTikTok, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],

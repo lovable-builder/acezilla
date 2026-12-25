@@ -1043,3 +1043,9 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mr-kind { font: 500 11px var(--font-mono), monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
 .mr-kind.on { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); }
 a.az-hchip { padding: 4px 12px; color: var(--ink); }
+
+/* Weather card: next 14 days' highest temperature. Hot days (27 °C+) use the accent. */
+.wx-bars { display: flex; gap: 6px; align-items: flex-end; overflow-x: auto; }
+.wx-day { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 26px; font-size: 11px; }
+.wx-day i { display: block; width: 14px; border-radius: 4px; background: var(--line); }
+.wx-day.hot i { background: var(--accent); }

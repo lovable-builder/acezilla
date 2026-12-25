@@ -3,7 +3,9 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders, todayUtc } from "@/lib/data";
 import { loadBestSellers } from "@/lib/best-sellers";
-import { shiftDate } from "@acezilla/models";
+import { isHeatNiche, shiftDate } from "@acezilla/models";
+import { polandForecast, todayPL } from "@/lib/weather";
+import { WeatherCard } from "@/components/trends/weather-card";
 import { DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
@@ -25,13 +27,15 @@ export default async function Overview() {
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return <div className="empty"><b>No workspace yet</b>Create one in Workspace.</div>;
   const today = todayUtc();
-  const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }] = await Promise.all([
+  const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }, forecast] = await Promise.all([
     loadBoard(supabase, current.id),
     loadOrders(supabase, current.id, shiftDate(today, -60)),
     loadBestSellers(supabase, current.id, 30),
     supabase.from("budget_recommendations").select("id,platform,suggested_shift_pct,rationale,status,categories(name)").eq("workspace_id", current.id).eq("status", "draft").order("created_at", { ascending: false }).limit(20),
     supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
+    polandForecast(),
   ]);
+  const heat = rows.map((r) => r.category).filter((c) => isHeatNiche(c.keywords, c.name));
   const cut = shiftDate(today, -30);
   const recent = orders.filter((o) => o.createdAt.slice(0, 10) > cut);
   const before = orders.filter((o) => o.createdAt.slice(0, 10) <= cut);
@@ -56,6 +60,7 @@ export default async function Overview() {
       </header>
 
       {top && <div className="card az-callout"><b>Budget draft waiting</b><DraftButtons id={top.id} status="draft" /></div>}
+      {heat.length > 0 && <WeatherCard days={forecast} today={todayPL()} niches={heat.map((c) => c.name)} />}
 
       {orders.length > 0 && (
         <div className="az-kpis">

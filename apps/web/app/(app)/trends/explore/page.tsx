@@ -37,7 +37,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const keyword = sel.keyword as string;
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
-    const [{ market, products, scanned }, { data: reqs }, { data: snaps }] = await Promise.all([
+    const [{ market, products, scanned, watch }, { data: reqs }, { data: snaps }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
@@ -147,6 +147,23 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
               {market.metaOnTikTok && <div className="az-kpi"><span>Meta advertisers also on TikTok</span><b className="tabnum">{market.metaOnTikTok.checked ? `${int(market.metaOnTikTok.onTikTok.length)} of ${int(market.metaOnTikTok.checked)}` : "—"}</b><small className="muted">{market.metaOnTikTok.onTikTok.length ? market.metaOnTikTok.onTikTok.slice(0, 3).map((x) => `${x.name} (${x.ads})`).join(", ") : market.metaOnTikTok.waiting ? `${market.metaOnTikTok.waiting} shops waiting for the TikTok check` : market.metaOnTikTok.checked ? "none of them advertise on TikTok" : "TikTok check not run yet"}{market.metaOnTikTok.onTikTok.length && market.metaOnTikTok.waiting ? ` · ${market.metaOnTikTok.waiting} still waiting` : ""}</small></div>}
             </div>
+          </section>
+        )}
+
+        {watch.some((w) => w.watch.raised.length + w.watch.cut.length + w.watch.gone.length > 0) && (
+          <section className="card">
+            <div className="az-card-head"><h3>Competitor prices and stock-outs</h3><small className="muted">latest scan against the one before</small></div>
+            {watch.map(({ market: mk, watch: w }) => (w.raised.length + w.cut.length + w.gone.length === 0 ? null : (
+              <div key={mk} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <b>{MARKET_NAME[mk]} <span className="muted">· since {ago(w.since)}{w.newOffers ? ` · ${w.newOffers} new offers` : ""}</span></b>
+                {w.gone.length > 0 && <div className="note-bar">{w.gone.length} offer{w.gone.length === 1 ? "" : "s"} that sold well {w.gone.length === 1 ? "is" : "are"} gone (sold out or ended): their buyers are looking elsewhere this week, a good time to push your ads.</div>}
+                {[...w.gone.slice(0, 5).map((g) => ({ k: `g${g.id}`, name: g.name, url: g.url, text: `gone · was ${g.price !== null ? money(g.price, current.currency) : "—"}${g.sold ? ` · ${int(g.sold)} sold` : ""}`, cls: "pos" })),
+                  ...w.raised.slice(0, 5).map((p) => ({ k: `r${p.id}`, name: p.name, url: p.url, text: `${money(p.before, current.currency)} → ${money(p.after, current.currency)} (+${p.changePct}%)`, cls: "pos" })),
+                  ...w.cut.slice(0, 5).map((p) => ({ k: `c${p.id}`, name: p.name, url: p.url, text: `${money(p.before, current.currency)} → ${money(p.after, current.currency)} (${p.changePct}%)`, cls: "neg" }))].map((r) => (
+                  <div key={r.k} className="rowline"><span>{r.url ? <a className="link" href={r.url} target="_blank" rel="noopener noreferrer nofollow">{r.name}</a> : r.name}</span><span className={`tabnum ${r.cls}`}>{r.text}</span></div>
+                ))}
+              </div>
+            )))}
           </section>
         )}
 

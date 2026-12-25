@@ -26,3 +26,5 @@ export * from "./media-plan";
 export * from "./ad-economics";
 export * from "./media-analysis";
 export * from "./voice";
+export * from "./weather";
+export * from "./price-watch";
