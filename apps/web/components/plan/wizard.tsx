@@ -73,7 +73,13 @@ export function PlanWizard({ scope, label, currency, defaults, initial, startOpe
       key: "n", title: `How many products will you advertise in ${label}?`,
       why: "Every product needs its own clicks before you know if it sells (about two expected sales' worth). More products split the same budget thinner, so 1,000 products need far more money than 100 to test.",
       body: F({ k: "n", label: "Products", placeholder: defaults.products, step: "1" }),
-      live: <>Testing one product takes about <b>{judge} clicks ≈ {money(judge * defaults.cpc)}</b>. All {products.toLocaleString("pl-PL")} would need about <b>{money(testAll)}</b> a month.</>,
+      live: (() => {
+        const each = judge * defaults.cpc;
+        const perMonth = Math.max(1, Math.floor(budget / Math.max(each, 1)));
+        if (perMonth >= products) return <>Testing one product takes about <b>{judge} clicks ≈ {money(each)}</b>. Your {money(budget)} covers all {products.toLocaleString("pl-PL")} in month one ({money(testAll)}).</>;
+        const months = Math.ceil(products / perMonth);
+        return <>Testing one product takes about <b>{judge} clicks ≈ {money(each)}</b> (enough for about 2 sales). Testing all {products.toLocaleString("pl-PL")} at once would need {money(testAll)} a month, so a media buyer doesn&apos;t: your {money(budget)} tests about <b>{perMonth} products a month</b>. Start with your {perMonth} best sellers or highest-margin products, drop the ones that don&apos;t sell and bring in the next {perMonth}. That way all {products.toLocaleString("pl-PL")} are tested in about <b>{months} months</b>.</>;
+      })(),
       hint: defaults.from.products,
     },
     {
