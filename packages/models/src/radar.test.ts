@@ -83,7 +83,7 @@ test("radarLevel: confirmed and above normal is breaking out; the 5-year shape o
 
 test("parseClassify keeps only real products as products", () => {
   const out = parseClassify({ items: [
-    { term: "Sanki z oparciem", product: true, type: "product", category: "Winter toys", en: "sled with backrest", fits: false },
+    { term: "Sanki z oparciem", product: true, kind: "product", category: "Winter toys", en: "sled with backrest", fits: false },
     { term: "michał wiśniewski", product: true, type: "person", category: "x", en: "a singer", fits: true },
   ] });
   assert.ok(out);

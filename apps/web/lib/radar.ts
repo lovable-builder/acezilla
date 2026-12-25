@@ -83,10 +83,10 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
   // 3. The AI sorts new terms: product or not, which category, does it fit the shop. Two calls at most per run.
   let classified = 0;
   const todo = agg.filter((t) => !byTerm.get(t.term)?.classified).sort((a, b) => b.bestGrowth - a.bestGrowth).map((t) => t.term);
-  for (let i = 0; i < Math.min(todo.length, 160) && Date.now() < deadline - 30000; i += 80) {
-    const batch = todo.slice(i, i + 80);
+  for (let i = 0; i < Math.min(todo.length, 360) && Date.now() < deadline - 25000; i += 60) {
+    const batch = todo.slice(i, i + 60);
     try {
-      const out = await getLlm().generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 8000, temperature: 0, validate: parseClassify });
+      const out = await getLlm().generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0, validate: parseClassify });
       const got = new Map(out.map((c) => [c.term, c]));
       for (const term of batch) {
         const c = got.get(term);

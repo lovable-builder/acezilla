@@ -177,7 +177,7 @@ export interface TermClass { term: string; product: boolean; type: "product" | "
 export const CLASSIFY_SYSTEM = `You sort Polish Google search terms for a small Polish e-commerce seller who sells physical products on their own shops and on Allegro.
 For each term decide:
 - product: true only if the term is a physical product (or product type) someone could buy and resell online in Poland. False for news, people, events, TV shows, places, services, software, apps, websites, recipes and questions.
-- type: product, brand, news, person, event, service or other.
+- kind: product, brand, news, person, event, service or other.
 - category: a short English product category (for example "Home heating", "LED lighting", "Kids' toys"). Empty when not a product.
 - en: a short English translation of the term.
 - fits: true when the product sits in or next to the seller's niches listed in the data.
@@ -188,15 +188,15 @@ export const CLASSIFY_SCHEMA = {
   type: "object",
   properties: {
     items: {
-      type: "array", maxItems: 80,
+      type: "array", maxItems: 60,
       items: {
         type: "object",
         properties: {
           term: { type: "string" }, product: { type: "boolean" },
-          type: { type: "string", enum: ["product", "brand", "news", "person", "event", "service", "other"] },
+          kind: { type: "string", enum: ["product", "brand", "news", "person", "event", "service", "other"] },
           category: { type: "string" }, en: { type: "string" }, fits: { type: "boolean" },
         },
-        required: ["term", "product", "type", "category", "en", "fits"],
+        required: ["term", "product", "kind", "category", "en", "fits"],
       },
     },
   },
@@ -204,7 +204,7 @@ export const CLASSIFY_SCHEMA = {
 } as const;
 
 export function buildClassifyPrompt(terms: string[], niches: string[]): string {
-  return `${dataBlock("seller_niches", niches.slice(0, 20))}\n${dataBlock("terms", terms.slice(0, 80))}\nClassify every term.`;
+  return `${dataBlock("seller_niches", niches.slice(0, 20))}\n${dataBlock("terms", terms.slice(0, 60))}\nClassify every term.`;
 }
 
 const TYPES = new Set(["product", "brand", "news", "person", "event", "service", "other"]);
@@ -216,7 +216,8 @@ export function parseClassify(raw: unknown): TermClass[] | null {
     const o = (x ?? {}) as Record<string, unknown>;
     const term = normTerm(cleanLine(o.term, 60));
     if (!term) continue;
-    const type = TYPES.has(String(o.type)) ? (o.type as TermClass["type"]) : "other";
+    const raw = o.kind ?? o.type;
+    const type = TYPES.has(String(raw)) ? (raw as TermClass["type"]) : "other";
     const product = o.product === true && (type === "product" || type === "brand");
     out.push({ term, product, type, category: product ? cleanLine(o.category, 40) : "", en: cleanLine(o.en, 60), fits: product && o.fits === true });
   }
