@@ -127,3 +127,18 @@ export function metaAdvertisers(offers: { name?: string | null }[], max = 6): st
   }
   return [...n.values()].sort((a, b) => b.c - a.c).slice(0, max).map((x) => x.name);
 }
+
+/**
+ * A simpler phrase for the ad libraries when a long keyword finds no ads there. Meta and TikTok match long phrases badly
+ * ("wentylator sufitowy z oświetleniem" finds nothing, "wentylator z oświetleniem" finds the ads), so describing words
+ * (Polish adjectives such as sufitowy, plastikowe, drewniana) after the first word are dropped. Keywords of 1-2 words, or
+ * with nothing to drop, come back unchanged; at least 2 words always stay.
+ */
+export function adSearchTerm(keyword: string): string {
+  const all = keyword.trim().split(/\s+/);
+  if (all.length < 3) return keyword.trim();
+  const adjective = /(ow|ew|n|sk|ck|aln|iczn|yjn|ijn)(y|a|e|i|ego|ej|ym)$/i;
+  const kept = all.filter((w, i) => i === 0 || w.length < 5 || !adjective.test(w));
+  const real = kept.filter((w) => w.length >= 3);
+  return real.length >= 2 ? kept.join(" ") : keyword.trim();
+}

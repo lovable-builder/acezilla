@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adMentions, hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
+import { adMentions, adSearchTerm, hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
 import { buildAnalysisPrompt, parseMediaAnalysis } from "./media-analysis";
 
 test("own products are matched to the niche by shared words, Polish endings included", () => {
@@ -77,4 +77,12 @@ test("A competitor's Meta ads: only ads the company itself runs count", () => {
   // A real company name, and the brand inside a website.
   assert.equal(tiktokAdvertiserMatches("rofhaus", "Rofhaus Sp. z o.o."), true);
   assert.equal(tiktokAdvertiserMatches("lampy", "Lampy.pl"), true);
+});
+
+test("A long keyword gets a simpler phrase for the ad libraries", () => {
+  assert.equal(adSearchTerm("wentylator sufitowy z oświetleniem"), "wentylator z oświetleniem");
+  assert.equal(adSearchTerm("lampa sufitowa led"), "lampa led");
+  assert.equal(adSearchTerm("sanki plastikowe"), "sanki plastikowe");
+  assert.equal(adSearchTerm("zabawki do ściskania"), "zabawki do ściskania");
+  assert.equal(adSearchTerm("podświetlenie led tv"), "podświetlenie led tv");
 });

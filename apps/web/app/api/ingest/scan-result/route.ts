@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adMentions, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { adMentions, adSearchTerm, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
 import { asDomain, brandOf } from "@/lib/domain";
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }); }
   const admin = createAdminClient();
   const requestId = typeof body.requestId === "string" ? body.requestId : "";
-  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace,competitor").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
+  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace,competitor,search_term").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
   if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
   if (request.status === "done") return NextResponse.json({ ok: true });
   // The scanner opened the page: the app shows it as "scanning now".
@@ -73,11 +73,13 @@ export async function POST(req: Request) {
   // service). Keep the ads that company really runs: the advertiser's name matches the company name (for a website, the
   // brand in the domain), or the ad text names the website.
   const isMetaCompetitor = request.marketplace === "meta_ads" && competitor !== null;
+  // What the scanner actually typed: a simpler phrase on a retry (see below), otherwise the keyword.
+  const searched = typeof request.search_term === "string" && request.search_term ? request.search_term : String(request.keyword);
   const site = competitor && asDomain(competitor) && competitor.includes(".") ? asDomain(competitor) : null;
   const ownAd = (o: (typeof all)[number]) => tiktokAdvertiserMatches(site ? brandOf(site) : competitor ?? "", o.name)
     || (site !== null && `${"text" in o ? o.text : ""}`.toLowerCase().includes(site));
   const offers = isTikTok ? all.filter((o) => tiktokAdvertiserMatches(String(request.keyword), o.name))
-    : isMetaProduct ? all.filter((o) => adMentions(String(request.keyword), `${o.name} ${"text" in o ? o.text : ""}`))
+    : isMetaProduct ? all.filter((o) => adMentions(searched, `${o.name} ${"text" in o ? o.text : ""}`))
     : isMetaCompetitor ? all.filter(ownAd)
     : all;
   // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
@@ -109,6 +111,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Could not save" });
   }
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
+  // A long keyword that found no ads on Meta or TikTok is searched once more with a simpler phrase ("wentylator sufitowy z
+  // oświetleniem" -> "wentylator z oświetleniem"); those ads are stored under the same keyword.
+  if (competitor === null && !request.search_term && (request.marketplace === "meta_ads" || request.marketplace === "tiktok_ads") && offers.length === 0) {
+    const simpler = adSearchTerm(String(request.keyword));
+    if (simpler.toLowerCase() !== String(request.keyword).toLowerCase()) {
+      await admin.from("scan_request").insert({ workspace_id: ws, category_id: request.category_id, keyword: request.keyword, marketplace: request.marketplace, search_term: simpler });
+    }
+  }
   // Market research only searches the keyword. Competitors are looked up on their own, under Competitors.
   return NextResponse.json({ ok: true });
 }
