@@ -44,7 +44,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
     const trend = demand.trend ?? [];
-    const [{ market, products, scanned, watch, forums }, { data: reqs }, { data: snaps }, temps, { data: modelRow }] = await Promise.all([
+    const [{ market, products, scanned, watch, forums, ads }, { data: reqs }, { data: snaps }, temps, { data: modelRow }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
@@ -171,6 +171,27 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
               {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
             </div>
+          </section>
+        )}
+
+        {ads.length > 0 && (
+          <section className="card">
+            <div className="az-card-head"><h3>Who advertises “{keyword}”</h3><small className="muted tabnum">{int(ads.length)} ads read on Meta and TikTok · {int(new Set(ads.map((a) => a.advertiser)).size)} advertisers · longest running first</small></div>
+            <table className="t ca-table">
+              <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">What the ad says</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th><th className="ca-opt" /></tr></thead>
+              <tbody>
+                {ads.slice(0, 40).map((a) => (
+                  <tr key={`${a.platform}-${a.id}`}>
+                    <td><b>{a.advertiser}</b></td>
+                    <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{a.platform === "meta_ads" ? "Meta" : "TikTok"}</span></td>
+                    <td style={{ textAlign: "left", maxWidth: 360 }} className="ca-opt"><small className="muted">{a.text ? (a.text.length > 140 ? `${a.text.slice(0, 140)}…` : a.text) : "—"}</small></td>
+                    <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}</td>
+                    <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>
+                    <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
         )}
 

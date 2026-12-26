@@ -18,8 +18,11 @@ export async function fetchDemand(keyword: string): Promise<KeywordDemand> {
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
+/** One ad found for a keyword on Meta or TikTok: who runs it, what it says, since when, and the link to open it. */
+export type KeywordAd = { platform: "meta_ads" | "tiktok_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null };
+
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
-export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[] }> {
+export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[]; ads: KeywordAd[] }> {
   const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,scanned_at,offer_total,median_price,sponsored_share,offers").eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(40);
   const latest = new Map<string, NonNullable<typeof data>[number]>();
   for (const s of data ?? []) if (!latest.has(s.marketplace as string)) latest.set(s.marketplace as string, s);
@@ -45,8 +48,12 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   }
   const fo = latest.get("forums");
   const forums = ((fo?.offers as { name?: string; text?: string; site?: string; url?: string | null; when?: string | null }[] | null) ?? []).filter((o) => o.name).map((o) => ({ title: o.name!, text: o.text ?? "", site: o.site ?? "", url: o.url ?? null, when: o.when ?? null }));
+  // The ads themselves, not only their counts: longest running first (an ad kept running usually pays).
+  const ads: KeywordAd[] = (["meta_ads", "tiktok_ads"] as const).flatMap((platform) =>
+    ((latest.get(platform)?.offers as (Offer & { text?: string })[] | null) ?? []).map((o) => ({ platform, id: o.id, advertiser: o.name || "Unknown advertiser", text: o.text ?? null, url: o.url ?? null, started: o.started ?? null, days: typeof o.sold === "number" ? o.sold : null })))
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
   return {
-    watch, forums,
+    watch, forums, ads,
     market: { shops, googleBidders, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],
