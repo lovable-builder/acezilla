@@ -12,8 +12,10 @@ type View = "alerts" | "seasonal" | "all" | "other" | "ignored";
 const VIEWS: [View, string][] = [["alerts", "Alerts"], ["seasonal", "Seasonal"], ["all", "All products"], ["other", "Not products"], ["ignored", "Ignored"]];
 const SPIKY: RadarLevel[] = ["spike", "breaking_out"];
 
-export default async function Radar({ searchParams }: { searchParams: Promise<{ v?: string; fit?: string; cat?: string; sort?: string }> }) {
-  const { v, fit, cat, sort } = await searchParams;
+export default async function Radar({ searchParams }: { searchParams: Promise<{ v?: string; fit?: string; cat?: string; sort?: string; n?: string }> }) {
+  const { v, fit, cat, sort, n } = await searchParams;
+  const PAGE = 30;
+  const shown = Math.min(800, Math.max(PAGE, Math.floor(Number(n) || PAGE)));
   const view: View = (VIEWS.map((x) => x[0]) as string[]).includes(v ?? "") ? (v as View) : "alerts";
   const onlyFit = fit === "1";
   const { supabase, current } = await getWorkspaceContext();
@@ -132,7 +134,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         <section className="card"><p className="muted" style={{ margin: 0 }}>{view === "alerts" ? "No alerts with these filters. Nothing new is breaking out beyond the normal season." : "Nothing here with these filters."}</p></section>
       ) : (
         <section className="card rd-list">
-          {rows.slice(0, 150).map((r) => {
+          {rows.slice(0, shown).map((r) => {
             const t = timing.get(r.term);
             const analysis = r.analysis ? parseRadarAnalysis(r.analysis) : null;
             return (
@@ -166,7 +168,12 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           })}
         </section>
       )}
-      {rows.length > 150 && <p className="muted" style={{ margin: 0 }}>Showing the first 150 of <span className="tabnum">{rows.length}</span>. Pick a category or “Fits my shop only” above to see the rest.</p>}
+      {rows.length > shown && (
+        <div className="rd-more">
+          <span className="muted">Showing <span className="tabnum">{shown}</span> of <span className="tabnum">{rows.length}</span></span>
+          <Link className="btn btn-ghost" href={href({ n: String(shown + PAGE) })} scroll={false}>Show {Math.min(PAGE, rows.length - shown)} more</Link>
+        </div>
+      )}
       <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates count back from the usual peak: stock 6 weeks before, content 4 weeks, ads 3 weeks. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
     </>
   );

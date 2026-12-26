@@ -80,6 +80,9 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Search advertisers or keywords" aria-label="Search ads" maxLength={80} />
           <button className="btn" type="submit">Search</button>
         </div>
+        <input type="checkbox" id="ca-filters" className="bs-toggle-in" defaultChecked={active > 0} />
+        <label htmlFor="ca-filters" className="bs-toggle btn btn-sm btn-ghost">Filters{active > 0 ? ` (${active} on)` : ""}</label>
+        <div className="bs-panel">
         <div className="bs-grid">
           <label>Market<select name="market" defaultValue="PL">{AD_MARKETS.map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}<option disabled>More markets later</option></select></label>
           <label>Niche<select name="niche" defaultValue={cat?.slug ?? ""}><option value="">All niches</option>{cats.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}</select></label>
@@ -94,6 +97,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
             {active > 0 && <Link href={`/trends/ads${platform ? `?p=${platform}` : ""}`} className="btn btn-sm btn-ghost">Clear {active} filter{active === 1 ? "" : "s"}</Link>}
             <button className="btn btn-sm" type="submit">Apply filters</button>
           </div>
+        </div>
         </div>
       </form>
 
