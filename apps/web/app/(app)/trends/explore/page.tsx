@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { KeywordSearchFromUrl } from "@/components/trends/explorer-url";
-import { demandStats, keywordPotential, parseVerdict, type KeywordDemand } from "@acezilla/models";
+import { calibrationFrom, classifyRise, demandStats, forecastTerm, keywordPotential, parseVerdict, radarTiming, type ForecastStats, type KeywordDemand } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { likeExact, loadKeywordMarket } from "@/lib/explorer";
@@ -14,6 +14,9 @@ import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
 import { BrandsTab, CompetitorsTab, NichesTab } from "@/components/trends/research-tabs";
+import { polandTempHistory } from "@/lib/weather";
+import { forecastClip, type ForecastClip } from "@/lib/forecast-clip";
+import { KeywordForecast } from "@/components/trends/keyword-forecast";
 
 export const metadata = { title: "Market research · acezilla" };
 export const dynamic = "force-dynamic";
@@ -37,11 +40,23 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const keyword = sel.keyword as string;
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
-    const [{ market, products, scanned, watch, forums }, { data: reqs }, { data: snaps }] = await Promise.all([
+    const trend = demand.trend ?? [];
+    const [{ market, products, scanned, watch, forums }, { data: reqs }, { data: snaps }, temps, { data: modelRow }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
+      trend.length >= 30 ? polandTempHistory().catch(() => []) : Promise.resolve([]),
+      trend.length >= 30 ? supabase.from("radar_model").select("stats").eq("workspace_id", current.id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
+    // The radar's forecaster on this keyword's 5-year Google series: season, Polish shopping days, weather, trend, and what earlier forecasts got wrong.
+    let clip: ForecastClip | null = null;
+    if (trend.length >= 30) {
+      try {
+        const series = new Map(trend);
+        const f = forecastTerm(series, { temps, calib: calibrationFrom((modelRow?.stats as ForecastStats | null) ?? null) });
+        if (f) clip = forecastClip(keyword, trend, f, radarTiming({ ...classifyRise(series), forecast: f }, new Date().toISOString().slice(0, 10)));
+      } catch (e) { console.warn("[explore] forecast failed:", e instanceof Error ? e.message : e); }
+    }
     const potential = keywordPotential(stats, market, demand);
     const verdict = parseVerdict(sel.verdict);
     // The newest request per site from this check (or still running): that is what the progress bar follows.
@@ -87,6 +102,13 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <div className="az-kpi"><span>Best marketplace</span><b className="tabnum">{best && best.topPieces !== null ? `${int(best.topPieces)} pcs` : "—"}</b><small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small></div>
           <div className="az-kpi"><span>Ads running in Poland</span><b className="tabnum">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "—" : int((market.metaAds ?? 0) + (market.tiktokAds ?? 0))}</b><small className="muted">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "scan Meta or TikTok ads to see" : `Meta ${market.metaAds ?? "—"} · TikTok ${market.tiktokAds ?? "—"}`}</small></div>
         </div>
+
+        {clip && (
+          <section className="card">
+            <div className="az-card-head"><h3>What happens next: the 12-month forecast</h3><small className="muted">same model as the trend radar</small></div>
+            <KeywordForecast key={sel.id as string} clip={clip} />
+          </section>
+        )}
 
         <ScanProgress rows={scanRows} keyword={keyword} />
 

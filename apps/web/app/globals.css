@@ -1214,3 +1214,11 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 /* Market research: English keyword checked in Polish */
 .az-pl { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 13.5px; }
 .az-pl-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Remotion animations (scan, radar, forecast) */
+.mo-wrap { position: relative; }
+.mo-box { width: 100%; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
+.mo-replay { position: absolute; right: 10px; bottom: 10px; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink2); cursor: pointer; }
+.mo-replay:hover { color: var(--ink); border-color: var(--ink3); }
+.rd-motion { display: flex; flex-direction: column; gap: 10px; }
+.rd-motion-foot { margin: 0; font-size: 12.5px; }

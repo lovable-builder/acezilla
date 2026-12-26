@@ -4,6 +4,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
 import { AnalysisBlock, BriefBody, CAT, ForecastChart, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { Sparkline } from "@/components/trends/marks";
+import { RadarRunMotion } from "@/components/trends/radar-motion";
 import { AnalyseButton, BriefButton, ForecastPicker, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
 
 export const maxDuration = 300;
@@ -77,6 +78,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         </div>
         {canWrite && <RunRadarButton />}
       </header>
+      {canWrite && <RadarRunMotion />}
 
       <div className="az-kpis">
         <div className="az-kpi"><span>Breaking out</span><b className={`tabnum ${count("breaking_out") ? "pos" : ""}`}>{count("breaking_out")}</b><small className="muted">above its normal level, confirmed</small></div>

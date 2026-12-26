@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { requireWriter } from "@/lib/workspace";
+import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { backfillForecasts, runRadar, scoreRadar, watchedTerms } from "@/lib/radar";
 import { RADAR_ANALYSIS_SCHEMA, RADAR_ANALYSIS_SYSTEM, RADAR_BRIEF_SCHEMA, RADAR_BRIEF_SYSTEM, buildRadarAnalysisPrompt, buildRadarBriefPrompt, parseRadarAnalysis, parseRadarBrief, radarTiming, type RiseShape } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
@@ -115,4 +115,31 @@ export async function writeRadarBrief(): Promise<R> {
     revalidatePath("/trends/radar");
     return { ok: true };
   } catch (e) { return fail(e, "Could not write the summary"); }
+}
+
+export interface RadarProgress { found: number; forecasted: number; terms: string[]; top: { term: string; liftPct: number | null; peakWeek: string | null; orderBy: string | null }[] }
+
+/** What the radar has done since a moment: finds it updated, forecasts it built, and the strongest new forecasts (for the animation). */
+export async function radarProgress(since: string, only: string[] | null): Promise<RadarProgress | null> {
+  try {
+    const { supabase, current } = await getWorkspaceContext();
+    if (!current || Number.isNaN(Date.parse(since))) return null;
+    const picked = Array.isArray(only) ? only.filter((t): t is string => typeof t === "string").slice(0, 40) : null;
+    let shaped = supabase.from("radar_term").select("term,shape").eq("workspace_id", current.id).gte("shape_at", since).limit(80);
+    if (picked) shaped = shaped.in("term", picked);
+    const [{ count }, { data: fresh }, { data: forecasts }] = await Promise.all([
+      supabase.from("radar_term").select("term", { count: "exact", head: true }).eq("workspace_id", current.id).gte("updated_at", since),
+      supabase.from("radar_term").select("term").eq("workspace_id", current.id).eq("product", true).gte("updated_at", since).order("rank", { ascending: false }).limit(10),
+      shaped,
+    ]);
+    const today = todayIso();
+    const top = (forecasts ?? []).flatMap((r) => {
+      const shape = (r.shape as RiseShape | null) ?? null;
+      const f = shape?.forecast;
+      if (!f) return [];
+      const t = radarTiming(shape, today);
+      return [{ term: r.term as string, liftPct: f.liftPct, peakWeek: f.peakWeek, orderBy: t.orderBy ?? t.stockBy ?? null }];
+    }).sort((a, b) => (b.liftPct ?? -1) - (a.liftPct ?? -1)).slice(0, 5);
+    return { found: picked ? 0 : count ?? 0, forecasted: (forecasts ?? []).filter((r) => (r.shape as RiseShape | null)?.forecast).length, terms: picked ?? (fresh ?? []).map((r) => r.term as string), top };
+  } catch { return null; }
 }

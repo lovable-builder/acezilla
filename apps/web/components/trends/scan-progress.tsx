@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { rescanKeyword } from "@/app/(app)/trends/explore/actions";
 import { useRouter } from "next/navigation";
+import { MotionPlayer } from "@/components/motion/player";
+import { SCAN_NARROW, SCAN_WIDE, ScanDoneScene, ScanningScene } from "@/components/motion/scan-scene";
 
 export interface ScanRow { marketplace: string; label: string; status: "pending" | "claimed" | "done" | "failed"; startedAt: string | null; error: string | null; read: number | null; total: number | null }
 type Live = { status: { text: string; at: number } | null; current: { keyword: string; marketplace: string; at: number; waitUntil: number | null; waitingForYou?: boolean } | null; cooldownUntil: number | null; version: string };
@@ -50,6 +52,16 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
   }, []);
 
   useEffect(() => { if (open > 0) wakeScanner(); }, [open]);
+  // The finish animation plays once when a scan you watched (or left running and came back to) completes.
+  const [justDone, setJustDone] = useState(false);
+  useEffect(() => {
+    const k = `az-scan-open:${keyword.toLowerCase()}`;
+    try {
+      if (open > 0) sessionStorage.setItem(k, "1");
+      else if (rows.length && sessionStorage.getItem(k)) { sessionStorage.removeItem(k); setJustDone(true); }
+    } catch { /* storage blocked: no finish animation */ }
+  }, [open, rows.length, keyword]);
+  const sites = rows.map((r) => ({ label: r.label, status: r.status, read: r.read }));
   useEffect(() => {
     if (!open) return;
     const r = setInterval(() => router.refresh(), 4000);
@@ -91,6 +103,9 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
         <s className="sp-seg sp-seg-fail" style={{ width: `${((done - ok) / rows.length) * 100}%` }} />
         {open > 0 && <s className="sp-seg sp-seg-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
       </div>
+      {open > 0
+        ? <MotionPlayer component={ScanningScene} inputProps={{ keyword, sites }} frames={120} wide={SCAN_WIDE} narrow={SCAN_NARROW} loop label={`Scanning ${done} of ${rows.length} sites for ${keyword}`} />
+        : justDone && <MotionPlayer component={ScanDoneScene} inputProps={{ keyword, sites }} frames={90} wide={SCAN_WIDE} narrow={SCAN_NARROW} label={`Scan finished: ${ok} of ${rows.length} sites read`} />}
       <ul className="sp-list">
         {rows.map((r) => {
           const scanning = r.status === "claimed" && (r.startedAt || cur?.marketplace === r.marketplace);

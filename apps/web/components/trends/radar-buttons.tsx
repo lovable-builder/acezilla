@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { analyseRadarTerm, forecastSelected, runRadarNow, setRadarStatus, watchRadarTerm, writeRadarBrief } from "@/app/(app)/trends/radar/actions";
+import { startRadarMotion } from "@/components/trends/radar-motion";
 
 /** Watch it / Ignore / Bring back for one radar find. */
 export function RadarActions({ term, status }: { term: string; status: string }) {
@@ -34,7 +35,7 @@ export function RunRadarButton() {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   return (
     <div className="rd-run">
-      <Button size="sm" variant="outline" disabled={pending} onClick={() => start(async () => { const r = await runRadarNow(); setNote({ ok: r.ok, text: r.message ?? "" }); })}>{pending ? "Starting…" : "Run the radar now"}</Button>
+      <Button size="sm" variant="outline" disabled={pending} onClick={() => start(async () => { const r = await runRadarNow(); setNote({ ok: r.ok, text: r.message ?? "" }); if (r.ok) startRadarMotion("run", null); })}>{pending ? "Starting…" : "Run the radar now"}</Button>
       {note && <small className={note.ok ? "muted" : "neg"} role="status">{note.text}</small>}
     </div>
   );
@@ -59,7 +60,7 @@ export function ForecastPicker() {
     const terms = boxes().filter((b) => b.checked).map((b) => b.value);
     const r = await forecastSelected(terms);
     setNote({ ok: r.ok, text: r.message ?? "" });
-    if (r.ok) setAll(false);
+    if (r.ok) { setAll(false); startRadarMotion("forecast", [...new Set(terms)].slice(0, 40)); }
   });
   return (
     <div className={`rd-picker${count ? " on" : ""}`} role="region" aria-label="Forecast selected finds">
