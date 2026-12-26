@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { rescanKeyword } from "@/app/(app)/trends/explore/actions";
+import { checkCompetitor, rescanKeyword } from "@/app/(app)/trends/explore/actions";
 import { useRouter } from "next/navigation";
 import { MotionPlayer } from "@/components/motion/player";
 import { SCAN_NARROW, SCAN_WIDE, ScanDoneScene, ScanningScene } from "@/components/motion/scan-scene";
@@ -22,12 +22,17 @@ function handBack() { window.postMessage({ source: "acezilla", type: "hand-back"
  */
 const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "google_search", label: "Google search ads" }, { id: "ceneo", label: "Ceneo" }, { id: "forums", label: "Forums" }];
 
-export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: string }) {
+/** Competitor research: the ad libraries a company or website is looked up in (Google only by website). */
+const LIBRARIES: { id: string; label: string }[] = [{ id: "google_ads", label: "Google ads" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }];
+const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads"]);
+
+/** `competitor` switches the card to Competitor research: it follows the lookups of one company or website instead of a keyword. */
+export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[] } }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
   const queue = (markets: string[]) => start(async () => {
-    const r = await rescanKeyword(keyword, markets);
+    const r = competitor ? await checkCompetitor(keyword, markets) : await rescanKeyword(keyword, markets);
     setNote(r.ok ? null : r.message);
     wakeScanner();
     router.refresh();
@@ -55,12 +60,12 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
   // The finish animation plays once when a scan you watched (or left running and came back to) completes.
   const [justDone, setJustDone] = useState(false);
   useEffect(() => {
-    const k = `az-scan-open:${keyword.toLowerCase()}`;
+    const k = `az-scan-open:${competitor ? "c:" : ""}${keyword.toLowerCase()}`;
     try {
       if (open > 0) sessionStorage.setItem(k, "1");
       else if (rows.length && sessionStorage.getItem(k)) { sessionStorage.removeItem(k); setJustDone(true); }
     } catch { /* storage blocked: no finish animation */ }
-  }, [open, rows.length, keyword]);
+  }, [open, rows.length, keyword, competitor]);
   const sites = rows.map((r) => ({ label: r.label, status: r.status, read: r.read }));
   useEffect(() => {
     if (!open) return;
@@ -69,11 +74,14 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
     return () => { clearInterval(r); clearInterval(c); };
   }, [open, router]);
 
-  const missing2 = SITES.filter((x) => !rows.some((r) => r.marketplace === x.id));
+  const all = competitor ? LIBRARIES.filter((x) => competitor.site || x.id !== "google_ads") : SITES;
+  const missing2 = all.filter((x) => !rows.some((r) => r.marketplace === x.id));
+  const mine = new Set([keyword, ...(competitor?.terms ?? [])].map((t) => t.toLowerCase()));
+  const what = competitor ? "ad libraries" : "sites";
   if (!rows.length) return (
     <section className="card sp">
-      <div className="sp-head"><div><h3>Marketplace scans</h3><p className="muted">Not scanned for this check. Pick a site to see real sales and ads.</p></div></div>
-      <div className="inline-actions">{SITES.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>Scan {x.label}</button>)}<button className="btn btn-sm" disabled={busy} onClick={() => queue(SITES.map((x) => x.id))}>Scan all</button></div>
+      <div className="sp-head"><div><h3>{competitor ? "Ad library lookups" : "Marketplace scans"}</h3><p className="muted">{competitor ? "Not looked up yet. Pick a library to see their ads." : "Not scanned for this check. Pick a site to see real sales and ads."}</p></div></div>
+      <div className="inline-actions">{all.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>Scan {x.label}</button>)}<button className="btn btn-sm" disabled={busy} onClick={() => queue(all.map((x) => x.id))}>Scan all</button></div>
       {note && <p className="muted">{note}</p>}
     </section>
   );
@@ -81,7 +89,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
   const done = rows.length - open;
   const ok = rows.filter((r) => r.status === "done").length;
   const pct = Math.round((done / rows.length) * 100);
-  const cur = live?.current && live.current.keyword.toLowerCase() === keyword.toLowerCase() ? live.current : null;
+  const cur = live?.current && mine.has(live.current.keyword.toLowerCase()) ? live.current : null;
   const other = live?.current && !cur ? live.current : null;
   const paused = live?.cooldownUntil && live.cooldownUntil > now ? live.cooldownUntil : null;
 
@@ -89,8 +97,8 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
     <section className="card sp">
       <div className="sp-head">
         <div>
-          <h3>{open ? "Scanning marketplaces" : "Scan finished"}</h3>
-          <p className="muted tabnum">{done} of {rows.length} sites finished{ok < done ? ` · ${done - ok} failed` : ""}</p>
+          <h3>{open ? (competitor ? "Looking up their ads" : "Scanning marketplaces") : competitor ? "Lookup finished" : "Scan finished"}</h3>
+          <p className="muted tabnum">{done} of {rows.length} {what} finished{ok < done ? ` · ${done - ok} failed` : ""}</p>
         </div>
         <div className="inline-actions">
           {failedSites.length > 0 && <button className="btn btn-sm" disabled={busy} onClick={() => queue(failedSites)}>{busy ? "Queuing…" : `Retry ${failedSites.length === 1 ? "failed site" : `${failedSites.length} failed`}`}</button>}
@@ -104,8 +112,8 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
         {open > 0 && <s className="sp-seg sp-seg-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
       </div>
       {open > 0
-        ? <MotionPlayer key="scanning" dock component={ScanningScene} inputProps={{ keyword, sites }} frames={120} wide={SCAN_WIDE} narrow={SCAN_NARROW} loop label={`Scanning ${done} of ${rows.length} sites for ${keyword}`} />
-        : justDone && <MotionPlayer key="done" dock component={ScanDoneScene} inputProps={{ keyword, sites }} frames={90} wide={SCAN_WIDE} narrow={SCAN_NARROW} label={`Scan finished: ${ok} of ${rows.length} sites read`} />}
+        ? <MotionPlayer key="scanning" dock component={ScanningScene} inputProps={{ keyword, sites }} frames={120} wide={SCAN_WIDE} narrow={SCAN_NARROW} loop label={`Scanning ${done} of ${rows.length} ${what} for ${keyword}`} />
+        : justDone && <MotionPlayer key="done" dock component={ScanDoneScene} inputProps={{ keyword, sites }} frames={90} wide={SCAN_WIDE} narrow={SCAN_NARROW} label={`Scan finished: ${ok} of ${rows.length} ${what} read`} />}
       <ul className="sp-list">
         {rows.map((r) => {
           const scanning = r.status === "claimed" && (r.startedAt || cur?.marketplace === r.marketplace);
@@ -116,7 +124,7 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
               <span className="sp-dot" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "!" : ""}</span>
               <b>{r.label}</b>
               <span className="sp-msg">
-                {r.status === "done" ? `${r.read ?? 0} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${r.marketplace === "meta_ads" || r.marketplace === "tiktok_ads" ? "ads" : "offers"} on the site` : ""}`
+                {r.status === "done" ? `${r.read ?? 0} ${AD_SOURCES.has(r.marketplace) ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${AD_SOURCES.has(r.marketplace) ? "ads" : "offers"} on the site` : ""}`
                   : r.status === "failed" ? <>{r.error ?? "Failed"}{r.marketplace === "tiktok_ads" && /puzzle/i.test(r.error ?? "") && <> · <a className="link" href="/connections/scanner#tiktok-api">Use TikTok's official API: no puzzles</a></>}</>
                   : cur?.marketplace === r.marketplace && cur.waitingForYou ? <>Needs you: the site wants a check. Solve it in the tab the scanner opened (it waits up to 10 minutes), then <button className="btn btn-sm" onClick={handBack}>Continue</button></>
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`

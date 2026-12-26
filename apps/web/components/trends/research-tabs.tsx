@@ -6,14 +6,15 @@ import { asDomain, brandOf, NICHE_SOURCES, SOURCE_SHORT, STALE_DAYS, termFor, WE
 import { normKeyword } from "@/lib/explorer";
 import { ago, int } from "@/lib/format";
 import { BrandForm, DeleteCompetitorButton, RemoveBrand, ScanNicheButton } from "./explorer";
+import { ScanProgress, type ScanRow } from "./scan-progress";
 
-const STATUS: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
+const LIB_NAME: Record<string, string> = { google_ads: "Google ads", meta_ads: "Meta ads", tiktok_ads: "TikTok ads" };
 
 /** Competitors: every company or website you looked up (separately from Market research), and for the chosen one its ads. */
 export async function CompetitorsTab({ supabase, ws, selected }: { supabase: SupabaseClient; ws: string; selected: string | null }) {
   const [{ data: reqs }, { data: snaps }, { ads }] = await Promise.all([
-    supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
-    supabase.from("market_snapshot").select("keyword,competitor,scanned_at").eq("workspace_id", ws).not("competitor", "is", null).order("scanned_at", { ascending: false }).limit(600),
+    supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,started_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
+    supabase.from("market_snapshot").select("keyword,marketplace,competitor,cards,offer_total,scanned_at").eq("workspace_id", ws).not("competitor", "is", null).order("scanned_at", { ascending: false }).limit(600),
     loadCompetitorAds(supabase, ws, 365),
   ]);
   // Each competitor is what you typed: a website (lampy.pl) or a company name (rofhaus), with the term each library searched.
@@ -54,6 +55,12 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
       const r = (reqs ?? []).find((x) => x.marketplace === l && String(x.competitor) === w);
       return { l, term: r ? String(r.keyword) : site ? termFor(l, w) : w, r };
     });
+    // The newest lookup per library, with what it read: the live card follows these and refreshes the page until all finish.
+    const scanRows: ScanRow[] = lib.flatMap(({ l, r }) => {
+      if (!r) return [];
+      const snap = (snaps ?? []).find((n) => n.marketplace === l && String(n.competitor) === w && (n.scanned_at as string) >= (r.created_at as string));
+      return [{ marketplace: l, label: LIB_NAME[l] ?? l, status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) }];
+    });
     detail = (
       <>
         <header className="kx-head">
@@ -69,15 +76,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
           <div className="az-kpi"><span>TikTok ads</span><b className="tabnum">{int(count("tiktok_ads"))}</b><small className="muted">EU ad library</small></div>
           <div className="az-kpi"><span>Longest running</span><b className="tabnum">{longest?.daysRunning != null ? `${int(longest.daysRunning)} days` : "—"}</b><small className="muted">{longest ? `${PLATFORM_NAME[longest.platform]} · an ad kept this long usually pays` : "no ads read yet"}</small></div>
         </div>
-        <section className="card">
-          <div className="az-card-head"><h3>Scan status</h3></div>
-          {lib.map(({ l, term, r }) => (
-            <div key={l} className="rowline">
-              <span><b>{SOURCE_SHORT[l]}</b> <span className="muted">· {term}</span></span>
-              <span className={`status ${r?.status === "done" ? "applied" : r?.status === "failed" ? "rejected" : ""}`}>{r ? `${STATUS[r.status as string] ?? r.status}${r.error ? `: ${r.error}` : ""} · ${ago(r.created_at as string)}` : "Not looked up"}</span>
-            </div>
-          ))}
-        </section>
+        <ScanProgress rows={scanRows} keyword={w} competitor={{ site, terms: lib.map((x) => x.term) }} />
         <section className="card">
           <div className="az-card-head"><h3>Their ads</h3><small className="muted tabnum">{int(mine.length)} read</small></div>
           {mine.length === 0 ? <p className="muted">No ads read yet. Results arrive while Chrome is open; an empty result means the libraries show no ads for Poland.</p> : (
