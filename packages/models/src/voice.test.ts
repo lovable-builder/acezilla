@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
+import { adMentions, hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
 import { buildAnalysisPrompt, parseMediaAnalysis } from "./media-analysis";
 
 test("own products are matched to the niche by shared words, Polish endings included", () => {
@@ -58,4 +58,14 @@ test("Meta advertisers to look up on TikTok: generic words do not make a match",
   assert.equal(tiktokAdvertiserMatches("Leroy Merlin Polska", "Leroy Merlin Polska Sp. z o.o."), true);
   assert.equal(tiktokAdvertiserMatches("Belineli Polska", "Leroy Merlin Polska"), false);
   assert.deepEqual(metaAdvertisers([{ name: "Belineli Polska" }, { name: "Leroy Merlin Polska" }, { name: "Belineli Polska" }, { name: "Ad" }, { name: "Polska" }]), ["Belineli Polska", "Leroy Merlin Polska"]);
+});
+
+test("Meta ads count only when their text really mentions the keyword (Polish endings allowed)", () => {
+  assert.equal(adMentions("sanki plastikowe", "Wiktorowicz Auto Serwis Wymiana opon zimowych, zapraszamy"), false);
+  assert.equal(adMentions("sanki plastikowe", "Blix Gazetki promocyjne Biedronka, Lidl, Kaufland w jednym miejscu"), false);
+  assert.equal(adMentions("sanki plastikowe", "Plastikowa sanka dla dzieci, szybka wysyłka"), true);
+  assert.equal(adMentions("sanki plastikowe", "Zimowe szaleństwo na sankach! Sanki plastikowe od 39 zł"), true);
+  assert.equal(adMentions("sanki plastikowe", "Kubki plastikowe 100 szt."), false);
+  assert.equal(adMentions("wentylator sufitowy z oświetleniem led", "Wentylatory sufitowe z lampą LED, cicha praca"), true);
+  assert.equal(adMentions("taśma led", ""), false);
 });

@@ -464,8 +464,10 @@ async function readMeta() {
     const lines = seg.split('\n').map((l) => l.trim()).filter(Boolean)
     const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored)$/i.test(l))
     const name = sp > 0 ? lines[sp - 1] : ''
+    // The ad's own words (after "Sponsored"), so the app can keep only ads that really talk about the keyword.
+    const body = (sp >= 0 ? lines.slice(sp + 1) : lines.slice(1)).filter((l) => !/^(Zobacz szczegóły reklamy|See ad details|Zobacz podsumowanie|See summary details|Ta reklama ma wiele wersji|This ad has multiple versions|Otwórz menu rozwijane|Open drop-down|Platformy|Platforms|Aktywne|Active|Nieaktywne|Inactive|Kup teraz|Shop now|Dowiedz się więcej|Learn more|Wyślij wiadomość|Send message)$/i.test(l)).join(' ').slice(0, 300)
     const days = started ? Math.max(0, Math.round(((ended ? Date.parse(ended) : Date.now()) - Date.parse(started)) / 86400000)) : null
-    offers.push({ url: `https://www.facebook.com/ads/library/?id=${marks[i][1]}`, id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started, ended })
+    offers.push({ url: `https://www.facebook.com/ads/library/?id=${marks[i][1]}`, id: marks[i][1], name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started, ended, text: body })
   }
   return { blocked: false, offers, offerTotal: Number.isFinite(total) ? total : null }
 }

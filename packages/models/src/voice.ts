@@ -100,6 +100,22 @@ export function tiktokAdvertiserMatches(term: string, advertiser: string | null 
   return core ? matchesNiche(meaningful(advertiser).join(" "), [core]) : false;
 }
 
+/**
+ * True when an ad really talks about the keyword: every word of 3+ letters in the keyword (all of them for up to 2 words,
+ * at least 60% for longer phrases) appears in the ad's text or advertiser name, allowing Polish endings ("sanki
+ * plastikowe" matches "plastikowa sanka" and "sankach"). Meta's library search also matches words it reads in images
+ * and loose fields, so this keeps leaflets, car services and the like out of a product's ads.
+ */
+export function adMentions(keyword: string, adText: string | null | undefined): boolean {
+  if (!adText) return false;
+  const words = keyword.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
+  if (!words.length) return true;
+  const hay = adText.toLowerCase();
+  const stem = (w: string) => (/^\p{N}+$/u.test(w) ? w : w.slice(0, Math.max(4, w.length - 2)));
+  const hit = words.filter((w) => hay.includes(stem(w))).length;
+  return words.length <= 2 ? hit === words.length : hit >= Math.ceil(words.length * 0.6);
+}
+
 /** The advertisers behind a Meta ad scan, most ads first, without placeholders: the shops to look up on TikTok next. */
 export function metaAdvertisers(offers: { name?: string | null }[], max = 6): string[] {
   const n = new Map<string, { name: string; c: number }>();

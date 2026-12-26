@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { adMentions, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
 
@@ -62,7 +62,13 @@ export async function POST(req: Request) {
   // TikTok's ad library matches advertiser NAMES only, so a product phrase brings unrelated companies ("Sp. z o.o." matches
   // "z"). Keep the ads whose advertiser really matches; TikTok's own total is then meaningless, so it becomes the count kept.
   const isTikTok = request.marketplace === "tiktok_ads";
-  const offers = isTikTok ? all.filter((o) => tiktokAdvertiserMatches(String(request.keyword), o.name)) : all;
+  // Meta's library search matches loose words, also ones it reads in images (store leaflets, unrelated services). For a
+  // product keyword keep only ads whose text or advertiser really mentions it. Scanners older than 0.9.4 send no ad text:
+  // those results are kept as they are.
+  const isMetaProduct = request.marketplace === "meta_ads" && !String(request.keyword).includes(".") && all.some((o) => "text" in o);
+  const offers = isTikTok ? all.filter((o) => tiktokAdvertiserMatches(String(request.keyword), o.name))
+    : isMetaProduct ? all.filter((o) => adMentions(String(request.keyword), `${o.name} ${"text" in o ? o.text : ""}`))
+    : all;
   // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
   const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "PLN";
   if (currency !== "PLN") {
@@ -70,7 +76,11 @@ export async function POST(req: Request) {
     for (const o of offers) o.price = rate && o.price !== null ? Math.round(o.price * rate * 100) / 100 : null;
   }
   // Ad pages can honestly show zero ads; a count alone is still a reading.
-  const total = isTikTok && offers.length < all.length ? offers.length : int(body.offerTotal, 1e13);
+  // Meta's own "~N results" counts the loose matches too: scale it by the share of read ads that were really about the keyword.
+  const metaTotal = int(body.offerTotal, 1e13);
+  const total = isTikTok && offers.length < all.length ? offers.length
+    : isMetaProduct && all.length && metaTotal !== null ? Math.round((metaTotal * offers.length) / all.length)
+    : metaTotal;
   if (!offers.length && total === null) {
     await admin.from("scan_request").update({ status: "failed", error: "No offers were read from the page", completed_at: new Date().toISOString() }).eq("id", request.id);
     return NextResponse.json({ ok: true });
