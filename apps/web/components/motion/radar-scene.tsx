@@ -25,7 +25,9 @@ export function RadarSweepScene({ mode, found, forecasted, target, terms, stage 
   const C = narrow ? { x: W / 2, y: 132, r: 112 } : { x: 170, y: H / 2, r: 124 };
   const ang = (frame / durationInFrames) * Math.PI * 4; // two turns per loop
   const deg = (ang * 180) / Math.PI;
-  const blips = terms.slice(0, 10).map((t) => ({ t, a: hash(t) * Math.PI * 2, d: 0.3 + hash(`${t}#`) * 0.62 }));
+  const blips = terms.slice(0, 10).map((t) => ({ t, a: hash(t) * Math.PI * 2, d: 0.3 + hash(`${t}#`) * 0.62 }))
+    .map((b) => ({ ...b, since: (((ang - b.a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) }));
+  const named = blips.reduce<string | null>((best, b) => (b.since < 1.6 && (!best || b.since < blips.find((x) => x.t === best)!.since) ? b.t : best), null); // only the find the beam just passed gets its name, so labels never pile up
   const stages = STAGES[mode];
   const cur = mode === "forecast" ? Math.floor(frame / 30) % stages.length : Math.min(stage, stages.length - 1);
   const list = narrow ? { left: 24, top: 268, width: W - 48 } : { left: 340, top: 36, width: W - 370 };
@@ -44,14 +46,13 @@ export function RadarSweepScene({ mode, found, forecasted, target, terms, stage 
           <line x1={C.x} y1={C.y} x2={C.x + C.r} y2={C.y} stroke="var(--accent)" strokeWidth={2} />
         </g>
         {blips.map((b) => {
-          const since = (((ang - b.a) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); // how far the beam has gone past this blip
-          const glow = Math.max(0, 1 - since / 2.2);
+          const glow = Math.max(0, 1 - b.since / 2.2);
           const x = C.x + Math.cos(b.a) * C.r * b.d, y = C.y + Math.sin(b.a) * C.r * b.d;
           return (
             <g key={b.t} opacity={0.25 + glow * 0.75}>
               <circle cx={x} cy={y} r={4 + glow * 4} fill="var(--accent)" opacity={0.25} />
               <circle cx={x} cy={y} r={3.5} fill="var(--accent)" />
-              {glow > 0.35 && <text x={x + 9} y={y + 4} fontSize={11.5} fontWeight={600} fill="var(--ink)" opacity={glow}>{short(b.t, 22)}</text>}
+              {b.t === named && <text x={x + 9} y={y + 4} fontSize={11.5} fontWeight={600} fill="var(--ink)" opacity={glow}>{short(b.t, 22)}</text>}
             </g>
           );
         })}

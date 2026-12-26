@@ -19,8 +19,10 @@ function layout(n: number, W: number) {
   const hub = { x: W / 2, y: narrow ? 108 : 132, r: narrow ? 80 : 94 };
   const pts = Array.from({ length: n }, (_, i) => {
     if (narrow) return { x: i % 2 ? W * 0.75 : W * 0.25, y: 236 + Math.floor(i / 2) * 46 };
-    const ang = Math.PI - (Math.PI * (i + 0.5)) / Math.max(1, n);
-    return { x: W / 2 + Math.cos(ang) * 380, y: hub.y + 10 - Math.sin(ang) * 95 + (i % 2 ? 18 : 0) };
+    // Half the sites in a column left of the hub, half on the right, so the pills never overlap.
+    const half = Math.ceil(n / 2), left = i < half, row = left ? i : i - half, rows = left ? half : n - half;
+    const top = 40, span = 200;
+    return { x: left ? 150 : W - 150, y: top + (rows > 1 ? (row * span) / (rows - 1) : span / 2) };
   });
   return { narrow, hub, pts };
 }
@@ -59,7 +61,7 @@ export function ScanningScene({ keyword, sites }: ScanSceneProps) {
           );
         })}
         <circle cx={CX} cy={CY} r={(narrow ? 30 : 34) + Math.sin(frame / 8) * 1.5} fill="var(--accent)" />
-        <text x={CX} y={CY + 5} textAnchor="middle" fontSize={14} fontWeight={700} fill="var(--accent-ink)" style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(pct * 100)}%</text>
+        <text x={CX} y={CY + 5} textAnchor="middle" fontSize={14} fontWeight={700} fill="var(--surface)" style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(pct * 100)}%</text>
         <text x={CX} y={narrow ? 20 : CY + 62} textAnchor="middle" fontSize={15} fontWeight={600} fill="var(--ink)">“{short(keyword, narrow ? 34 : 44)}”</text>
         {sites.map((s, i) => {
           const p = pts[i]!;
