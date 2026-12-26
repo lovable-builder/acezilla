@@ -69,3 +69,12 @@ test("Meta ads count only when their text really mentions the keyword (Polish en
   assert.equal(adMentions("wentylator sufitowy z oświetleniem led", "Wentylatory sufitowe z lampą LED, cicha praca"), true);
   assert.equal(adMentions("taśma led", ""), false);
 });
+
+test("A competitor's Meta ads: only ads the company itself runs count", () => {
+  // "sanki plastikowe" typed as a competitor: Meta's loose matches are other companies, so nothing counts.
+  assert.equal(tiktokAdvertiserMatches("sanki plastikowe", "Wiktorowicz Auto Serwis"), false);
+  assert.equal(tiktokAdvertiserMatches("sanki plastikowe", "Blix"), false);
+  // A real company name, and the brand inside a website.
+  assert.equal(tiktokAdvertiserMatches("rofhaus", "Rofhaus Sp. z o.o."), true);
+  assert.equal(tiktokAdvertiserMatches("lampy", "Lampy.pl"), true);
+});

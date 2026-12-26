@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { adMentions, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
+import { asDomain, brandOf } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -68,8 +69,16 @@ export async function POST(req: Request) {
   // product keyword keep only ads whose text or advertiser really mentions it. Scanners older than 0.9.4 send no ad text:
   // those results are kept as they are.
   const isMetaProduct = request.marketplace === "meta_ads" && competitor === null && all.some((o) => "text" in o);
+  // A competitor looked up on Meta: Meta's search also returns ads that only mention the words somewhere (leaflets, a car
+  // service). Keep the ads that company really runs: the advertiser's name matches the company name (for a website, the
+  // brand in the domain), or the ad text names the website.
+  const isMetaCompetitor = request.marketplace === "meta_ads" && competitor !== null;
+  const site = competitor && asDomain(competitor) && competitor.includes(".") ? asDomain(competitor) : null;
+  const ownAd = (o: (typeof all)[number]) => tiktokAdvertiserMatches(site ? brandOf(site) : competitor ?? "", o.name)
+    || (site !== null && `${"text" in o ? o.text : ""}`.toLowerCase().includes(site));
   const offers = isTikTok ? all.filter((o) => tiktokAdvertiserMatches(String(request.keyword), o.name))
     : isMetaProduct ? all.filter((o) => adMentions(String(request.keyword), `${o.name} ${"text" in o ? o.text : ""}`))
+    : isMetaCompetitor ? all.filter(ownAd)
     : all;
   // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
   const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "PLN";
@@ -80,7 +89,7 @@ export async function POST(req: Request) {
   // Ad pages can honestly show zero ads; a count alone is still a reading.
   // Meta's own "~N results" counts the loose matches too: scale it by the share of read ads that were really about the keyword.
   const metaTotal = int(body.offerTotal, 1e13);
-  const total = isTikTok && offers.length < all.length ? offers.length
+  const total = (isTikTok || isMetaCompetitor) && offers.length < all.length ? offers.length
     : isMetaProduct && all.length && metaTotal !== null ? Math.round((metaTotal * offers.length) / all.length)
     : metaTotal;
   if (!offers.length && total === null) {
