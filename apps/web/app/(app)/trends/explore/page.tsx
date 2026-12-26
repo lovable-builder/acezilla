@@ -8,7 +8,7 @@ import { likeExact, loadKeywordMarket } from "@/lib/explorer";
 import { MARKET_NAME, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
-import { DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
+import { CheckAdsButton, DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
 import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
@@ -164,10 +164,10 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                   <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : s.market === "ceneo" ? "top 5 bought recently" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
-              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? market.googleBidders.sites.slice(0, 4).join(", ") : "no sponsored results on google.pl"}</small></div>}
+              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? market.googleBidders.sites.slice(0, 4).join(", ") : "no sponsored results on google.pl"}</small>{market.googleBidders.sites.length > 0 && <CheckAdsButton keyword={keyword} kind="google" label="Check their Google ads" />}</div>}
               {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
-              {market.metaOnTikTok && <div className="az-kpi"><span>Meta advertisers also on TikTok</span><b className="tabnum">{market.metaOnTikTok.checked ? `${int(market.metaOnTikTok.onTikTok.length)} of ${int(market.metaOnTikTok.checked)}` : "—"}</b><small className="muted">{market.metaOnTikTok.onTikTok.length ? market.metaOnTikTok.onTikTok.slice(0, 3).map((x) => `${x.name} (${x.ads})`).join(", ") : market.metaOnTikTok.waiting ? `${market.metaOnTikTok.waiting} shops waiting for the TikTok check` : market.metaOnTikTok.checked ? "none of them advertise on TikTok" : "TikTok check not run yet"}{market.metaOnTikTok.onTikTok.length && market.metaOnTikTok.waiting ? ` · ${market.metaOnTikTok.waiting} still waiting` : ""}</small></div>}
+              {market.metaOnTikTok && <div className="az-kpi"><span>Meta advertisers also on TikTok</span><b className="tabnum">{market.metaOnTikTok.checked ? `${int(market.metaOnTikTok.onTikTok.length)} of ${int(market.metaOnTikTok.checked)}` : "—"}</b><small className="muted">{market.metaOnTikTok.onTikTok.length ? market.metaOnTikTok.onTikTok.slice(0, 3).map((x) => `${x.name} (${x.ads})`).join(", ") : market.metaOnTikTok.waiting ? `${market.metaOnTikTok.waiting} shops waiting for the TikTok check` : market.metaOnTikTok.checked ? "none of them advertise on TikTok" : "not checked on TikTok yet"}{market.metaOnTikTok.onTikTok.length && market.metaOnTikTok.waiting ? ` · ${market.metaOnTikTok.waiting} still waiting` : ""}</small>{market.metaOnTikTok.checked + market.metaOnTikTok.waiting < market.metaOnTikTok.advertisers && <CheckAdsButton keyword={keyword} kind="tiktok" label="Check them on TikTok" />}</div>}
             </div>
           </section>
         )}

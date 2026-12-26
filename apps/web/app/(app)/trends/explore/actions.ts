@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
+import { metaAdvertisers, buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
@@ -9,6 +9,7 @@ import { fetchDemand, likeExact, loadKeywordMarket, normKeyword } from "@/lib/ex
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
+import { queueTikTokFollowUp, queueTransparency } from "@/lib/scan-followups";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
 import { asDomain, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
 
@@ -282,4 +283,22 @@ export async function scanBrands(): Promise<R> {
     revalidatePath("/trends/explore");
     return { ok: true, message: r.queued ? `${r.queued} checks queued.` : "Those checks are already waiting." };
   } catch (e) { return fail(e, "Could not queue the brand checks"); }
+}
+
+/**
+ * On request only: look up a keyword's competitors elsewhere. "google" checks the shops bidding on it in Google search on
+ * Google Ads Transparency (marketplaces left out, at most 8); "tiktok" checks its Meta advertisers in TikTok's ad library (at most 6).
+ */
+export async function checkCompetitorAds(rawKeyword: string, kind: "google" | "tiktok"): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const keyword = normKeyword(rawKeyword);
+    const admin = createAdminClient();
+    const { data: snap } = await admin.from("market_snapshot").select("offers").eq("workspace_id", workspace.id).eq("marketplace", kind === "google" ? "google_search" : "meta_ads").ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(1).maybeSingle();
+    const offers = ((snap?.offers as { id: string; name?: string }[] | null) ?? []);
+    if (!snap) return { ok: false, message: kind === "google" ? "Scan Google search ads for this keyword first." : "Scan Meta ads for this keyword first." };
+    const n = kind === "google" ? await queueTransparency(admin, workspace.id, null, offers.map((o) => o.id)) : await queueTikTokFollowUp(admin, workspace.id, null, metaAdvertisers(offers as never));
+    revalidatePath("/trends/explore");
+    return { ok: true, message: n ? `${n} shop${n === 1 ? "" : "s"} queued for the scanner.` : "Nothing new to check: those shops were checked in the last 14 days, are already waiting, or are marketplaces." };
+  } catch (e) { return fail(e, "Could not queue the check"); }
 }

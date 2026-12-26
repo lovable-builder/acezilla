@@ -2,7 +2,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
-import { addBrand, checkKeyword, toPolishKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { addBrand, checkCompetitorAds, checkKeyword, toPolishKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
@@ -201,4 +201,17 @@ export function RemoveBrand({ brand }: { brand: string }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   return <button type="button" className="az-x" aria-label={`Stop watching ${brand}`} disabled={pending} onClick={() => start(async () => { await removeBrand(brand); router.refresh(); })}>×</button>;
+}
+
+/** Queues the follow-up competitor check for a keyword (it opens scanner tabs, so it only runs when pressed). */
+export function CheckAdsButton({ keyword, kind, label }: { keyword: string; kind: "google" | "tiktok"; label: string }) {
+  const [pending, start] = useTransition();
+  const [note, setNote] = useState<string | null>(null);
+  const router = useRouter();
+  return (
+    <span className="inline-actions">
+      <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => start(async () => { const r = await checkCompetitorAds(keyword, kind); setNote(r.message ?? null); if (r.ok) { wakeScanner(); router.refresh(); } })}>{pending ? "Queuing…" : label}</button>
+      {note && <small className="muted" role="status">{note}</small>}
+    </span>
+  );
 }
