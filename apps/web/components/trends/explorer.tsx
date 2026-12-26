@@ -2,7 +2,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
-import { addBrand, checkKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { addBrand, checkKeyword, toPolishKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
@@ -37,6 +37,18 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   const site = looksLikeWebsite(q);
+  // An English keyword is checked as the Polish phrase shoppers type; the other Polish phrases are one click away.
+  const [pl, setPl] = useState<{ from: string; to: string; alts: string[] } | null>(null);
+  const [step, setStep] = useState<string | null>(null);
+  const runCheck = async (keyword: string) => {
+    setStep(null);
+    const r = await checkKeyword(keyword, markets);
+    if (!r.ok) { setMsg(r.message); return; }
+    if (markets.length) wakeScanner();
+    router.push(`/trends/explore?k=${r.id}`);
+    router.refresh();
+  };
+  const checkAlt = (alt: string) => { setQ(alt); setMsg(null); start(() => runCheck(alt)); };
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
@@ -49,20 +61,21 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
         router.refresh();
         return;
       }
-      const r = await checkKeyword(q, markets);
-      if (!r.ok) { setMsg(r.message); return; }
-      if (markets.length) wakeScanner();
-      router.push(`/trends/explore?k=${r.id}`);
-      router.refresh();
+      setStep("Finding the Polish search words…");
+      const t = await toPolishKeyword(q);
+      if (!t.ok) { setStep(null); setMsg(t.message); return; }
+      if (t.translated) { setPl({ from: q.trim(), to: t.polish, alts: t.alternatives }); setQ(t.polish); }
+      else setPl(null);
+      await runCheck(t.polish);
     });
   };
   return (
     <form onSubmit={go} className="az-search">
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword (wentylator sufitowy) or a competitor website (lampy.pl)" aria-label="Keyword or website" maxLength={80} autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword in Polish or English (ceiling fan) or a competitor website (lampy.pl)" aria-label="Keyword or website" maxLength={80} autoFocus />
         <span className={`mr-kind${q.trim().length >= 2 ? " on" : ""}`} aria-live="polite">{q.trim().length < 2 ? "" : site ? "Website" : "Keyword"}</span>
-        <button className="btn" disabled={pending || q.trim().length < 2 || (site ? !libs.length : false)}>{pending ? (site ? "Queuing…" : "Reading 5 years of Google…") : site ? "Find their ads" : "Check potential"}</button>
+        <button className="btn" disabled={pending || q.trim().length < 2 || (site ? !libs.length : false)}>{pending ? (site ? "Queuing…" : step ? "Translating…" : "Reading 5 years of Google…") : site ? "Find their ads" : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
         <span className="muted">{site ? "Look up on:" : "Also scan:"}</span>
@@ -70,6 +83,16 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
           ? LIBRARIES.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={libs.includes(m.id)} onChange={(e) => toggleLib(m.id, e.target.checked)} />{m.label}</label>)
           : MARKETS.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
       </div>
+      {pl && (
+        <div className="az-pl" role="status">
+          <span>You typed <b>“{pl.from}”</b>. Poland searches <b>“{pl.to}”</b>, so that is what was checked.</span>
+          {pl.alts.length > 0 && (
+            <span className="az-pl-alts"><span className="muted">Other Polish searches:</span>
+              {pl.alts.map((a) => <button key={a} type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => checkAlt(a)}>{a}</button>)}
+            </span>
+          )}
+        </div>
+      )}
       {msg && <p className="flash flash-err" role="alert">{msg}</p>}
     </form>
   );

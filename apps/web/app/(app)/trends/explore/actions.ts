@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { buildVerdictPrompt, demandStats, keywordPotential, parseVerdict, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
+import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
@@ -18,6 +18,24 @@ const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokA
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
 const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "ceneo", "meta_ads", "tiktok_ads", "google_search", "forums"] as const;
 const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e instanceof Error ? e.message : fallback });
+
+/**
+ * A keyword typed in English (or any language but Polish) becomes the phrase Polish shoppers type, plus a few other common
+ * Polish phrases. Polish keywords come back unchanged. If the AI does not answer, the keyword is used as typed.
+ */
+export async function toPolishKeyword(raw: string): Promise<{ ok: true; polish: string; alternatives: string[]; translated: boolean } | { ok: false; message: string }> {
+  try {
+    await requireWriter();
+    const keyword = normKeyword(raw);
+    if (keyword.length < 2) return { ok: false, message: "Type a keyword first." };
+    if (surelyPolish(keyword)) return { ok: true, polish: keyword, alternatives: [], translated: false };
+    try {
+      const r = await getLlm().generateJson({ system: POLISH_KW_SYSTEM, user: JSON.stringify({ keyword }), schema: POLISH_KW_SCHEMA as unknown as JsonSchema, maxOutputTokens: 400, temperature: 0, validate: parsePolishKeywords });
+      if (r.language === "pl" || r.polish === keyword) return { ok: true, polish: keyword, alternatives: [], translated: false };
+      return { ok: true, polish: normKeyword(r.polish), alternatives: r.alternatives.map(normKeyword).filter((a) => a.length >= 2), translated: true };
+    } catch { return { ok: true, polish: keyword, alternatives: [], translated: false }; }
+  } catch (e) { return { ok: false, message: e instanceof Error ? e.message : "Could not read the keyword" }; }
+}
 
 /** Checks one keyword: live demand now, and marketplace scans queued for the Chrome scanner (about a minute). */
 export async function checkKeyword(raw: string, markets: string[]): Promise<R> {

@@ -1211,3 +1211,6 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 .rd-picker { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 12px); }
 .rd-picker.on { border-color: var(--accent); background: var(--accent-soft); }
 .rd-picker small { flex-basis: 100%; }
+/* Market research: English keyword checked in Polish */
+.az-pl { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--ink); font-size: 13.5px; }
+.az-pl-alts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

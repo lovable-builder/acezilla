@@ -32,3 +32,4 @@ export * from "./radar";
 export * from "./radar-plan";
 export * from "./monte-carlo";
 export * from "./radar-forecast";
+export * from "./keyword-lang";
