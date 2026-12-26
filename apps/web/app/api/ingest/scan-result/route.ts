@@ -59,9 +59,14 @@ export async function POST(req: Request) {
       ...(typeof r.text === "string" && r.text ? { text: r.text.slice(0, 300) } : {}), ...(typeof r.site === "string" ? { site: r.site.slice(0, 40) } : {}), ...(typeof r.when === "string" ? { when: r.when.slice(0, 20) } : {}),
       ...(int(r.shops, 1e5) !== null ? { shops: int(r.shops, 1e5) } : {}), ...(typeof r.brand === "string" && r.brand ? { brand: r.brand.slice(0, 60) } : {}) }];
   });
-  // TikTok's ad library matches advertiser NAMES only, so a product phrase brings unrelated companies ("Sp. z o.o." matches
-  // "z"). Keep the ads whose advertiser really matches; TikTok's own total is then meaningless, so it becomes the count kept.
-  const isTikTok = request.marketplace === "tiktok_ads";
+  // TikTok's ad library searches "advertiser name or keyword". A Market research keyword (it has a keyword check) is a
+  // keyword search: every ad TikTok returns counts, whoever the advertiser is. A competitor looked up by name (Check them on
+  // TikTok, brand scans) keeps only ads whose advertiser really matches; TikTok's total then becomes the count kept.
+  let isTikTok = request.marketplace === "tiktok_ads";
+  if (isTikTok) {
+    const { data: kc } = await admin.from("keyword_check").select("id").eq("workspace_id", ws).ilike("keyword", String(request.keyword).replace(/[\\%_]/g, (c) => `\\${c}`)).limit(1).maybeSingle();
+    if (kc) isTikTok = false;
+  }
   // Meta's library search matches loose words, also ones it reads in images (store leaflets, unrelated services). For a
   // product keyword keep only ads whose text or advertiser really mentions it. Scanners older than 0.9.4 send no ad text:
   // those results are kept as they are.

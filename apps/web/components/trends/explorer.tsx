@@ -11,7 +11,7 @@ const MARKETS = [
   { id: "amazon", label: "Amazon.pl" },
   { id: "ceneo", label: "Ceneo (prices, shops, reviews)" },
   { id: "meta_ads", label: "Meta ads" },
-  { id: "tiktok_ads", label: "TikTok ads (by advertiser name; Meta advertisers are checked on TikTok anyway)" },
+  { id: "tiktok_ads", label: "TikTok ads" },
   { id: "google_search", label: "Google search ads" },
   { id: "forums", label: "Forums (Elektroda, Wykop, Reddit)" },
 ];

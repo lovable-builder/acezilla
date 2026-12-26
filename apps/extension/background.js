@@ -604,7 +604,8 @@ async function readTikTokAds(keyword) {
     const ai = lines.findIndex((l) => /^(advertiser|reklamodawca)\s*:?$/i.test(l))
     const inline = lines.map((l) => l.match(/^(?:advertiser|reklamodawca)\s*:\s*(.+)$/i)).find(Boolean)
     const name = (inline ? inline[1] : ai >= 0 && lines[ai + 1] ? lines[ai + 1] : lines.find((l) => !label.test(l)) || '').trim()
-    offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started })
+    const words = lines.filter((l) => !label.test(l) && l !== name).join(' ').slice(0, 300)
+    offers.push({ id: m[1], url: `https://library.tiktok.com/ads/detail/?ad_id=${m[1]}`, name: name.slice(0, 120), price: null, sold: days, soldKind: null, reviews: null, sponsored: true, started, text: words })
     if (offers.length >= 60) break
   }
   if (total === null && !offers.length && /No ads|Brak reklam|Total ads:\s*0/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
