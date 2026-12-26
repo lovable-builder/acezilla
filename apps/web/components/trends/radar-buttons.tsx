@@ -3,7 +3,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { analyseRadarTerm, runRadarNow, setRadarStatus, watchRadarTerm, writeRadarBrief } from "@/app/(app)/trends/radar/actions";
+import { analyseRadarTerm, buildForecastsNow, runRadarNow, setRadarStatus, watchRadarTerm, writeRadarBrief } from "@/app/(app)/trends/radar/actions";
 
 /** Watch it / Ignore / Bring back for one radar find. */
 export function RadarActions({ term, status }: { term: string; status: string }) {
@@ -35,6 +35,18 @@ export function RunRadarButton() {
   return (
     <div className="rd-run">
       <Button size="sm" variant="outline" disabled={pending} onClick={() => start(async () => { const r = await runRadarNow(); setNote({ ok: r.ok, text: r.message ?? "" }); })}>{pending ? "Starting…" : "Run the radar now"}</Button>
+      {note && <small className={note.ok ? "muted" : "neg"} role="status">{note.text}</small>}
+    </div>
+  );
+}
+
+/** Catch-up for products without a forecast: about 80 per press. */
+export function ForecastButton({ missing }: { missing: number }) {
+  const [pending, start] = useTransition();
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <div className="rd-run">
+      <Button size="sm" variant="outline" disabled={pending} onClick={() => start(async () => { const r = await buildForecastsNow(); setNote({ ok: r.ok, text: r.message ?? "" }); })}>{pending ? "Starting…" : `Build forecasts (${missing} missing)`}</Button>
       {note && <small className={note.ok ? "muted" : "neg"} role="status">{note.text}</small>}
     </div>
   );

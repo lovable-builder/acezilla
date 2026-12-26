@@ -1206,3 +1206,4 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 .rd-why-model { margin: 0; font-size: 12.5px; line-height: 1.45; }
 .rd-fc { display: block; max-width: 100%; height: auto; }
 .rd-prep-date small { display: block; font-size: 11px; font-weight: 400; }
+.rd-head-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; } @media (max-width: 767px) { .rd-head-actions { align-items: flex-start; } }

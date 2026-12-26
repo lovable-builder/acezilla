@@ -168,6 +168,40 @@ export async function runRadar(admin: SupabaseClient, workspaceIds: string[], bu
   const out: Record<string, unknown> = { asked: sweep.asked, failed: sweep.failed, hits: sweep.hits.length };
   for (const ws of workspaceIds) {
     try { out[ws] = await scoreRadar(admin, ws, sweep.hits, deadline); } catch (e) { out[ws] = { error: e instanceof Error ? e.message : "failed" }; }
+    if (Date.now() < deadline - 30000) { try { out[`${ws}:forecasts`] = await backfillForecasts(admin, ws, deadline); } catch { /* next run */ } }
   }
   return out;
+}
+
+/**
+ * Catch-up: reads the 5-year history and builds the forecast for products that have none yet (alerts and finds that fit
+ * the shop first, quiet ones last), as many as fit before the deadline. Scores earlier forecasts on the way, like the daily
+ * run. Stops when Google starts refusing. Returns how many were done and how many are still missing.
+ */
+export async function backfillForecasts(admin: SupabaseClient, ws: string, deadline: number, max = 80): Promise<{ done: number; missing: number; blocked: boolean }> {
+  const { data } = await admin.from("radar_term").select("term,level,fits,rank,shape").eq("workspace_id", ws).eq("product", true).neq("status", "ignored").limit(2000);
+  const order = (l: string) => { const i = (ALERT_LEVELS as readonly string[]).indexOf(l); return i >= 0 ? i : l === "seasonal" ? 3 : l === "cooling" ? 4 : l === "quiet" ? 6 : 5; };
+  const todo = (data ?? []).filter((r) => !(r.shape as RiseShape | null)?.forecast)
+    .sort((a, b) => order(String(a.level)) - order(String(b.level)) || Number(!!b.fits) - Number(!!a.fits) || Number(b.rank ?? 0) - Number(a.rank ?? 0));
+  if (!todo.length) return { done: 0, missing: 0, blocked: false };
+  const [temps, { data: modelRow }] = await Promise.all([polandTempHistory(), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()]);
+  let stats: ForecastStats = (modelRow?.stats as ForecastStats | null) ?? emptyStats();
+  const calib = calibrationFrom(stats);
+  let done = 0, empty = 0, scored = false;
+  for (const r of todo.slice(0, max)) {
+    if (Date.now() > deadline - 10000 || empty >= 4) break;
+    const series = await googleTrends5y(r.term as string);
+    if (!series.size) { empty++; await sleep(3000); continue; }
+    empty = 0;
+    const old = (r.shape as RiseShape | null)?.forecast as RadarForecast | null | undefined;
+    if (old?.weeks?.length) { stats = mergeStats(stats, scoreForecast(old, series)); scored = true; }
+    let forecast: RadarForecast | null = null;
+    try { forecast = forecastTerm(series, { temps, calib }); } catch (e) { console.warn("[radar] forecast failed:", r.term, e instanceof Error ? e.message : e); }
+    const shape: RiseShape = { ...classifyRise(series), forecast };
+    await admin.from("radar_term").update({ shape, shape_at: new Date().toISOString() }).eq("workspace_id", ws).eq("term", r.term as string);
+    done++;
+    await sleep(1200);
+  }
+  if (scored) await admin.from("radar_model").upsert({ workspace_id: ws, stats, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+  return { done, missing: todo.length - done, blocked: empty >= 4 };
 }

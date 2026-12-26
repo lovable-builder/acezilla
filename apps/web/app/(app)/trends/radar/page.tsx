@@ -4,7 +4,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
 import { AnalysisBlock, BriefBody, CAT, ForecastChart, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { Sparkline } from "@/components/trends/marks";
-import { AnalyseButton, BriefButton, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
+import { AnalyseButton, BriefButton, ForecastButton, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
 
 export const maxDuration = 300;
 
@@ -34,6 +34,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const live = all.filter((r) => r.status !== "ignored");
   const products = live.filter((r) => r.product === true);
   const unsorted = live.filter((r) => r.product === null).length;
+  const missingForecasts = products.filter((r) => !r.shape?.forecast).length;
   const count = (l: RadarLevel) => products.filter((r) => r.level === l && r.status === "new").length;
   const timing = new Map(products.map((r) => [r.term, radarTiming(r.shape, today)]));
   const brief = briefRow ? parseRadarBrief(briefRow.brief) : null;
@@ -75,7 +76,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           <h1 className="page">Trend radar</h1>
           <p className="sub">What the Polish market starts to want before you watch it. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories, keeps real products, tells a new trend from the normal season, and says when stock, content and ads have to be ready.</p>
         </div>
-        {canWrite && <RunRadarButton />}
+        {canWrite && <div className="rd-head-actions"><RunRadarButton />{missingForecasts > 0 && <ForecastButton missing={missingForecasts} />}</div>}
       </header>
 
       <div className="az-kpis">

@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
-import { runRadar, scoreRadar, watchedTerms } from "@/lib/radar";
+import { backfillForecasts, runRadar, scoreRadar, watchedTerms } from "@/lib/radar";
 import { RADAR_ANALYSIS_SCHEMA, RADAR_ANALYSIS_SYSTEM, RADAR_BRIEF_SCHEMA, RADAR_BRIEF_SYSTEM, buildRadarAnalysisPrompt, buildRadarBriefPrompt, parseRadarAnalysis, parseRadarBrief, radarTiming, type RiseShape } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
@@ -54,6 +54,15 @@ export async function runRadarNow(): Promise<R> {
     after(async () => { await runRadar(createAdminClient(), [workspace.id], 270000); });
     return { ok: true, message: "Started. New finds appear in about 3 minutes; reload the page then." };
   } catch (e) { return fail(e, "Could not start the radar"); }
+}
+
+/** Builds forecasts for products that have none yet, about 80 per press, in the background. */
+export async function buildForecastsNow(): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    after(async () => { await backfillForecasts(createAdminClient(), workspace.id, Date.now() + 280000); });
+    return { ok: true, message: "Building forecasts for up to 80 products. Reload in about 4 minutes; press again for the next batch." };
+  } catch (e) { return fail(e, "Could not start the forecasts"); }
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
