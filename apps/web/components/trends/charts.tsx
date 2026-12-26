@@ -5,7 +5,10 @@ export function TrendChart({ points, height = 180 }: { points: [string, number][
   const x = (i: number) => (i / (points.length - 1)) * (W - pad * 2) + pad;
   const y = (v: number) => H - 22 - (v / 100) * (H - 34);
   const line = points.map(([, v], i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
-  const years = points.map(([d], i) => ({ i, y: d.slice(0, 4) })).filter((p, i, a) => i === 0 || p.y !== a[i - 1]!.y);
+  // A label where each year starts. The series usually begins a few weeks before a new year: that stub's label would sit on
+  // top of the next one, so a label closer than 60 units to the one before is dropped (the full year's label wins).
+  const starts = points.map(([d], i) => ({ i, y: d.slice(0, 4) })).filter((p, i, a) => i === 0 || p.y !== a[i - 1]!.y);
+  const years = starts.filter((p, k) => { const next = starts[k + 1]; return !next || x(next.i) - x(p.i) >= 60; });
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="az-chart" role="img" aria-label="Google Trends interest in Poland, last 5 years">
       <defs><linearGradient id="azg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--accent)" stopOpacity=".22" /><stop offset="1" stopColor="var(--accent)" stopOpacity="0" /></linearGradient></defs>
