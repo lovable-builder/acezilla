@@ -62,7 +62,7 @@ export function RadarRunMotion({ only }: { only: RadarMode }) {
       }
     };
     void tick();
-    const t = setInterval(() => void tick(), 5000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") void tick(); }, 6000);
     return () => { stop = true; clearInterval(t); };
   }, [run, done, router]);
 
