@@ -96,14 +96,36 @@ export async function deleteCheck(id: string, alsoScans: boolean): Promise<R> {
   } catch (e) { return fail(e, "Could not delete"); }
 }
 
+/**
+ * Deletes scans by keyword. Without a market (deleting a Market research keyword) only keyword scans go, so a competitor
+ * looked up under the same name stays. With a market (the × on a past search) every scan of that word there goes, keyword
+ * or competitor lookup.
+ */
 async function deleteKeywordScans(admin: ReturnType<typeof createAdminClient>, ws: string, keyword: string, marketplace: string | null) {
-  let snaps = admin.from("market_snapshot").delete().eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword));
+  let snaps = admin.from("market_snapshot").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
   // Running scans go too: when the scanner later sends their result, the request is gone and the result is refused.
-  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword));
+  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
   if (marketplace) { snaps = snaps.eq("marketplace", marketplace); reqs = reqs.eq("marketplace", marketplace); }
+  else { snaps = snaps.is("competitor", null); reqs = reqs.is("competitor", null); }
   const [a, b] = await Promise.all([snaps, reqs]);
   if (a.error) throw new Error(a.error.message);
   if (b.error) throw new Error(b.error.message);
+}
+
+/** Removes one competitor from Competitor research: every lookup of it and every ad read for it. */
+export async function deleteCompetitor(competitor: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const c = competitor.trim().toLowerCase();
+    const [a, b] = await Promise.all([
+      admin.from("market_snapshot").delete().eq("workspace_id", workspace.id).eq("competitor", c),
+      admin.from("scan_request").delete().eq("workspace_id", workspace.id).eq("competitor", c),
+    ]);
+    if (a.error || b.error) throw new Error((a.error ?? b.error)!.message);
+    revalidatePath("/competitors"); revalidatePath("/trends/ads"); revalidatePath("/connections/scanner");
+    return { ok: true };
+  } catch (e) { return fail(e, "Could not delete"); }
 }
 
 /** Deletes old scanner searches: one keyword on one market, or everything scanned before a number of days ago. */

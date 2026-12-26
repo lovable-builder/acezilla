@@ -3,7 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { addBrand, checkCompetitor, checkKeyword, toPolishKeyword, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { addBrand, checkCompetitor, checkKeyword, deleteCompetitor, toPolishKeyword, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
@@ -180,9 +180,19 @@ export function DeleteCheckButton({ id, keyword, compact }: { id: string; keywor
   const router = useRouter();
   const run = () => {
     if (!window.confirm(`Delete “${keyword}” and wipe everything found for it: products, prices and ads on every site, plus scans still waiting or running.\n\nYou can check the keyword again afterwards and it starts fresh. This cannot be undone.`)) return;
-    start(async () => { await deleteCheck(id, true); router.push("/trends/explore"); router.refresh(); });
+    start(async () => { const r = await deleteCheck(id, true); if (!r.ok) { window.alert(r.message); return; } router.push("/trends/explore"); router.refresh(); });
   };
   return <button type="button" className={compact ? "az-x" : "btn btn-sm btn-ghost az-danger"} disabled={pending} onClick={run} aria-label={`Delete ${keyword}`} title="Delete and wipe its data">{compact ? "×" : pending ? "Wiping…" : "Delete and wipe data"}</button>;
+}
+
+/** Deletes one competitor from Competitor research, with every ad read for it. */
+export function DeleteCompetitorButton({ competitor }: { competitor: string }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <button type="button" className="az-x" disabled={pending} aria-label={`Delete ${competitor}`} title="Delete this competitor and its ads"
+      onClick={() => { if (window.confirm(`Delete “${competitor}” and every ad read for it? This cannot be undone.`)) start(async () => { const r = await deleteCompetitor(competitor); if (!r.ok) { window.alert(r.message); return; } router.push("/competitors"); router.refresh(); }); }}>×</button>
+  );
 }
 
 /** Deletes one past scanner search (a keyword on one market). */
@@ -191,7 +201,7 @@ export function DeleteScanButton({ keyword, marketplace, label }: { keyword: str
   const router = useRouter();
   return (
     <button type="button" className="az-x" disabled={pending} aria-label={`Delete ${label} search for ${keyword}`} title="Delete this search and its results"
-      onClick={() => { if (window.confirm(`Delete every ${label} result for “${keyword}”? This cannot be undone.`)) start(async () => { await deleteScans({ keyword, marketplace }); router.refresh(); }); }}>×</button>
+      onClick={() => { if (window.confirm(`Delete every ${label} result for “${keyword}”? This cannot be undone.`)) start(async () => { const r = await deleteScans({ keyword, marketplace }); if (!r.ok) window.alert(r.message); router.refresh(); }); }}>×</button>
   );
 }
 

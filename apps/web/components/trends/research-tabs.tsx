@@ -5,14 +5,15 @@ import { loadCompetitorAds, PLATFORM_NAME, type CompetitorAd } from "@/lib/compe
 import { asDomain, brandOf, NICHE_SOURCES, SOURCE_SHORT, STALE_DAYS, termFor, WEBSITE_LIBRARIES } from "@/lib/domain";
 import { normKeyword } from "@/lib/explorer";
 import { ago, int } from "@/lib/format";
-import { BrandForm, RemoveBrand, ScanNicheButton } from "./explorer";
+import { BrandForm, DeleteCompetitorButton, RemoveBrand, ScanNicheButton } from "./explorer";
 
 const STATUS: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
 
 /** Competitors: every company or website you looked up (separately from Market research), and for the chosen one its ads. */
 export async function CompetitorsTab({ supabase, ws, selected }: { supabase: SupabaseClient; ws: string; selected: string | null }) {
-  const [{ data: reqs }, { ads }] = await Promise.all([
+  const [{ data: reqs }, { data: snaps }, { ads }] = await Promise.all([
     supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
+    supabase.from("market_snapshot").select("keyword,competitor,scanned_at").eq("workspace_id", ws).not("competitor", "is", null).order("scanned_at", { ascending: false }).limit(600),
     loadCompetitorAds(supabase, ws, 365),
   ]);
   // Each competitor is what you typed: a website (lampy.pl) or a company name (rofhaus), with the term each library searched.
@@ -20,6 +21,13 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
   for (const r of reqs ?? []) {
     const c = String(r.competitor);
     const e = comps.get(c) ?? { at: r.created_at as string, terms: new Set<string>([c]) };
+    e.terms.add(String(r.keyword).toLowerCase());
+    comps.set(c, e);
+  }
+  // Results whose lookup was already cleared from the queue still belong to a competitor.
+  for (const r of snaps ?? []) {
+    const c = String(r.competitor);
+    const e = comps.get(c) ?? { at: r.scanned_at as string, terms: new Set<string>([c]) };
     e.terms.add(String(r.keyword).toLowerCase());
     comps.set(c, e);
   }
@@ -97,9 +105,10 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
     <>
       <div className="az-history" aria-label="Competitors you looked up">
         {list.map(([d, at]) => (
-          <Link key={d} href={`/competitors?w=${encodeURIComponent(d)}`} className={`az-hchip${d === w ? " on" : ""}`} scroll={false}>
-            <span className="az-hchip-text">{d} <span className="muted tabnum">{int(adsFor(d).length)} ads · {ago(at)}</span></span>
-          </Link>
+          <span key={d} className={`az-hchip${d === w ? " on" : ""}`}>
+            <Link href={`/competitors?w=${encodeURIComponent(d)}`} scroll={false}>{d} <span className="muted tabnum">{int(adsFor(d).length)} ads · {ago(at)}</span></Link>
+            <DeleteCompetitorButton competitor={d} />
+          </span>
         ))}
       </div>
       {detail}
