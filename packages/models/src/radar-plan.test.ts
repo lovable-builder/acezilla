@@ -11,29 +11,13 @@ test("nextPeak counts the current month and rolls to next year", () => {
   assert.equal(nextPeak(3, "2027-07-01"), "2028-03-01");
 });
 
-test("seasonal: stock 6 weeks, content 4 weeks, ads 3 weeks before the peak", () => {
-  const t = radarTiming(shape("seasonal", 6), "2027-02-10");
-  assert.equal(t.kind, "upcoming");
-  assert.equal(t.peak, "2027-06-01");
-  assert.equal(t.stockBy, "2027-04-20");
-  assert.equal(t.contentFrom, "2027-05-04");
-  assert.equal(t.adsFrom, "2027-05-11");
-});
-
-test("a peak closer than the stock lead is late, with next year's dates", () => {
-  const t = radarTiming(shape("seasonal", 1), "2026-12-25");
-  assert.equal(t.kind, "late");
-  assert.equal(t.peak, "2027-01-01");
-  assert.equal(t.stockBy, "2027-11-20");
-});
-
-test("new trends act now; cooling ones fade", () => {
-  const n = radarTiming(shape("new", 3, 3), "2026-12-25");
-  assert.equal(n.kind, "now");
-  assert.equal(n.stockBy, "2027-01-08");
-  assert.equal(radarTiming(null, "2026-12-25").kind, "now");
+test("without a forecast there are no dates (no rule-of-thumb date shared by every find); cooling still fades", () => {
+  for (const sh of [null, shape("seasonal", 6), shape("new", 3, 3), shape("flat", null)]) {
+    const t = radarTiming(sh, "2026-12-25");
+    assert.equal(t.kind, "pending");
+    assert.equal(t.stockBy, null);
+  }
   assert.equal(radarTiming(shape("cooling", 12), "2026-12-25").kind, "fading");
-  assert.equal(radarTiming(shape("flat", null), "2026-12-25").kind, "unknown");
 });
 
 test("categoryHeat groups by AI category, alerts first", () => {

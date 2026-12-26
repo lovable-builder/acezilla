@@ -37,7 +37,7 @@ const CONF: Record<"high" | "medium" | "low", string> = { high: "high confidence
 /** Order / stock / content / ads dates for one find, and the forecast's reasons. */
 export function TimingLine({ t }: { t: RadarTiming }) {
   if (t.kind === "unknown") return t.model ? <p className="rd-timing muted">{t.note}</p> : null;
-  if (t.kind === "fading") return <p className="rd-timing muted">{t.note}</p>;
+  if (t.kind === "fading" || t.kind === "pending") return <p className="rd-timing muted">{t.note}</p>;
   return (
     <div className="rd-timing-wrap">
       <div className="rd-timing">

@@ -117,7 +117,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
                   </li>
                 ))}
               </ol>
-            ) : <p className="muted" style={{ margin: 0 }}>Nothing needs stock in the next 4 months yet. Dates appear once the 5-year history of a find is read.</p>}
+            ) : <p className="muted" style={{ margin: 0 }}>Nothing to prepare yet. Dates appear once a find is forecast: tick finds below and press “Forecast selected”.</p>}
           </section>
         </div>
       )}

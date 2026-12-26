@@ -9,7 +9,7 @@ import type { RadarForecast } from "./radar-forecast";
 /** Lead times before a peak: imported stock needs about 6 weeks, content 4 weeks to build reach, ads 3 weeks to learn. */
 export const LEAD_WEEKS = { stock: 6, content: 4, ads: 3 } as const;
 
-export type TimingKind = "now" | "upcoming" | "late" | "fading" | "unknown";
+export type TimingKind = "now" | "upcoming" | "late" | "fading" | "unknown" | "pending";
 export interface RadarTiming {
   kind: TimingKind; peak: string | null; stockBy: string | null; contentFrom: string | null; adsFrom: string | null; note: string;
   /** From the forecast model: when to order imported stock, when demand starts climbing, how high it goes, and why. */
@@ -34,27 +34,9 @@ export function nextPeak(peakMonth: number, today: string): string {
 export function radarTiming(shape: RiseShape | null, today: string): RadarTiming {
   if (shape?.forecast && shape.kind !== "cooling") return forecastTiming(shape.forecast, shape.kind, today);
   if (shape?.kind === "cooling") return { kind: "fading", peak: null, stockBy: null, contentFrom: null, adsFrom: null, note: "Already falling back from its peak. Only sell it from stock you already have." };
-  const seasonal = shape?.kind === "seasonal" || (shape?.peakMonth && (shape.vsNormal ?? 0) < 1.5);
-  if (seasonal && shape?.peakMonth) {
-    const peak = nextPeak(shape.peakMonth, today);
-    const daysToPeak = (Date.parse(peak) - Date.parse(today)) / 86400e3;
-    if (daysToPeak < LEAD_WEEKS.stock * 7) {
-      // Too close (or inside the peak month): plan for the next one, a year later.
-      const nextYear = `${Number(peak.slice(0, 4)) + 1}${peak.slice(4)}`;
-      return {
-        kind: "late", peak, stockBy: addDays(nextYear, -LEAD_WEEKS.stock * 7), contentFrom: addDays(nextYear, -LEAD_WEEKS.content * 7), adsFrom: addDays(nextYear, -LEAD_WEEKS.ads * 7),
-        note: `Its peak (${MONTH[shape.peakMonth]}) is too close for new imported stock. Sell from local stock now; the dates are for next year's peak.`,
-      };
-    }
-    return {
-      kind: "upcoming", peak, stockBy: addDays(peak, -LEAD_WEEKS.stock * 7), contentFrom: addDays(peak, -LEAD_WEEKS.content * 7), adsFrom: addDays(peak, -LEAD_WEEKS.ads * 7),
-      note: `Peaks every year in ${MONTH[shape.peakMonth]}. Have stock by the stock date, start posting from the content date, ads from the ads date.`,
-    };
-  }
-  if (!shape || shape.kind === "new" || shape.kind === "unknown") {
-    return { kind: "now", peak: null, stockBy: addDays(today, 14), contentFrom: today, adsFrom: addDays(today, 7), note: "Rising now, not tied to a season. Test small quickly: local stock within 2 weeks, content now, ads within a week." };
-  }
-  return { kind: "unknown", peak: null, stockBy: null, contentFrom: null, adsFrom: null, note: "Not moving much. Nothing to prepare yet." };
+  // No forecast yet: no dates. A rule-of-thumb date (a month, or "today + 2 weeks") would put every find on the same day.
+  void today;
+  return { kind: "pending", peak: null, stockBy: null, contentFrom: null, adsFrom: null, note: shape ? "No forecast yet: tick it and press “Forecast selected” for its own dates." : "Its history has not been read yet: tick it and press “Forecast selected” for its own dates." };
 }
 
 export interface HeatRow { category: string; finds: number; alerts: number; topGrowth: number; terms: string[] }
