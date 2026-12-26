@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 import { KeywordSearchFromUrl } from "@/components/trends/explorer-url";
@@ -8,12 +9,12 @@ import { likeExact, loadKeywordMarket } from "@/lib/explorer";
 import { MARKET_NAME, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
-import { CheckAdsButton, DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
+import { DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
 import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
-import { BrandsTab, CompetitorsTab, NichesTab } from "@/components/trends/research-tabs";
+import { BrandsTab, NichesTab } from "@/components/trends/research-tabs";
 import { polandTempHistory } from "@/lib/weather";
 import { forecastClip, type ForecastClip } from "@/lib/forecast-clip";
 import { KeywordForecast } from "@/components/trends/keyword-forecast";
@@ -24,7 +25,9 @@ export const maxDuration = 60;
 
 export default async function Explorer({ searchParams }: { searchParams: Promise<{ k?: string; m?: string; tab?: string; w?: string }> }) {
   const { k, m: tab, tab: view0, w } = await searchParams;
-  const view = view0 === "competitors" || view0 === "niches" || view0 === "brands" ? view0 : "keywords";
+  // Competitor research is its own page now; old links to the tab land there.
+  if (view0 === "competitors") redirect(w ? `/competitors?w=${encodeURIComponent(w)}` : "/competitors");
+  const view = view0 === "niches" || view0 === "brands" ? view0 : "keywords";
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const { data: queueRows } = await supabase.from("scan_request").select("status").eq("workspace_id", current.id).in("status", ["pending", "claimed", "failed"]).limit(2000);
@@ -43,8 +46,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const trend = demand.trend ?? [];
     const [{ market, products, scanned, watch, forums }, { data: reqs }, { data: snaps }, temps, { data: modelRow }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
-      supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
-      supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
+      supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
+      supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
       trend.length >= 30 ? polandTempHistory().catch(() => []) : Promise.resolve([]),
       trend.length >= 30 ? supabase.from("radar_model").select("stats").eq("workspace_id", current.id).maybeSingle() : Promise.resolve({ data: null }),
     ]);
@@ -164,10 +167,9 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                   <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : s.market === "ceneo" ? "top 5 bought recently" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
-              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? market.googleBidders.sites.slice(0, 4).join(", ") : "no sponsored results on google.pl"}</small>{market.googleBidders.sites.length > 0 && <CheckAdsButton keyword={keyword} kind="google" label="Check their Google ads" />}</div>}
+              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? <>{market.googleBidders.sites.slice(0, 4).map((d, i) => <span key={d}>{i ? ", " : ""}<Link className="link" href={`/competitors?q=${encodeURIComponent(d)}`} title="Look this shop up in Competitor research">{d}</Link></span>)}</> : "no sponsored results on google.pl"}</small></div>}
               {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
-              {market.metaOnTikTok && <div className="az-kpi"><span>Meta advertisers also on TikTok</span><b className="tabnum">{market.metaOnTikTok.checked ? `${int(market.metaOnTikTok.onTikTok.length)} of ${int(market.metaOnTikTok.checked)}` : "—"}</b><small className="muted">{market.metaOnTikTok.onTikTok.length ? market.metaOnTikTok.onTikTok.slice(0, 3).map((x) => `${x.name} (${x.ads})`).join(", ") : market.metaOnTikTok.waiting ? `${market.metaOnTikTok.waiting} shops waiting for the TikTok check` : market.metaOnTikTok.checked ? "none of them advertise on TikTok" : "not checked on TikTok yet"}{market.metaOnTikTok.onTikTok.length && market.metaOnTikTok.waiting ? ` · ${market.metaOnTikTok.waiting} still waiting` : ""}</small>{market.metaOnTikTok.checked + market.metaOnTikTok.waiting < market.metaOnTikTok.advertisers && <CheckAdsButton keyword={keyword} kind="tiktok" label="Check them on TikTok" />}</div>}
             </div>
           </section>
         )}
@@ -236,14 +238,14 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     );
   }
 
-  const tabs = [["keywords", "Keywords", "/trends/explore?tab=keywords"], ["competitors", "Competitors", "/trends/explore?tab=competitors"], ["niches", "Niches", "/trends/explore?tab=niches"], ["brands", "Your brands", "/trends/explore?tab=brands"]] as const;
+  const tabs = [["keywords", "Keywords", "/trends/explore?tab=keywords"], ["niches", "Niches", "/trends/explore?tab=niches"], ["brands", "Your brands", "/trends/explore?tab=brands"]] as const;
   return (
     <>
       <header className="az-pagehead">
         <div>
           <div className="eyebrow">Intelligence</div>
           <h1 className="page">Market research</h1>
-          <p className="sub">One place to search Poland. Type a product keyword to see 5 years of Google demand, real sales on Allegro, AliExpress and Amazon.pl, who advertises on Meta, TikTok and Google, then an AI verdict. Type a competitor&apos;s website to see its ads.</p>
+          <p className="sub">One place to search Poland. Type a product keyword to see 5 years of Google demand, real sales on Allegro, AliExpress and Amazon.pl, who advertises on Meta, TikTok and Google, then an AI verdict. Everything here is searched by the keyword; look up a company or website in Competitor research.</p>
         </div>
         <Link href="/connections/scanner" className="btn btn-sm btn-ghost">{waiting || failed ? <span className="tabnum">Scanner: {int(waiting)} waiting{failed ? ` · ${int(failed)} failed` : ""}</span> : "Scanner"}</Link>
       </header>
@@ -251,8 +253,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       <div className="az-seg" role="tablist" aria-label="Research view">
         {tabs.map(([id, label, href]) => <Link key={id} href={href} role="tab" aria-selected={view === id} className={view === id ? "on" : ""} scroll={false}>{label}</Link>)}
       </div>
-      {view === "competitors" ? <CompetitorsTab supabase={supabase} ws={current.id} selected={w ?? null} />
-        : view === "brands" ? <BrandsTab supabase={supabase} ws={current.id} canWrite />
+      {view === "brands" ? <BrandsTab supabase={supabase} ws={current.id} canWrite />
         : view === "niches" ? <NichesTab supabase={supabase} ws={current.id} cats={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} canWrite />
         : (
         <>

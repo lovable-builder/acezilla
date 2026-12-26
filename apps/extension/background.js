@@ -70,7 +70,7 @@ async function poll() {
       await status(`Scanning "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}…`)
       started(r.id)
       lastAt[r.marketplace] = Date.now()
-      const out = await scan(r.keyword, r.marketplace)
+      const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor')
       if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
       if (out.blocked) {
         await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
@@ -107,14 +107,15 @@ function waitForLoad(tabId) {
   })
 }
 
-async function scan(keyword, marketplace) {
+async function scan(keyword, marketplace, competitor = false) {
   const amazon = marketplace === 'amazon'
   const ali = marketplace === 'aliexpress'
   const aliSlug = keyword.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
   const q = encodeURIComponent(keyword)
-  // TikTok matches advertiser names only; short words like "z" match every "Sp. z o.o." company, so they are left out.
+  // Market research keywords are searched on TikTok exactly as typed. A competitor name drops short words like "z", which
+  // match every "Sp. z o.o." company.
   const ttWords = keyword.trim().split(/\s+/).filter((w) => w.length >= 4)
-  const ttTerm = (ttWords.length ? ttWords.join(' ') : keyword.trim()).slice(0, 50)
+  const ttTerm = (competitor && ttWords.length ? ttWords.join(' ') : keyword.trim()).slice(0, 50)
   const PAGES = {
     meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
     google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],

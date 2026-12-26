@@ -67,7 +67,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
           <p className="sub">Every ad your scanner read from the Meta, TikTok and Google ad libraries, in one place. An ad that keeps running for months is usually one that pays for itself.</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link href="/trends/explore?tab=competitors" className="btn btn-sm btn-ghost">Look up a competitor website</Link>
+          <Link href="/competitors" className="btn btn-sm btn-ghost">Look up a competitor</Link>
           <Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a keyword</Link>
         </div>
       </header>

@@ -6,7 +6,7 @@ import { tiktokApiReady } from "@/lib/tiktok-adlib";
 export const dynamic = "force-dynamic";
 const STALE_CLAIM_MIN = 10;
 const BATCH = 6;
-type QueueRow = { id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string };
+type QueueRow = { id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string; competitor: string | null };
 
 /**
  * What you searched in Market research (no niche) goes before the background niche scans, oldest first within each.
@@ -35,11 +35,11 @@ export async function GET(req: Request) {
   // A claim that was never finished (Chrome closed mid-scan) goes back in the queue.
   await admin.from("scan_request").update({ status: "pending", claimed_at: null }).eq("workspace_id", ws).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
   // With the TikTok API configured, TikTok scans are done on the server, so Chrome never gets them.
-  let q = admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at").eq("workspace_id", ws).eq("status", "pending");
+  let q = admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at,competitor").eq("workspace_id", ws).eq("status", "pending");
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
   const { data: queue } = await q.order("created_at").limit(60);
   const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
   const ids = picked.map((r) => r.id);
   if (ids.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", ids);
-  return NextResponse.json({ requests: picked.map(({ id, keyword, marketplace }) => ({ id, keyword, marketplace })), more: (queue ?? []).length > picked.length });
+  return NextResponse.json({ requests: picked.map(({ id, keyword, marketplace, competitor }) => ({ id, keyword, marketplace, kind: competitor ? "competitor" : "keyword" })), more: (queue ?? []).length > picked.length });
 }

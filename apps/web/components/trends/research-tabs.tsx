@@ -9,28 +9,29 @@ import { BrandForm, RemoveBrand, ScanNicheButton } from "./explorer";
 
 const STATUS: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
 
-/** Competitors: every website you looked up, and for the chosen one its ads on Google, Meta and TikTok. */
+/** Competitors: every company or website you looked up (separately from Market research), and for the chosen one its ads. */
 export async function CompetitorsTab({ supabase, ws, selected }: { supabase: SupabaseClient; ws: string; selected: string | null }) {
   const [{ data: reqs }, { ads }] = await Promise.all([
-    supabase.from("scan_request").select("keyword,marketplace,status,error,created_at").eq("workspace_id", ws).in("marketplace", [...WEBSITE_LIBRARIES]).order("created_at", { ascending: false }).limit(600),
+    supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
     loadCompetitorAds(supabase, ws, 365),
   ]);
-  // A website is anything looked up on Google Ads Transparency or Meta that reads as a domain.
-  const sites = new Map<string, string>();
+  // Each competitor is what you typed: a website (lampy.pl) or a company name (rofhaus), with the term each library searched.
+  const comps = new Map<string, { at: string; terms: Set<string> }>();
   for (const r of reqs ?? []) {
-    if (r.marketplace === "tiktok_ads") continue;
-    const d = asDomain(String(r.keyword));
-    if (d && String(r.keyword).includes(".") && !sites.has(d)) sites.set(d, r.created_at as string);
+    const c = String(r.competitor);
+    const e = comps.get(c) ?? { at: r.created_at as string, terms: new Set<string>([c]) };
+    e.terms.add(String(r.keyword).toLowerCase());
+    comps.set(c, e);
   }
-  const list = [...sites.entries()];
-  const w = selected ? asDomain(selected) : list[0]?.[0] ?? null;
-  const adsFor = (d: string) => { const terms = new Set([d, brandOf(d)]); return ads.filter((a) => a.keywords.some((k) => terms.has(k.toLowerCase()))); };
+  const list = [...comps.entries()].map(([c, e]) => [c, e.at] as const);
+  const w = selected ? selected.trim().toLowerCase() : list[0]?.[0] ?? null;
+  const adsFor = (c: string) => { const terms = comps.get(c)?.terms ?? new Set([c]); return ads.filter((a) => a.keywords.some((k) => terms.has(k.toLowerCase()))); };
 
   if (!list.length && !w) {
     return (
       <section className="card az-empty">
         <h3>No competitor looked up yet</h3>
-        <p className="muted">Type a competitor&apos;s website in the box above (for example lampy.pl). The scanner looks it up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library for Poland.</p>
+        <p className="muted">Type a competitor&apos;s company name (for example Rofhaus) or website (for example lampy.pl) in the box above. A website is looked up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library for Poland; a company name on Meta and TikTok.</p>
       </section>
     );
   }
@@ -40,23 +41,23 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
     const mine = adsFor(w).sort((a, b) => (b.daysRunning ?? -1) - (a.daysRunning ?? -1));
     const count = (p: CompetitorAd["platform"]) => mine.filter((a) => a.platform === p).length;
     const longest = mine[0];
-    const lib = WEBSITE_LIBRARIES.map((l) => {
-      const term = termFor(l, w).toLowerCase();
-      const r = (reqs ?? []).find((x) => x.marketplace === l && String(x.keyword).toLowerCase() === term);
-      return { l, term, r };
+    const site = asDomain(w) !== null && w.includes(".");
+    const lib = WEBSITE_LIBRARIES.filter((l) => site || l !== "google_ads").map((l) => {
+      const r = (reqs ?? []).find((x) => x.marketplace === l && String(x.competitor) === w);
+      return { l, term: r ? String(r.keyword) : site ? termFor(l, w) : w, r };
     });
     detail = (
       <>
         <header className="kx-head">
           <div className="kx-title">
             <h2 className="az-kw">{w}</h2>
-            <p className="muted">TikTok is searched by advertiser name “{brandOf(w)}”; Google and Meta by the website.</p>
+            <p className="muted">{site ? <>TikTok is searched by advertiser name “{brandOf(w)}”; Google and Meta by the website.</> : <>Searched by company name on Meta and TikTok. Type their website too to see their Google ads.</>}</p>
           </div>
-          <div className="kx-actions"><Link className="btn btn-sm btn-ghost" href={`/trends/ads?q=${encodeURIComponent(brandOf(w))}`}>Open in Competitor ads</Link></div>
+          <div className="kx-actions"><Link className="btn btn-sm btn-ghost" href={`/trends/ads?q=${encodeURIComponent(site ? brandOf(w) : w)}`}>Open in Competitor ads</Link></div>
         </header>
         <div className="az-kpis">
-          <div className="az-kpi"><span>Google ads</span><b className="tabnum">{int(count("google_ads"))}</b><small className="muted">Ads Transparency, Poland</small></div>
-          <div className="az-kpi"><span>Meta ads</span><b className="tabnum">{int(count("meta_ads"))}</b><small className="muted">ads that mention the website</small></div>
+          {site && <div className="az-kpi"><span>Google ads</span><b className="tabnum">{int(count("google_ads"))}</b><small className="muted">Ads Transparency, Poland</small></div>}
+          <div className="az-kpi"><span>Meta ads</span><b className="tabnum">{int(count("meta_ads"))}</b><small className="muted">{site ? "ads that mention the website" : "ads found by the name"}</small></div>
           <div className="az-kpi"><span>TikTok ads</span><b className="tabnum">{int(count("tiktok_ads"))}</b><small className="muted">EU ad library</small></div>
           <div className="az-kpi"><span>Longest running</span><b className="tabnum">{longest?.daysRunning != null ? `${int(longest.daysRunning)} days` : "—"}</b><small className="muted">{longest ? `${PLATFORM_NAME[longest.platform]} · an ad kept this long usually pays` : "no ads read yet"}</small></div>
         </div>
@@ -96,7 +97,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
     <>
       <div className="az-history" aria-label="Competitors you looked up">
         {list.map(([d, at]) => (
-          <Link key={d} href={`/trends/explore?tab=competitors&w=${encodeURIComponent(d)}`} className={`az-hchip${d === w ? " on" : ""}`} scroll={false}>
+          <Link key={d} href={`/competitors?w=${encodeURIComponent(d)}`} className={`az-hchip${d === w ? " on" : ""}`} scroll={false}>
             <span className="az-hchip-text">{d} <span className="muted tabnum">{int(adsFor(d).length)} ads · {ago(at)}</span></span>
           </Link>
         ))}

@@ -2,7 +2,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
-import { addBrand, checkCompetitorAds, checkKeyword, toPolishKeyword, checkWebsite, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import Link from "next/link";
+import { addBrand, checkCompetitor, checkKeyword, toPolishKeyword, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
@@ -22,17 +23,15 @@ const LIBRARIES = [
 ];
 
 /**
- * The one search box of Market research. A product keyword checks demand and scans the marketplaces and ad libraries; a
- * website (lampy.pl) looks that competitor up on the Google, Meta and TikTok ad libraries. It tells which one you typed.
+ * The Market research search box: product keywords only. Every source (Allegro, AliExpress, Amazon, Ceneo, Meta, TikTok,
+ * Google search ads, forums) is searched by the keyword. Competitors are looked up on their own page, Competitor research.
  */
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
   const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "forums"]);
-  const [libs, setLibs] = useState<string[]>(LIBRARIES.map((l) => l.id));
   // Remember which sites you like to scan.
   useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);
   const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem("az-scan-markets", JSON.stringify(next)); } catch { /* ignore */ } return next; });
-  const toggleLib = (id: string, on: boolean) => setLibs((s) => (on ? [...new Set([...s, id])] : s.filter((x) => x !== id)));
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -52,15 +51,8 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    if (site) return;
     start(async () => {
-      if (site) {
-        const r = await checkWebsite(q, libs);
-        if (!r.ok) { setMsg(r.message); return; }
-        wakeScanner();
-        router.push(`/trends/explore?tab=competitors&w=${encodeURIComponent(r.id ?? "")}`);
-        router.refresh();
-        return;
-      }
       setStep("Finding the Polish search words…");
       const t = await toPolishKeyword(q);
       if (!t.ok) { setStep(null); setMsg(t.message); return; }
@@ -73,16 +65,14 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
     <form onSubmit={go} className="az-search">
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword in Polish or English (ceiling fan) or a competitor website (lampy.pl)" aria-label="Keyword or website" maxLength={80} autoFocus />
-        <span className={`mr-kind${q.trim().length >= 2 ? " on" : ""}`} aria-live="polite">{q.trim().length < 2 ? "" : site ? "Website" : "Keyword"}</span>
-        <button className="btn" disabled={pending || q.trim().length < 2 || (site ? !libs.length : false)}>{pending ? (site ? "Queuing…" : step ? "Translating…" : "Reading 5 years of Google…") : site ? "Find their ads" : "Check potential"}</button>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword in Polish or English (ceiling fan, wentylator sufitowy)" aria-label="Product keyword" maxLength={80} autoFocus />
+        <button className="btn" disabled={pending || q.trim().length < 2 || site}>{pending ? (step ? "Translating…" : "Reading 5 years of Google…") : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
-        <span className="muted">{site ? "Look up on:" : "Also scan:"}</span>
-        {site
-          ? LIBRARIES.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={libs.includes(m.id)} onChange={(e) => toggleLib(m.id, e.target.checked)} />{m.label}</label>)
-          : MARKETS.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
+        <span className="muted">Search this keyword on:</span>
+        {MARKETS.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
       </div>
+      {site && <p className="flash" role="status">That looks like a website. Market research searches product keywords; to see a company&apos;s ads, <Link className="link" href={`/competitors?q=${encodeURIComponent(q.trim())}`}>search it in Competitor research</Link>.</p>}
       {pl && (
         <div className="az-pl" role="status">
           <span>You typed <b>“{pl.from}”</b>. Poland searches <b>“{pl.to}”</b>, so that is what was checked.</span>
@@ -93,6 +83,51 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
           )}
         </div>
       )}
+      {msg && <p className="flash flash-err" role="alert">{msg}</p>}
+    </form>
+  );
+}
+
+/**
+ * The Competitor research search box: a company name (Rimfya) or a website (lampy.pl). A website is looked up on Google, Meta and
+ * TikTok; a name on Meta and TikTok (Google's ad library only searches by website).
+ */
+export function CompetitorSearch({ initial = "" }: { initial?: string }) {
+  const [q, setQ] = useState(initial);
+  const [libs, setLibs] = useState<string[]>(LIBRARIES.map((l) => l.id));
+  const toggleLib = (id: string, on: boolean) => setLibs((s) => (on ? [...new Set([...s, id])] : s.filter((x) => x !== id)));
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  const typed = q.trim().length >= 2;
+  const site = looksLikeWebsite(q);
+  const usable = libs.filter((l) => site || l !== "google_ads");
+  const go = (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    start(async () => {
+      const r = await checkCompetitor(q, usable);
+      if (!r.ok) { setMsg(r.message); return; }
+      wakeScanner();
+      router.push(`/competitors?w=${encodeURIComponent(r.id ?? "")}`);
+      router.refresh();
+    });
+  };
+  return (
+    <form onSubmit={go} className="az-search">
+      <div className="az-search-row">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A competitor's company name (Rofhaus) or website (lampy.pl)" aria-label="Company name or website" maxLength={60} autoFocus />
+        <span className={`mr-kind${typed ? " on" : ""}`} aria-live="polite">{!typed ? "" : site ? "Website" : "Company name"}</span>
+        <button className="btn" disabled={pending || !typed || !usable.length}>{pending ? "Queuing…" : "Find their ads"}</button>
+      </div>
+      <div className="az-search-opts">
+        <span className="muted">Look up on:</span>
+        {LIBRARIES.map((m) => {
+          const off = typed && !site && m.id === "google_ads";
+          return <label key={m.id} className="az-check" title={off ? "Google's ad library only searches by website" : undefined}><input type="checkbox" checked={libs.includes(m.id) && !off} disabled={off} onChange={(e) => toggleLib(m.id, e.target.checked)} />{m.label}{off ? " (needs the website)" : ""}</label>;
+        })}
+      </div>
       {msg && <p className="flash flash-err" role="alert">{msg}</p>}
     </form>
   );
@@ -201,17 +236,4 @@ export function RemoveBrand({ brand }: { brand: string }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   return <button type="button" className="az-x" aria-label={`Stop watching ${brand}`} disabled={pending} onClick={() => start(async () => { await removeBrand(brand); router.refresh(); })}>×</button>;
-}
-
-/** Queues the follow-up competitor check for a keyword (it opens scanner tabs, so it only runs when pressed). */
-export function CheckAdsButton({ keyword, kind, label }: { keyword: string; kind: "google" | "tiktok"; label: string }) {
-  const [pending, start] = useTransition();
-  const [note, setNote] = useState<string | null>(null);
-  const router = useRouter();
-  return (
-    <span className="inline-actions">
-      <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => start(async () => { const r = await checkCompetitorAds(keyword, kind); setNote(r.message ?? null); if (r.ok) { wakeScanner(); router.refresh(); } })}>{pending ? "Queuing…" : label}</button>
-      {note && <small className="muted" role="status">{note}</small>}
-    </span>
-  );
 }

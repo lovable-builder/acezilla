@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { metaAdvertisers, buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
+import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
@@ -9,9 +9,8 @@ import { fetchDemand, likeExact, loadKeywordMarket, normKeyword } from "@/lib/ex
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
-import { queueTikTokFollowUp, queueTransparency } from "@/lib/scan-followups";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
-import { asDomain, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
+import { asDomain, looksLikeWebsite, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
 
 /** With TikTok API keys set, TikTok scans are answered on the server right after the response instead of waiting for Chrome. */
 const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
@@ -52,8 +51,8 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
     if (error) throw new Error(error.message);
     const pick = SCAN_MARKETS.filter((m) => markets.includes(m));
     if (pick.length) {
-      const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
-      const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+      const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
+      const busy = new Set((waiting ?? []).filter((w) => !w.competitor).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
       const rows = pick.filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: workspace.id, category_id: null, keyword, marketplace }));
       if (rows.length && (waiting ?? []).length < 40) { await admin.from("scan_request").insert(rows); tiktokNow(workspace.id, rows); }
     }
@@ -98,9 +97,9 @@ export async function deleteCheck(id: string, alsoScans: boolean): Promise<R> {
 }
 
 async function deleteKeywordScans(admin: ReturnType<typeof createAdminClient>, ws: string, keyword: string, marketplace: string | null) {
-  let snaps = admin.from("market_snapshot").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
+  let snaps = admin.from("market_snapshot").delete().eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword));
   // Running scans go too: when the scanner later sends their result, the request is gone and the result is refused.
-  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).ilike("keyword", likeExact(keyword));
+  let reqs = admin.from("scan_request").delete().eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword));
   if (marketplace) { snaps = snaps.eq("marketplace", marketplace); reqs = reqs.eq("marketplace", marketplace); }
   const [a, b] = await Promise.all([snaps, reqs]);
   if (a.error) throw new Error(a.error.message);
@@ -155,9 +154,9 @@ export async function rescanKeyword(rawKeyword: string, markets: string[]): Prom
     const pick = SCAN_MARKETS.filter((m) => markets.includes(m));
     if (keyword.length < 2 || !pick.length) return { ok: false, message: "Nothing to scan." };
     const admin = createAdminClient();
-    const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
+    const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
     if ((waiting ?? []).length >= 40) return { ok: false, message: "40 scans are already waiting. Let the scanner catch up first." };
-    const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+    const busy = new Set((waiting ?? []).filter((w) => !w.competitor).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
     const rows = pick.filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: workspace.id, category_id: null, keyword, marketplace }));
     if (rows.length) { await admin.from("scan_request").insert(rows); tiktokNow(workspace.id, rows); }
     revalidatePath("/trends/explore");
@@ -198,31 +197,36 @@ export async function deleteChecks(target: { ids: string[] } | { untracked: true
 }
 
 const MAX_WAITING = 40;
-async function queueRows(ws: string, rows: { keyword: string; marketplace: string; category_id: string | null }[]): Promise<{ queued: number; full: boolean }> {
+/** Queues scans, skipping the ones already waiting. A row with `competitor` is a competitor lookup; without, a keyword scan. */
+async function queueRows(ws: string, rows: { keyword: string; marketplace: string; category_id: string | null; competitor?: string | null }[]): Promise<{ queued: number; full: boolean }> {
   const admin = createAdminClient();
-  const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace").eq("workspace_id", ws).in("status", ["pending", "claimed"]);
-  const busy = new Set((waiting ?? []).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
+  const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", ws).in("status", ["pending", "claimed"]);
+  const key = (m: string, k: string, c: string | null | undefined) => `${m}|${k.toLowerCase()}|${c ?? ""}`;
+  const busy = new Set((waiting ?? []).map((w) => key(String(w.marketplace), String(w.keyword), w.competitor as string | null)));
   const room = Math.max(0, MAX_WAITING - (waiting ?? []).length);
-  const fresh = rows.filter((r) => !busy.has(`${r.marketplace}|${r.keyword.toLowerCase()}`)).slice(0, room).map((r) => ({ ...r, workspace_id: ws }));
+  const fresh = rows.filter((r) => !busy.has(key(r.marketplace, r.keyword, r.competitor))).slice(0, room).map((r) => ({ ...r, workspace_id: ws }));
   if (fresh.length) { const { error } = await admin.from("scan_request").insert(fresh); if (error) throw new Error(error.message); tiktokNow(ws, fresh); }
   return { queued: fresh.length, full: room < rows.length };
 }
 
 /**
- * A competitor looked up by website, no keyword needed: Google Ads Transparency by domain, the Meta Ad Library for ads that
- * mention the website, the TikTok Ad Library by the brand name in the domain.
+ * Competitor search, separate from Market research: a company name or a website. A website is looked up on Google Ads
+ * Transparency (by domain), the Meta Ad Library (ads that mention the website) and the TikTok Ad Library (the brand in the
+ * domain). A company name is looked up on Meta and TikTok by that name; Google's library only searches by website.
  */
-export async function checkWebsite(raw: string, libraries: string[]): Promise<R> {
+export async function checkCompetitor(raw: string, libraries: string[]): Promise<R> {
   try {
     const { workspace } = await requireWriter();
-    const domain = asDomain(raw);
-    if (!domain) return { ok: false, message: "Type a website like lampy.pl." };
-    const libs = WEBSITE_LIBRARIES.filter((l) => libraries.includes(l));
-    if (!libs.length) return { ok: false, message: "Tick at least one ad library." };
-    await queueRows(workspace.id, libs.map((l: WebsiteLibrary) => ({ keyword: termFor(l, domain), marketplace: l, category_id: null })));
-    revalidatePath("/trends/explore");
-    return { ok: true, id: domain };
-  } catch (e) { return fail(e, "Could not look up the website"); }
+    const typed = raw.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (typed.length < 2) return { ok: false, message: "Type a company name or a website." };
+    const domain = looksLikeWebsite(typed) ? asDomain(typed) : null;
+    const libs = WEBSITE_LIBRARIES.filter((l) => libraries.includes(l) && (domain || l !== "google_ads"));
+    if (!libs.length) return { ok: false, message: domain ? "Tick at least one ad library." : "Google's ad library only searches by website. Tick Meta or TikTok, or type their website." };
+    const id = domain ?? typed.toLowerCase();
+    await queueRows(workspace.id, libs.map((l: WebsiteLibrary) => ({ keyword: domain ? termFor(l, domain) : normKeyword(typed), marketplace: l, category_id: null, competitor: id })));
+    revalidatePath("/competitors");
+    return { ok: true, id };
+  } catch (e) { return fail(e, "Could not look up the competitor"); }
 }
 
 /** Queues every niche keyword on every source it has not been scanned on in the last 14 days. */
@@ -283,22 +287,4 @@ export async function scanBrands(): Promise<R> {
     revalidatePath("/trends/explore");
     return { ok: true, message: r.queued ? `${r.queued} checks queued.` : "Those checks are already waiting." };
   } catch (e) { return fail(e, "Could not queue the brand checks"); }
-}
-
-/**
- * On request only: look up a keyword's competitors elsewhere. "google" checks the shops bidding on it in Google search on
- * Google Ads Transparency (marketplaces left out, at most 8); "tiktok" checks its Meta advertisers in TikTok's ad library (at most 6).
- */
-export async function checkCompetitorAds(rawKeyword: string, kind: "google" | "tiktok"): Promise<R> {
-  try {
-    const { workspace } = await requireWriter();
-    const keyword = normKeyword(rawKeyword);
-    const admin = createAdminClient();
-    const { data: snap } = await admin.from("market_snapshot").select("offers").eq("workspace_id", workspace.id).eq("marketplace", kind === "google" ? "google_search" : "meta_ads").ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(1).maybeSingle();
-    const offers = ((snap?.offers as { id: string; name?: string }[] | null) ?? []);
-    if (!snap) return { ok: false, message: kind === "google" ? "Scan Google search ads for this keyword first." : "Scan Meta ads for this keyword first." };
-    const n = kind === "google" ? await queueTransparency(admin, workspace.id, null, offers.map((o) => o.id)) : await queueTikTokFollowUp(admin, workspace.id, null, metaAdvertisers(offers as never));
-    revalidatePath("/trends/explore");
-    return { ok: true, message: n ? `${n} shop${n === 1 ? "" : "s"} queued for the scanner.` : "Nothing new to check: those shops were checked in the last 14 days, are already waiting, or are marketplaces." };
-  } catch (e) { return fail(e, "Could not queue the check"); }
 }

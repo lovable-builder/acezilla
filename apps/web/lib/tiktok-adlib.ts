@@ -26,7 +26,7 @@ const daysSince = (iso: string | null) => (iso ? Math.max(1, Math.round((Date.no
  */
 export async function runTikTokApiScans(admin: SupabaseClient, ws: string, limit = 10): Promise<{ done: number; failed: number }> {
   if (!tiktokApiReady()) return { done: 0, failed: 0 };
-  const { data: queue } = await admin.from("scan_request").select("id,keyword,category_id").eq("workspace_id", ws).eq("marketplace", "tiktok_ads").eq("status", "pending").order("created_at").limit(limit);
+  const { data: queue } = await admin.from("scan_request").select("id,keyword,category_id,competitor").eq("workspace_id", ws).eq("marketplace", "tiktok_ads").eq("status", "pending").order("created_at").limit(limit);
   let done = 0; let failed = 0;
   for (const r of queue ?? []) {
     const now = new Date().toISOString();
@@ -35,15 +35,16 @@ export async function runTikTokApiScans(admin: SupabaseClient, ws: string, limit
     if (!got?.length) continue;
     try {
       const res = await searchAdlib(await token(), { term: tiktokTerm(String(r.keyword)), country: "PL", days: 90, limit: 50 });
-      // TikTok matches advertiser names only: keep the ads whose advertiser really matches the search.
-      const offers = res.ads.filter((a) => tiktokAdvertiserMatches(String(r.keyword), a.advertiser)).map((a) => ({
+      // A Market research keyword keeps every ad returned; a competitor lookup keeps only ads whose advertiser really matches.
+      const offers = res.ads.filter((a) => !r.competitor || tiktokAdvertiserMatches(String(r.keyword), a.advertiser)).map((a) => ({
         id: a.id, name: a.advertiser || "TikTok advertiser", price: null, sold: daysSince(a.firstShown), kind: null, reviews: null, sponsored: true,
         views: null, reach: a.reach, url: `https://library.tiktok.com/ads/detail/?ad_id=${a.id}`, image: null, rating: null, started: a.firstShown, active: a.active,
       }));
-      await admin.from("market_snapshot").insert({
-        workspace_id: ws, category_id: r.category_id, marketplace: "tiktok_ads", keyword: r.keyword, week: weekStart(new Date()),
+      const { error: saveError } = await admin.from("market_snapshot").insert({
+        workspace_id: ws, category_id: r.category_id, marketplace: "tiktok_ads", keyword: r.keyword, competitor: r.competitor ?? null, week: weekStart(new Date()),
         offer_total: offers.length === res.ads.length && res.hasMore ? Math.max(offers.length, 50) : offers.length, cards: offers.length, median_price: null, sponsored_share: offers.length ? 1 : null, offers,
       });
+      if (saveError) throw new TikTokAdlibError(`could not save: ${saveError.message}`, 500);
       await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", r.id);
       done++;
     } catch (e) {

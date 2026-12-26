@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }); }
   const admin = createAdminClient();
   const requestId = typeof body.requestId === "string" ? body.requestId : "";
-  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
+  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace,competitor").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
   if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
   if (request.status === "done") return NextResponse.json({ ok: true });
   // The scanner opened the page: the app shows it as "scanning now".
@@ -59,18 +59,15 @@ export async function POST(req: Request) {
       ...(typeof r.text === "string" && r.text ? { text: r.text.slice(0, 300) } : {}), ...(typeof r.site === "string" ? { site: r.site.slice(0, 40) } : {}), ...(typeof r.when === "string" ? { when: r.when.slice(0, 20) } : {}),
       ...(int(r.shops, 1e5) !== null ? { shops: int(r.shops, 1e5) } : {}), ...(typeof r.brand === "string" && r.brand ? { brand: r.brand.slice(0, 60) } : {}) }];
   });
-  // TikTok's ad library searches "advertiser name or keyword". A Market research keyword (it has a keyword check) is a
-  // keyword search: every ad TikTok returns counts, whoever the advertiser is. A competitor looked up by name (Check them on
-  // TikTok, brand scans) keeps only ads whose advertiser really matches; TikTok's total then becomes the count kept.
-  let isTikTok = request.marketplace === "tiktok_ads";
-  if (isTikTok) {
-    const { data: kc } = await admin.from("keyword_check").select("id").eq("workspace_id", ws).ilike("keyword", String(request.keyword).replace(/[\\%_]/g, (c) => `\\${c}`)).limit(1).maybeSingle();
-    if (kc) isTikTok = false;
-  }
+  // Every scan is either a Market research keyword (competitor is null) or a competitor lookup (the company name or website
+  // typed under Competitors). TikTok's ad library searches "advertiser name or keyword": for a keyword every ad TikTok returns
+  // counts, whoever the advertiser is; for a competitor only ads whose advertiser really matches are kept.
+  const competitor = typeof request.competitor === "string" && request.competitor ? request.competitor : null;
+  const isTikTok = request.marketplace === "tiktok_ads" && competitor !== null;
   // Meta's library search matches loose words, also ones it reads in images (store leaflets, unrelated services). For a
   // product keyword keep only ads whose text or advertiser really mentions it. Scanners older than 0.9.4 send no ad text:
   // those results are kept as they are.
-  const isMetaProduct = request.marketplace === "meta_ads" && !String(request.keyword).includes(".") && all.some((o) => "text" in o);
+  const isMetaProduct = request.marketplace === "meta_ads" && competitor === null && all.some((o) => "text" in o);
   const offers = isTikTok ? all.filter((o) => tiktokAdvertiserMatches(String(request.keyword), o.name))
     : isMetaProduct ? all.filter((o) => adMentions(String(request.keyword), `${o.name} ${"text" in o ? o.text : ""}`))
     : all;
@@ -92,12 +89,17 @@ export async function POST(req: Request) {
   }
   const prices = offers.map((o) => o.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
   const median = prices.length ? prices[Math.floor(prices.length / 2)]! : null;
-  await admin.from("market_snapshot").insert({
-    workspace_id: ws, category_id: request.category_id, marketplace: request.marketplace, keyword: request.keyword, week: weekStart(new Date()),
+  const { error: saveError } = await admin.from("market_snapshot").insert({
+    workspace_id: ws, category_id: request.category_id, marketplace: request.marketplace, keyword: request.keyword, competitor, week: weekStart(new Date()),
     offer_total: total, cards: offers.length, median_price: median, sponsored_share: offers.length ? Math.round((offers.filter((o) => o.sponsored).length / offers.length) * 100) / 100 : null, offers,
   });
+  // A result that could not be stored is a failed scan, never a "done" one with nothing behind it.
+  if (saveError) {
+    console.error("scan-result: could not save", request.marketplace, saveError.message);
+    await admin.from("scan_request").update({ status: "failed", error: `Could not save the result: ${saveError.message}`.slice(0, 200), completed_at: new Date().toISOString() }).eq("id", request.id);
+    return NextResponse.json({ ok: false, error: "Could not save" });
+  }
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
-  // Follow-up checks (the bidders' Google ads, the Meta advertisers on TikTok) are no longer queued here: they open many
-  // scanner tabs, so they run only when you press "Check their ads" on the keyword (lib/scan-followups.ts).
+  // Market research only searches the keyword. Competitors are looked up on their own, under Competitors.
   return NextResponse.json({ ok: true });
 }
