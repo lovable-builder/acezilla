@@ -105,7 +105,7 @@ export async function MerchantPanel({ supabase, workspaceId, today, spend, curre
                       const c = CHIP[l.match!.status], codes = [...new Set(l.match!.issues.map((i) => i.code))];
                       return (
                         <tr key={l.key}>
-                          <td style={{ textAlign: "left", maxWidth: 320, overflowWrap: "anywhere", whiteSpace: "normal" }}>{l.name}</td>
+                          <td style={{ textAlign: "left", minWidth: 200, maxWidth: 320, overflowWrap: "break-word", whiteSpace: "normal" }}>{l.name}</td>
                           <td style={{ textAlign: "left" }}><span className={`seo-chip seo-chip-${c[0]}`}>{c[1]}</span></td>
                           <td style={{ textAlign: "left", whiteSpace: "normal" }}>{codes.length ? codes.map(issueLabel).join(", ") : <span className="sub">Google gave no reason</span>}</td>
                           <td className="tabnum">{money(l.spend, currency)}</td>
@@ -135,7 +135,7 @@ export async function MerchantPanel({ supabase, workspaceId, today, spend, curre
                     const codes = [...new Set(p.issues.map((i) => i.code))];
                     return (
                       <tr key={p.productId}>
-                        <td style={{ textAlign: "left", maxWidth: 360, overflowWrap: "anywhere", whiteSpace: "normal" }}>{p.title}</td>
+                        <td style={{ textAlign: "left", minWidth: 200, maxWidth: 360, overflowWrap: "break-word", whiteSpace: "normal" }}>{p.title}</td>
                         <td style={{ textAlign: "left" }}><span className={`seo-chip seo-chip-${c[0]}`}>{c[1]}</span></td>
                         <td style={{ textAlign: "left", whiteSpace: "normal" }}>{codes.length ? codes.map(issueLabel).join(", ") : <span className="sub">Google gave no reason</span>}</td>
                       </tr>
@@ -161,7 +161,7 @@ export async function MerchantPanel({ supabase, workspaceId, today, spend, curre
                     <tbody>
                       {prices.overpriced.slice(0, 10).map((r) => (
                         <tr key={r.productId}>
-                          <td style={{ textAlign: "left", maxWidth: 360, overflowWrap: "anywhere", whiteSpace: "normal" }}>{r.title}</td>
+                          <td style={{ textAlign: "left", minWidth: 200, maxWidth: 360, overflowWrap: "break-word", whiteSpace: "normal" }}>{r.title}</td>
                           <td className="tabnum">{money(r.price, r.currency || currency)}</td>
                           <td className="tabnum">{money(r.benchmark, r.currency || currency)}</td>
                           <td className="tabnum" style={{ color: "var(--neg)" }}>+{(r.gap * 100).toFixed(0)}%</td>

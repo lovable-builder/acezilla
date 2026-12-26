@@ -70,7 +70,7 @@ export async function SearchWordsPanel({ supabase, workspaceId, siteId }: { supa
               <div className="kpi" key={label}>
                 <span className="eyebrow"><Term>{label}</Term></span>
                 <span className="tabnum" style={{ fontSize: 24, fontWeight: 600 }}>{value}</span>
-                <span className="mono tabnum" style={{ fontSize: 12, color: "var(--ink3)" }}>{sub}</span>
+                <span className="muted tabnum">{sub}</span>
               </div>
             ))}
           </div>
@@ -79,7 +79,7 @@ export async function SearchWordsPanel({ supabase, workspaceId, siteId }: { supa
               <table className="t">
                 <thead><tr><th style={{ textAlign: "left" }}><Term>Almost on page one</Term></th><th>Position</th><th>Views</th><th>Clicks</th></tr></thead>
                 <tbody>{close.map((r) => (
-                  <tr key={r.query}><td style={{ textAlign: "left", overflowWrap: "anywhere", whiteSpace: "normal" }}>{r.query}</td><td className="tabnum">{r.position.toFixed(1)}</td><td className="tabnum">{int(r.impressions)}</td><td className="tabnum">{int(r.clicks)}</td></tr>
+                  <tr key={r.query}><td style={{ textAlign: "left", minWidth: 160, overflowWrap: "anywhere", whiteSpace: "normal" }}>{r.query}</td><td className="tabnum">{r.position.toFixed(1)}</td><td className="tabnum">{int(r.impressions)}</td><td className="tabnum">{int(r.clicks)}</td></tr>
                 ))}</tbody>
               </table>
             </div>
@@ -89,7 +89,7 @@ export async function SearchWordsPanel({ supabase, workspaceId, siteId }: { supa
               <table className="t">
                 <thead><tr><th style={{ textAlign: "left" }}>Words that bring visitors</th><th>Clicks</th><th>Views</th><th>Position</th></tr></thead>
                 <tbody>{top.map((r) => (
-                  <tr key={r.query}><td style={{ textAlign: "left", overflowWrap: "anywhere", whiteSpace: "normal" }}>{r.query}</td><td className="tabnum">{int(r.clicks)}</td><td className="tabnum">{int(r.impressions)}</td><td className="tabnum">{r.position.toFixed(1)}</td></tr>
+                  <tr key={r.query}><td style={{ textAlign: "left", minWidth: 160, overflowWrap: "anywhere", whiteSpace: "normal" }}>{r.query}</td><td className="tabnum">{int(r.clicks)}</td><td className="tabnum">{int(r.impressions)}</td><td className="tabnum">{r.position.toFixed(1)}</td></tr>
                 ))}</tbody>
               </table>
             </div>

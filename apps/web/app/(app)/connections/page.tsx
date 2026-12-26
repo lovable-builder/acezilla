@@ -44,7 +44,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
   const storesOn = ["woocommerce", "allegro", "shopify"].filter((p) => conn(p));
   const LABEL: Record<string, string> = { meta: "Meta", google: "Google", tiktok: "TikTok", woocommerce: "WooCommerce", allegro: "Allegro", ga4: "Google Analytics", merchant: "Google Merchant Center", searchconsole: "Google Search Console", shopify: "Shopify" };
   const list = (ids: string[]) => ids.map((i) => LABEL[i]).join(", ");
-  const verdict = adsOn.length && storesOn.length ? { ok: true, text: `Real ROAS is on. ${list(adsOn)} spend is compared with orders from ${list(storesOn)}.` }
+  const verdict = adsOn.length && storesOn.length ? { ok: true, text: `${list(adsOn)} spend is compared with orders from ${list(storesOn)}.` }
     : adsOn.length ? { ok: false, text: `${list(adsOn)} connected. Add a store to see what your ads really earn.` }
     : storesOn.length ? { ok: false, text: `${list(storesOn)} connected. Add an ad platform to see spend and real ROAS.` }
     : { ok: false, text: "Connect one ad platform and one store. That is all it takes to see real ROAS." };

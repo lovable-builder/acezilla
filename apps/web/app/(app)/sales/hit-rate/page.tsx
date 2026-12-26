@@ -28,7 +28,7 @@ export default async function HitRate() {
           const h = hitRate(mine.map((r) => ({ predicted: r.predicted_direction as Direction, actual: r.actual_direction as Direction })), 4);
           const last = mine[0];
           return (
-            <div key={c.id} className="trend-row" style={{ gridTemplateColumns: "minmax(200px,1.6fr) 150px 150px 150px" }}>
+            <div key={c.id} className="trend-row hit-row">
               <div><h3>{c.name}</h3><small>{mine.length} call{mine.length === 1 ? "" : "s"} checked</small></div>
               <span>{last ? <><span className="muted">Predicted</span><br /><DirectionTag direction={last.predicted_direction as Direction} /></> : <span className="muted">—</span>}</span>
               <span>{last ? <><span className="muted">Actual</span><br /><DirectionTag direction={last.actual_direction as Direction} /></> : <span className="muted">—</span>}</span>

@@ -32,7 +32,7 @@ export default async function SeoPage({ searchParams }: { searchParams: Promise<
     <>
       <AutoRefresh active={anyRunning} />
       <div>
-        <div className="eyebrow">Analyze · SEO</div>
+        <div className="eyebrow">Growth · SEO &amp; AI search</div>
         <h1 className="page">Make your website easier to find</h1>
         <p className="sub">Add your website and acezilla audits it for search engines (SEO), AI search such as ChatGPT and Perplexity (GEO), and featured answers (AEO). You get plain-language findings and drafted fixes you can copy.</p>
       </div>

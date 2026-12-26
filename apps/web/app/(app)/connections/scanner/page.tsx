@@ -40,7 +40,7 @@ export default async function ScannerPage() {
       <header className="az-pagehead">
         <div>
           <div className="eyebrow"><Link href="/connections" className="link">Setup</Link> · Scanner</div>
-          <h1>Scanner</h1>
+          <h1 className="page">Scanner</h1>
           <p className="sub">The engine behind Market research. A Chrome extension reads Allegro, Amazon.pl, AliExpress, the Meta, Google and TikTok ad libraries and Google search ads in your own browser and sends the results here. Searching happens in <Link className="link" href="/trends/explore">Market research</Link>.</p>
         </div>
       </header>

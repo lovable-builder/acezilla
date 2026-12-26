@@ -166,6 +166,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           })}
         </section>
       )}
+      {rows.length > 150 && <p className="muted" style={{ margin: 0 }}>Showing the first 150 of <span className="tabnum">{rows.length}</span>. Pick a category or “Fits my shop only” above to see the rest.</p>}
       <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates count back from the usual peak: stock 6 weeks before, content 4 weeks, ads 3 weeks. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
     </>
   );

@@ -9,9 +9,11 @@ export function PeriodBar({ path, active, custom, compare }: { path: string; act
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
       <span className="eyebrow">Period</span>
-      {PRESETS.map((n) => (
-        <Link key={n} href={`${path}?days=${n}${cq}`} className={`nav-item${active === n ? " active" : ""}`} style={{ width: "fit-content", padding: "6px 12px" }}>{n} days</Link>
-      ))}
+      <div className="az-seg" role="group" aria-label="Period">
+        {PRESETS.map((n) => (
+          <Link key={n} href={`${path}?days=${n}${cq}`} className={active === n ? "on" : ""} aria-current={active === n ? "page" : undefined}>{n} days</Link>
+        ))}
+      </div>
       <form action={path} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
         {compare === false && <input type="hidden" name="compare" value="0" />}
         <input type="date" name="from" className="field" defaultValue={custom?.from} required aria-label="From" style={{ padding: "5px 8px" }} />

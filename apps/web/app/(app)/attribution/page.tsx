@@ -63,12 +63,12 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
   const noData = orders.length === 0 && !d && !profit;
   return (
     <>
-      <PeriodBar path="/attribution" active={period.days} custom={period.custom} />
       <div>
-        <div className="eyebrow">Analyze · {start} to {endDate}</div>
+        <div className="eyebrow">Growth · {start} to {endDate}</div>
         <h1 className="page">What your ads really earned</h1>
         <p className="sub">Ad platforms report their own results. This page checks them against the orders in your store, and shows what each Allegro offer earns after fees, ads and the cost of the goods.</p>
       </div>
+      <PeriodBar path="/attribution" active={period.days} custom={period.custom} />
       {sp.notice && <Card style={{ color: "var(--pos)" }}>{sp.notice}</Card>}
       {sp.error && <Card style={{ color: "var(--neg)" }}>{sp.error}</Card>}
       {noData && <Card>Nothing to analyse yet. Connect an ad account or your store on <Link href="/connections" style={{ color: "var(--accent-ink)" }}>Connections</Link>.</Card>}
@@ -85,14 +85,14 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
           )}
           <Card style={{ overflowX: "auto", padding: 0 }}>
             <table className="t tabnum" style={{ margin: 0 }}>
-              <thead><tr><th style={{ textAlign: "left" }}>Channel</th><th>Ad spend</th><th>Platform revenue</th><th><Term>Platform ROAS</Term></th><th>Store revenue</th><th><Term>Modeled ROAS</Term></th><th><Term>Over-claim</Term></th></tr></thead>
+              <thead><tr><th style={{ textAlign: "left" }}>Channel</th><th>Ad spend</th><th>Platform revenue</th><th>Store revenue</th><th><Term>Platform ROAS</Term></th><th><Term>Modeled ROAS</Term></th><th><Term>Over-claim</Term></th></tr></thead>
               <tbody>{attr.channels.map((c) => (
                 <tr key={c.platform}>
                   <td style={{ textAlign: "left" }}><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, marginRight: 8, background: PLATFORM[c.platform]?.color }} />{label(c.platform)}</td>
                   <td>{money(c.spend, cur)}</td>
                   <td>{c.platformRoas === null ? <span style={{ color: "var(--ink3)" }} title="This platform does not report revenue per ad">not reported</span> : money(c.platformRevenue, cur)}</td>
-                  <td style={{ color: "var(--ink3)" }}>{x(c.platformRoas)}</td>
                   <td>{money(c.storeRevenue, cur)} <span style={{ color: "var(--ink3)" }}>· {int(c.storeOrders)} orders</span></td>
+                  <td style={{ color: "var(--ink3)" }}>{x(c.platformRoas)}</td>
                   <td style={{ fontWeight: 600 }}>{x(c.storeRoas)}</td>
                   <td style={{ color: c.overclaim !== null && c.overclaim > 0.25 ? "var(--neg)" : "var(--ink3)" }}>{pct(c.overclaim)}</td>
                 </tr>
@@ -168,7 +168,7 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
               <tbody>
                 {wooData.rows.map((r) => (
                   <tr key={r.productId} style={{ opacity: r.units === 0 && r.ads === 0 ? 0.7 : 1 }}>
-                    <td style={{ textAlign: "left", maxWidth: 300, overflowWrap: "anywhere" }}>{r.name}{r.units === 0 && <span className="sub" style={{ marginLeft: 8, fontSize: 12 }}>no sales</span>}</td>
+                    <td style={{ textAlign: "left", minWidth: 200, maxWidth: 300, overflowWrap: "break-word" }}>{r.name}{r.units === 0 && <span className="sub" style={{ marginLeft: 8, fontSize: 12 }}>no sales</span>}</td>
                     <td>{int(r.units)}</td><td>{money(r.revenue, cur)}</td><td>{r.ads > 0 ? money(r.ads, cur) : "—"}</td>
                     <td>
                       <form action={saveOfferCost} style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
@@ -221,7 +221,7 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
               <tbody>
                 {profit.offers.filter((o) => o.units > 0).map((o) => (
                   <tr key={o.offerId}>
-                    <td style={{ textAlign: "left", maxWidth: 260, overflowWrap: "anywhere" }}>{o.name}{o.status === "loss" && <span className="seo-chip seo-chip-missing" style={{ marginLeft: 8 }}>Losing money</span>}{o.status === "thin" && <span className="seo-chip seo-chip-attention" style={{ marginLeft: 8 }}>Thin margin</span>}</td>
+                    <td style={{ textAlign: "left", minWidth: 200, maxWidth: 260, overflowWrap: "break-word" }}>{o.name}{o.status === "loss" && <span className="seo-chip seo-chip-missing" style={{ marginLeft: 8 }}>Losing money</span>}{o.status === "thin" && <span className="seo-chip seo-chip-attention" style={{ marginLeft: 8 }}>Thin margin</span>}</td>
                     <td>{int(o.units)}</td><td>{money(o.revenue, cur)}</td><td title={o.shared > 0 ? `Includes ${money(o.shared, cur)} of shared costs (campaign charges, delivery, subscription), split across offers by sales or units` : undefined}>{money(o.fees, cur)}</td><td title={o.shared > 0 ? "Includes campaign ad charges Allegro does not tie to one offer, split equally across the offers that sold" : undefined}>{money(o.ads, cur)}</td>
                     <td>{pct(o.acos, 1)}</td>
                     <td>
@@ -249,7 +249,7 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
                   <tbody>
                     {profit.offers.filter((o) => o.units === 0).sort((x, y) => y.ads + y.fees - (x.ads + x.fees)).map((o) => (
                       <tr key={o.offerId}>
-                        <td style={{ textAlign: "left", maxWidth: 360, overflowWrap: "anywhere" }}>{/^Offer [0-9a-f-]{20,}$/i.test(o.name) ? `Unnamed offer ending ${o.offerId.slice(-6)}` : o.name}</td>
+                        <td style={{ textAlign: "left", minWidth: 200, maxWidth: 360, overflowWrap: "break-word" }}>{/^Offer [0-9a-f-]{20,}$/i.test(o.name) ? `Unnamed offer ending ${o.offerId.slice(-6)}` : o.name}</td>
                         <td>{money(o.ads, cur)}</td><td>{money(o.fees, cur)}</td>
                       </tr>
                     ))}
@@ -266,7 +266,7 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
                 <thead><tr><th style={{ textAlign: "left" }}>Offer</th><th>Units sold</th><th>Ad clicks</th><th>Sold through ads</th><th>Organic</th><th>Ads share</th><th>Sales per click</th><th>Ad cost per sale</th></tr></thead>
                 <tbody>{profit.offers.filter((o) => o.paid).map((o) => (
                   <tr key={o.offerId}>
-                    <td style={{ textAlign: "left", maxWidth: 260, overflowWrap: "anywhere" }}>{o.name}</td>
+                    <td style={{ textAlign: "left", minWidth: 200, maxWidth: 260, overflowWrap: "break-word" }}>{o.name}</td>
                     <td>{int(o.units)}</td><td>{int(o.paid!.clicks)}</td><td>{o.paid!.adUnits.toLocaleString("en-US", { maximumFractionDigits: 1 })}</td>
                     <td style={{ fontWeight: 600 }}>{o.paid!.organicUnits.toLocaleString("en-US", { maximumFractionDigits: 1 })}</td>
                     <td>{pct(o.paid!.adShare)}</td><td>{pct(o.paid!.adConversion, 1)}</td><td>{o.paid!.costPerAdSale === null ? "—" : money(o.paid!.costPerAdSale, cur)}</td>

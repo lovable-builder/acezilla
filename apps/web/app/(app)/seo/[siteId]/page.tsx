@@ -148,7 +148,7 @@ export default async function SiteReport({ params, searchParams }: { params: Pro
               <tbody>
                 {shownPages.map(({ p, issues }) => (
                   <tr key={p.url}>
-                    <td style={{ textAlign: "left", maxWidth: 260, overflowWrap: "anywhere" }}><span className="seo-page-url mono" title={`${new URL(p.url).pathname}${new URL(p.url).search}`} style={{ fontSize: 12 }}>{new URL(p.url).pathname}{new URL(p.url).search}</span>{p.title && <div className="seo-page-title" title={p.title} style={{ fontSize: 12, color: "var(--ink3)" }}>{p.title}</div>}</td>
+                    <td style={{ textAlign: "left", minWidth: 160, maxWidth: 260, overflowWrap: "anywhere" }}><span className="seo-page-url mono" title={`${new URL(p.url).pathname}${new URL(p.url).search}`} style={{ fontSize: 12 }}>{new URL(p.url).pathname}{new URL(p.url).search}</span>{p.title && <div className="seo-page-title" title={p.title} style={{ fontSize: 12, color: "var(--ink3)" }}>{p.title}</div>}</td>
                     <td className="tabnum">{p.titleLen || "–"}</td>
                     <td className="tabnum">{p.metaDescriptionLen || "–"}</td>
                     <td className="tabnum">{p.h1.length}</td>
@@ -173,7 +173,7 @@ export default async function SiteReport({ params, searchParams }: { params: Pro
                 <div><b>{report.broken.length} broken</b> of {report.linksChecked} internal links checked.</div>
                 <table className="t seo-table-links" style={{ margin: 0 }}>
                   <thead><tr><th style={{ textAlign: "left" }}>Broken link</th><th style={{ width: 110 }}>Answer</th><th style={{ textAlign: "left" }}>Linked from</th></tr></thead>
-                  <tbody>{report.broken.map((b) => <tr key={b.url}><td style={{ textAlign: "left", overflowWrap: "anywhere" }} className="mono">{new URL(b.url).pathname}</td><td className="tabnum">{b.status ?? "No response"}</td><td style={{ textAlign: "left" }} className="mono">{b.from.join(", ") || "–"}</td></tr>)}</tbody>
+                  <tbody>{report.broken.map((b) => <tr key={b.url}><td style={{ textAlign: "left", minWidth: 160, overflowWrap: "anywhere" }} className="mono">{new URL(b.url).pathname}</td><td className="tabnum">{b.status ?? "No response"}</td><td style={{ textAlign: "left" }} className="mono">{b.from.join(", ") || "–"}</td></tr>)}</tbody>
                 </table>
               </>
             )}

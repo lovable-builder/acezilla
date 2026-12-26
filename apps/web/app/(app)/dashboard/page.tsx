@@ -111,7 +111,7 @@ export default async function Overview() {
               {seo.map((s) => (
                 <Link key={s.id} href={`/seo/${s.id}`} className="az-row az-row-seo">
                   <div className="az-row-main"><b>{s.host}</b><small className="muted">SEO · GEO · AEO</small></div>
-                  {(["seo", "geo", "aeo"] as const).map((k) => <span key={k} className={`az-score ${s.scores![k] >= 70 ? "good" : s.scores![k] >= 45 ? "mid" : "low"}`}>{s.scores![k]}</span>)}
+                  {(["seo", "geo", "aeo"] as const).map((k) => <span key={k} title={`${k.toUpperCase()} score, out of 100`} className={`az-score ${s.scores![k] >= 70 ? "good" : s.scores![k] >= 45 ? "mid" : "low"}`}>{s.scores![k]}</span>)}
                 </Link>
               ))}
             </div>

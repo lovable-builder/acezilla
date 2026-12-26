@@ -419,7 +419,7 @@ a:focus-visible, button:focus-visible, .nav-item:focus-visible, .link:focus-visi
 
 .panel { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; }
 .panel h3 { margin: 0; font-size: 16px; font-weight: 800; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
 .rowline { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .rowline:first-of-type { border-top: 0; }
 .draft { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
@@ -576,7 +576,7 @@ h1.page { margin: 0; font-size: 26px; font-weight: 650; letter-spacing: -0.025em
 .az-badge-warn { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: color-mix(in oklab, var(--warn) 14%, var(--surface)); color: var(--warn); }
 
 /* ---- KPIs ---- */
-.az-kpis, .stat-row, .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.az-kpis, .stat-row, .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
 .az-kpi, .stat { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .az-kpi > span, .stat > span:first-child { font-size: 12.5px; color: var(--ink3); font-weight: 500; }
 .az-kpi > b, .stat b { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; }
@@ -745,11 +745,12 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mp-c5 { background: color-mix(in oklab, var(--warn) 50%, var(--accent)); }
 .mp-cr { background: var(--ink3); }
 .mp-notes { margin: 0; padding-left: 18px; font-size: 13px; color: var(--ink2); display: flex; flex-direction: column; gap: 4px; }
-.mp-camps { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin: 6px 0 8px; }
+.mp-camps { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; margin: 6px 0 8px; }
 .mp-camp { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .mp-camp header { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: baseline; }
 .mp-camp header .eyebrow { grid-column: 1 / -1; }
 .mp-camp h4 { margin: 0; font-size: 15px; }
+.mp-camp { min-width: 0; } .mp-camp code, .mp-camp dd { overflow-wrap: anywhere; }
 .mp-camp header b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mp-camp p { margin: 0; font-size: 13px; }
 .mp-camp dl { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; margin: 0; font-size: 13px; }
@@ -856,7 +857,7 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .mp-cov-head { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
 .mp-warn { color: var(--warn); }
 .mp-lead { margin: 0; font-size: 13px; }
-.mp-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.mp-qs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .mp-q { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 12px 14px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mp-q legend { font-weight: 600; font-size: 14px; color: var(--ink); padding: 0 4px; margin-left: -4px; display: flex; align-items: center; gap: 8px; }
 .mp-qn { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--bg); font-size: 11.5px; font-weight: 700; flex: none; }
@@ -898,6 +899,13 @@ table.t tbody tr:hover td { background: var(--surface2); }
 
 /* Sales rows: five columns on a desktop; on a phone the niche on top, the two weeks side by side, then the change. */
 .trend-row.sales-row { grid-template-columns: minmax(200px, 1.6fr) 150px 150px 120px 140px; }
+/* Hit rate rows: niche, predicted, actual, hit rate. On a phone the niche on top, the three figures underneath. */
+.trend-row.hit-row { grid-template-columns: minmax(200px, 1.6fr) 150px 150px 150px; }
+@media (max-width: 900px) {
+  .trend-row.hit-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+  .trend-row.hit-row > :first-child { grid-column: 1 / -1; }
+  .trend-row.hit-row > :nth-child(n+4) { display: block; text-align: right; }
+}
 @media (max-width: 900px) {
   .trend-row.sales-row { grid-template-columns: 1fr 1fr; }
   .trend-row.sales-row > :first-child { grid-column: 1 / -1; }
@@ -1120,3 +1128,53 @@ a.az-hchip { padding: 4px 12px; color: var(--ink); }
 .rd-theme { margin-bottom: 10px; font-size: 13.5px; }
 .rd-theme p { margin: 2px 0; color: var(--ink2); line-height: 1.45; }
 @media (max-width: 900px) { .rd-dash, .rd-an-grid, .rd-brief-grid { grid-template-columns: 1fr; } }
+
+/* =====================================================================================================================
+   Phone pass (390 px): two KPI tiles per row, readable row names, no clipped controls.
+   ===================================================================================================================== */
+@media (max-width: 560px) {
+  .az-kpis, .stat-row, .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .az-kpi, .stat, .kpi { padding: 12px 14px; min-width: 0; }
+  .kpi > .tabnum:not(.mono) { font-size: 20px !important; }
+  .az-kpi > b, .stat b { font-size: 20px; overflow-wrap: break-word; }
+  .az-kpi-chart, .stat.verdict { grid-column: 1 / -1; }
+  .az-kpi-chart svg { max-width: 100%; }
+  /* Trend rows: score, name, direction; the sparkline is dropped so the niche name has room. */
+  .az-row:not(.az-row-seo) { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; }
+  .az-row:not(.az-row-seo) > :nth-child(4) { display: none; }
+  .az-row-main b { white-space: normal; overflow-wrap: anywhere; }
+  .az-row-seo { grid-template-columns: minmax(0, 1fr) repeat(3, 40px); gap: 8px; }
+  .card { padding: 16px; }
+  .az .content { gap: 16px; }
+}
+@media (max-width: 560px) {
+  /* Search boxes: the button drops under the input so the placeholder and the typed keyword stay readable. */
+  .az-search { padding: 14px; }
+  .az-search-row { flex-wrap: wrap; padding: 6px 6px 6px 12px; row-gap: 6px; }
+  .az-search-row input { flex: 1 1 calc(100% - 40px); }
+  .az-search-row > .btn { flex: 1 1 100%; justify-content: center; min-height: 40px; }
+  /* iPhone zooms the page into any field under 16 px; keep fields at 16 px on phones. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .field { font-size: 16px !important; }
+  .wz-field input { font-size: 18px !important; }
+  .bs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bs-grid select, .bs-grid input, .rd-filters select, .mp-form input, .mp-form select { height: 40px; }
+  .btn, .btn-sm { min-height: 38px; }
+}
+@media (max-width: 560px) {
+  /* Segmented tabs scroll sideways on one line instead of wrapping into a block; taller tap targets. */
+  .az-seg { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .az-seg::-webkit-scrollbar { display: none; }
+  .az-seg a { flex: none; white-space: nowrap; padding: 8px 12px; }
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs a { flex: none; white-space: nowrap; padding: 10px 12px; }
+}
+/* SEO site cards lay out in a row (name, scores, button) and wrap; the generic .card column rule made the name block 220 px tall. */
+.card.seo-site { flex-direction: row; align-items: center; }
+/* Plain lists inside pages get their bullets back (the CSS reset removes them, so items ran together). */
+.az main ul:not([class]), .mp-notes, .mp-why, .rd-plain, .rd-an-grid ul { list-style: disc; }
+.az main ol:not([class]), .mp-phases { list-style: decimal; }
+@media (max-width: 560px) { .mb-sec { padding: 12px; } .mb-form { gap: 12px; } }
+/* Warning text: the amber is too light for small text on white (about 3:1), so text uses a darker mix in light mode. */
+:root { --warn-ink: color-mix(in oklab, var(--warn) 68%, var(--ink)); }
+[data-theme="dark"] { --warn-ink: var(--warn); }
+p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-mid, .az-score.mid, .prio-medium, .rd-spike, .rd-when-late, .mp-q small.mp-ask { color: var(--warn-ink); }
