@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ALERT_LEVELS, RADAR_CATEGORIES, categoryHeat, parseRadarAnalysis, parseRadarBrief, radarTiming, type RadarLevel } from "@acezilla/models";
+import { ALERT_LEVELS, RADAR_CATEGORIES, categoryHeat, parseRadarAnalysis, parseRadarBrief, radarTiming, trackRecord, type ForecastStats, type RadarLevel } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
-import { AnalysisBlock, BriefBody, CAT, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
+import { AnalysisBlock, BriefBody, CAT, ForecastChart, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { Sparkline } from "@/components/trends/marks";
 import { AnalyseButton, BriefButton, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
 
@@ -21,11 +21,13 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const canWrite = true; // actions check the role again (requireWriter)
-  const [{ data }, { data: briefRow }] = await Promise.all([
+  const [{ data }, { data: briefRow }, { data: modelRow }] = await Promise.all([
     supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape,analysis,analysis_at,updated_at")
       .eq("workspace_id", current.id).order("rank", { ascending: false }).limit(800),
     supabase.from("radar_brief").select("brief,created_at").eq("workspace_id", current.id).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("radar_model").select("stats").eq("workspace_id", current.id).maybeSingle(),
   ]);
+  const record = trackRecord((modelRow?.stats as ForecastStats | null) ?? null);
   const today = new Date().toISOString().slice(0, 10);
   const all = (data ?? []) as (RadarRow & { updated_at: string })[];
   const lastRun = all.reduce<string | null>((m, r) => (!m || r.updated_at > m ? r.updated_at : m), null);
@@ -43,7 +45,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
     .filter((r) => r.level !== "quiet" && r.level !== "cooling")
     .map((r) => ({ r, t: timing.get(r.term)! }))
     .filter(({ t }) => (t.kind === "upcoming" || t.kind === "now") && t.stockBy && t.stockBy <= horizon)
-    .sort((a, b) => (a.t.stockBy! < b.t.stockBy! ? -1 : a.t.stockBy! > b.t.stockBy! ? 1 : Number(b.r.fits) - Number(a.r.fits)))
+    .sort((a, b) => { const ka = a.t.orderBy ?? a.t.stockBy!, kb = b.t.orderBy ?? b.t.stockBy!; return ka < kb ? -1 : ka > kb ? 1 : Number(b.r.fits) - Number(a.r.fits); })
     .slice(0, 8);
   const categories = [...new Set(products.map((r) => r.product_category).filter((c): c is string => !!c))].sort();
 
@@ -104,13 +106,13 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
             <HeatBars rows={heat} hrefFor={(c) => href({ cat: c, v: "all" })} />
           </section>
           <section className="card">
-            <div className="az-card-head"><h3>Prepare now</h3><small className="muted">stock dates in the next 4 months</small></div>
+            <div className="az-card-head"><h3>Prepare now</h3><small className="muted">{record ? `forecast checked on ${record.weeks} real weeks: typical miss ±${record.missPct}%, ${Math.round(record.inside * 100)}% inside the band` : "dates from each find's own forecast"}</small></div>
             {prepare.length ? (
               <ol className="rd-prep">
                 {prepare.map(({ r, t }) => (
                   <li key={r.term}>
-                    <span className="rd-prep-date tabnum">{fmtDay(t.stockBy)}</span>
-                    <span className="rd-prep-what"><b>{r.term}</b>{r.en && r.en.toLowerCase() !== r.term ? <span className="muted"> · {r.en}</span> : null}<br /><small className="muted">{t.kind === "now" ? "rising now: test with local stock" : `peak ${fmtDay(t.peak)} · content from ${fmtDay(t.contentFrom)} · ads from ${fmtDay(t.adsFrom)}`}</small></span>
+                    <span className="rd-prep-date tabnum">{fmtDay(t.orderBy ?? t.stockBy)}<small className="muted">{t.orderBy ? "order by" : "stock by"}</small></span>
+                    <span className="rd-prep-what"><b>{r.term}</b>{r.en && r.en.toLowerCase() !== r.term ? <span className="muted"> · {r.en}</span> : null}<br /><small className="muted">{t.kind === "now" ? `rising now: test with local stock${t.peak ? ` · top around ${fmtDay(t.peak)}` : ""}` : `${t.riseFrom ? `rises from ${fmtDay(t.riseFrom)} · ` : ""}peak ${fmtDay(t.peak)}${t.liftPct ? ` (+${t.liftPct}%)` : ""} · stock by ${fmtDay(t.stockBy)} · ads from ${fmtDay(t.adsFrom)}`}</small></span>
                     {r.fits && <span className="tag rd-fit">Fits</span>}
                   </li>
                 ))}
@@ -155,7 +157,8 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
                   {analysis && <AnalysisBlock a={analysis} at={r.analysis_at ?? null} />}
                 </div>
                 <div className="rd-chart">
-                  {r.shape?.points?.length ? <><Sparkline points={r.shape.points} width={160} height={44} /><small className="muted">Google interest, last 12 months</small></> : <small className="muted">{r.product ? "history is read on the next run" : ""}</small>}
+                  {r.shape?.forecast && r.shape.points?.length ? <><ForecastChart points={r.shape.points} f={r.shape.forecast} width={180} height={48} /><small className="muted">last 12 months · forecast next 12 (shaded: 8 in 10 chance)</small></>
+                    : r.shape?.points?.length ? <><Sparkline points={r.shape.points} width={160} height={44} /><small className="muted">Google interest, last 12 months</small></> : <small className="muted">{r.product ? "history is read on the next run" : ""}</small>}
                 </div>
                 <div className="rd-num">
                   <b className="tabnum pos">{growthText(r)}</b>
@@ -174,7 +177,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           <Link className="btn btn-ghost" href={href({ n: String(shown + PAGE) })} scroll={false}>Show {Math.min(PAGE, rows.length - shown)} more</Link>
         </div>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates count back from the usual peak: stock 6 weeks before, content 4 weeks, ads 3 weeks. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates come from each find's own forecast: a model fitted on its 5 years of Google interest that knows the season, Polish shopping days (Easter and Black Friday on their real dates, Christmas, Mother's Day, Communions, back to school, All Saints'), how warm or cold weeks moved it, and its recent trend. Every time a find is read again, the earlier forecast is scored against what happened and the model corrects its bias and band. Stock in a week before demand starts rising, imported stock ordered 6 weeks before that, content 3 weeks ahead, ads from the week before. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
     </>
   );
 }

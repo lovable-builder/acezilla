@@ -4,12 +4,17 @@
  */
 import { DATA_RULES, cleanLine, dataBlock } from "./ai";
 import type { RiseShape } from "./radar";
+import type { RadarForecast } from "./radar-forecast";
 
 /** Lead times before a peak: imported stock needs about 6 weeks, content 4 weeks to build reach, ads 3 weeks to learn. */
 export const LEAD_WEEKS = { stock: 6, content: 4, ads: 3 } as const;
 
 export type TimingKind = "now" | "upcoming" | "late" | "fading" | "unknown";
-export interface RadarTiming { kind: TimingKind; peak: string | null; stockBy: string | null; contentFrom: string | null; adsFrom: string | null; note: string }
+export interface RadarTiming {
+  kind: TimingKind; peak: string | null; stockBy: string | null; contentFrom: string | null; adsFrom: string | null; note: string;
+  /** From the forecast model: when to order imported stock, when demand starts climbing, how high it goes, and why. */
+  orderBy?: string | null; riseFrom?: string | null; liftPct?: number | null; drivers?: string[]; confidence?: RadarForecast["confidence"]; model?: boolean;
+}
 
 const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const MONTH = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -27,6 +32,7 @@ export function nextPeak(peakMonth: number, today: string): string {
  * than the stock lead is "late" (sell what is in stock, prepare for next year); cooling: fading.
  */
 export function radarTiming(shape: RiseShape | null, today: string): RadarTiming {
+  if (shape?.forecast && shape.kind !== "cooling") return forecastTiming(shape.forecast, shape.kind, today);
   if (shape?.kind === "cooling") return { kind: "fading", peak: null, stockBy: null, contentFrom: null, adsFrom: null, note: "Already falling back from its peak. Only sell it from stock you already have." };
   const seasonal = shape?.kind === "seasonal" || (shape?.peakMonth && (shape.vsNormal ?? 0) < 1.5);
   if (seasonal && shape?.peakMonth) {
@@ -163,4 +169,42 @@ export function parseRadarBrief(raw: unknown): RadarBrief | null {
     content: arr(o.content).map((t) => ({ when: cleanLine(t.when, 60), idea: cleanLine(t.idea, 240) })).filter((t) => t.idea).slice(0, 6),
     watchOut: list(o.watchOut, 3, 240),
   };
+}
+
+const fmt = (d: string) => { const x = new Date(`${d}T00:00:00Z`); return `${x.getUTCDate()} ${MONTH[x.getUTCMonth() + 1]!.slice(0, 3)}`; };
+
+/**
+ * Dates from the forecast model, per term: demand starts climbing in the rise week, so stock must be in by the week
+ * before, imported stock ordered 6 weeks before that, content posted 3 weeks ahead to build reach, ads from the week before.
+ */
+export function forecastTiming(f: RadarForecast, kind: RiseShape["kind"], today: string): RadarTiming {
+  const base = { model: true as const, drivers: f.drivers, confidence: f.confidence, liftPct: f.liftPct };
+  const late = (d: string) => (d < today ? today : d);
+  if (f.peakWeek && f.riseWeek) {
+    const rise = f.riseWeek, peak = f.peakWeek;
+    const stockBy = addDays(rise, -7), orderBy = addDays(stockBy, -LEAD_WEEKS.stock * 7);
+    const contentFrom = addDays(rise, -21), adsFrom = addDays(rise, -7);
+    if (rise <= addDays(today, 7)) {
+      return { ...base, kind: "now", peak, riseFrom: rise, orderBy: null, stockBy: addDays(today, 7), contentFrom: today, adsFrom: today,
+        note: `Demand is climbing now; the model expects the top around ${fmt(peak)} (${f.liftPct !== null ? `+${f.liftPct}%` : "higher"} on now). Sell from local stock, post and advertise now.` };
+    }
+    if (orderBy < today) {
+      return { ...base, kind: "upcoming", peak, riseFrom: rise, orderBy, stockBy, contentFrom: late(contentFrom), adsFrom,
+        note: `Demand should start rising around ${fmt(rise)} and top around ${fmt(peak)}. Too late to import by sea: buy from a Polish or EU supplier so stock is in by ${fmt(stockBy)}.` };
+    }
+    return { ...base, kind: "upcoming", peak, riseFrom: rise, orderBy, stockBy, contentFrom, adsFrom,
+      note: `Demand should start rising around ${fmt(rise)} and top around ${fmt(peak)}${f.liftPct !== null ? ` (+${f.liftPct}% on now)` : ""}. Order imported stock by ${fmt(orderBy)}.` };
+  }
+  // No rise ahead: how long today's level holds.
+  const hold = f.p50.findIndex((v) => v < f.now * 0.7);
+  if (kind === "new" && (hold === -1 || hold >= 4)) {
+    const weeks = hold === -1 ? 52 : hold;
+    return { ...base, kind: "now", peak: null, riseFrom: null, orderBy: null, stockBy: addDays(today, 14), contentFrom: today, adsFrom: addDays(today, 7),
+      note: `High now; the model expects it to stay near this level for ${weeks >= 52 ? "the coming year" : `about ${weeks} weeks`}. Test with local stock within 2 weeks.` };
+  }
+  if (hold !== -1 && hold < 8) {
+    return { ...base, kind: "fading", peak: null, riseFrom: null, orderBy: null, stockBy: null, contentFrom: null, adsFrom: null,
+      note: `The model expects it to fall about 30% within ${hold + 1} weeks. Only sell it from stock you already have.` };
+  }
+  return { ...base, kind: "unknown", peak: null, riseFrom: null, orderBy: null, stockBy: null, contentFrom: null, adsFrom: null, note: "No rise expected in the coming year. Nothing to prepare yet." };
 }

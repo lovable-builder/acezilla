@@ -75,6 +75,8 @@ export function aggregateHits(rows: { term: string; day: string; window: RadarWi
   return [...by.values()].map(({ daySet, ...t }) => ({ ...t, days: daySet.size }));
 }
 
+import type { RadarForecast } from "./radar-forecast";
+
 export type RiseKind = "new" | "seasonal" | "cooling" | "flat" | "unknown";
 export interface RiseShape {
   kind: RiseKind;
@@ -88,6 +90,8 @@ export interface RiseShape {
   peakMonth: number | null;
   /** The last 52 weekly points, for the chart. */
   points: number[];
+  /** The model's forecast of the next 52 weeks, when the history was long enough. */
+  forecast?: RadarForecast | null;
 }
 
 const avg = (a: number[]) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0);

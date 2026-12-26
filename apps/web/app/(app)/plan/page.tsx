@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { CHANNEL_NAME, isHeatNiche, type AdChannel } from "@acezilla/models";
+import { CHANNEL_NAME, isHeatNiche, simulateAds, type AdChannel } from "@acezilla/models";
+import { MonteCarloView } from "@/components/plan/monte-carlo";
 import { polandForecast, todayPL } from "@/lib/weather";
 import { WeatherCard } from "@/components/trends/weather-card";
 import { buildPlanContext, econQuery, loadAnalysis, loadMediaPlan, parseScope, planFor, readEconomics, scopeKey, type Scope } from "@/lib/media-plan";
@@ -120,6 +121,12 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
         <section className="card">
           <div className="az-card-head"><h3>What this budget returns</h3><small className="muted">One month at {int(e.products)} products, {int(e.price)} {cur} average price; each platform judged on what you keep where its buyers pay</small></div>
           <Forecast f={forecast} econ={e} currency={cur} />
+        </section>
+      )}
+      {forecast && (
+        <section className="card">
+          <div className="az-card-head"><h3>Monte Carlo: every way this month could go</h3><small className="muted">{int(2000)} simulated months with the uncertainty of each number</small></div>
+          <MonteCarloView mc={simulateAds(forecast, e, input.assume)} currency={cur} targetRoas={forecast.target.roas} />
         </section>
       )}
 

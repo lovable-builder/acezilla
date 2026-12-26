@@ -1188,3 +1188,21 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 }
 /* Trend radar: "Show more" under the list. */
 .rd-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; }
+
+/* Media plan: Monte Carlo */
+.mc { display: flex; flex-direction: column; gap: 14px; }
+.mc-head { margin: 0; font-size: 15px; line-height: 1.5; }
+.mc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.mc-scroll { overflow-x: auto; }
+.mc-table th[scope="row"] { text-align: left; font-weight: 500; }
+.mc-table th[scope="row"] small { font-weight: 400; }
+.mc-chart { margin: 0; }
+.mc-chart svg { width: 100%; height: auto; display: block; }
+.mc-chart figcaption { font-size: 12px; margin-top: 4px; }
+.mc-drivers, .mc-note { margin: 0; font-size: 13px; }
+@media (max-width: 900px) { .mc-grid { grid-template-columns: 1fr; } }
+/* Trend radar: forecast */
+.rd-timing-wrap { display: flex; flex-direction: column; gap: 4px; }
+.rd-why-model { margin: 0; font-size: 12.5px; line-height: 1.45; }
+.rd-fc { display: block; max-width: 100%; height: auto; }
+.rd-prep-date small { display: block; font-size: 11px; font-weight: 400; }

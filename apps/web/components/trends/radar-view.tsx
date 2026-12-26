@@ -1,4 +1,4 @@
-import { LEVEL_LABEL, RADAR_CATEGORIES, WINDOW_LABEL, type HeatRow, type RadarAnalysis, type RadarBrief, type RadarLevel, type RadarTiming, type RadarWindow, type RiseShape } from "@acezilla/models";
+import { LEVEL_LABEL, RADAR_CATEGORIES, WINDOW_LABEL, type HeatRow, type RadarAnalysis, type RadarBrief, type RadarLevel, type RadarForecast, type RadarTiming, type RadarWindow, type RiseShape } from "@acezilla/models";
 import { int } from "@/lib/format";
 
 const MONTH = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -32,17 +32,51 @@ export function LevelTag({ level }: { level: RadarLevel }) { return <span classN
 const D = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "—");
 export const fmtDay = D;
 
-/** Stock / content / ads dates for one find. */
+const CONF: Record<"high" | "medium" | "low", string> = { high: "high confidence", medium: "medium confidence", low: "low confidence: short or noisy history" };
+
+/** Order / stock / content / ads dates for one find, and the forecast's reasons. */
 export function TimingLine({ t }: { t: RadarTiming }) {
-  if (t.kind === "unknown") return null;
+  if (t.kind === "unknown") return t.model ? <p className="rd-timing muted">{t.note}</p> : null;
   if (t.kind === "fading") return <p className="rd-timing muted">{t.note}</p>;
   return (
-    <div className="rd-timing">
-      <span className={`rd-when rd-when-${t.kind}`}>{t.kind === "now" ? "Act now" : t.kind === "late" ? "Too late this season" : `Peak ${D(t.peak)}`}</span>
-      <span>Stock by <b className="tabnum">{D(t.stockBy)}</b></span>
-      <span>Content from <b className="tabnum">{D(t.contentFrom)}</b></span>
-      <span>Ads from <b className="tabnum">{D(t.adsFrom)}</b></span>
+    <div className="rd-timing-wrap">
+      <div className="rd-timing">
+        <span className={`rd-when rd-when-${t.kind}`}>{t.kind === "now" ? "Act now" : t.kind === "late" ? "Too late this season" : `Peak ${D(t.peak)}`}</span>
+        {t.orderBy && <span>Order by <b className="tabnum">{D(t.orderBy)}</b></span>}
+        {t.riseFrom && t.kind !== "now" && <span>Rise from <b className="tabnum">{D(t.riseFrom)}</b></span>}
+        <span>Stock by <b className="tabnum">{D(t.stockBy)}</b></span>
+        <span>Content from <b className="tabnum">{D(t.contentFrom)}</b></span>
+        <span>Ads from <b className="tabnum">{D(t.adsFrom)}</b></span>
+      </div>
+      {t.model && (
+        <p className="rd-why-model muted">
+          {t.note}{t.confidence ? ` Forecast: ${CONF[t.confidence]}.` : ""}
+          {t.drivers && t.drivers.length > 0 && <> Why: {t.drivers.join("; ")}.</>}
+        </p>
+      )}
     </div>
+  );
+}
+
+/** The last year of real interest and the model's next year: a line, then the forecast with its 80% band. */
+export function ForecastChart({ points, f, width = 220, height = 56 }: { points: number[]; f: RadarForecast; width?: number; height?: number }) {
+  const hist = points.slice(-52), ahead = f.p50.length;
+  const total = hist.length + ahead;
+  const max = Math.max(1, ...hist, ...f.p90);
+  const X = (i: number) => (i / Math.max(1, total - 1)) * width;
+  const Y = (v: number) => height - 2 - (v / max) * (height - 4);
+  const line = (vals: number[], off: number) => vals.map((v, i) => `${i ? "L" : "M"}${X(i + off).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const off = hist.length;
+  const band = `${f.p90.map((v, i) => `${i ? "L" : "M"}${X(i + off).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")} ${[...f.p10].reverse().map((v, i) => `L${X(off + ahead - 1 - i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")} Z`;
+  const peakI = f.peakWeek ? f.weeks.indexOf(f.peakWeek) : -1;
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="rd-fc" role="img" aria-label="Google interest: last 12 months and the forecast for the next 12">
+      <path d={band} fill="var(--accent-soft)" stroke="none" />
+      <path d={line(hist, 0)} fill="none" stroke="var(--ink2)" strokeWidth={1.5} />
+      <path d={line([hist[hist.length - 1] ?? 0, ...f.p50], off - 1)} fill="none" stroke="var(--accent)" strokeWidth={1.5} strokeDasharray="4 3" />
+      <line x1={X(off - 1)} x2={X(off - 1)} y1={0} y2={height} stroke="var(--line)" />
+      {peakI >= 0 && <circle cx={X(off + peakI)} cy={Y(f.p50[peakI] ?? 0)} r={3} fill="var(--accent)"><title>{`Forecast peak: week of ${D(f.peakWeek)}`}</title></circle>}
+    </svg>
   );
 }
 

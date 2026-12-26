@@ -2,8 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ALERT_LEVELS, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, RADAR_CATEGORIES, RADAR_WINDOWS, aggregateHits, buildClassifyPrompt, classifyRise, parseClassify,
-  radarLevel, radarRank, type RadarWindow, type RiseShape, type RisingHit, type TermHits,
+  calibrationFrom, emptyStats, forecastTerm, mergeStats, radarLevel, radarRank, scoreForecast,
+  type ForecastStats, type RadarForecast, type RadarWindow, type RiseShape, type RisingHit, type TermHits,
 } from "@acezilla/models";
+import { polandTempHistory } from "@/lib/weather";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { googleTrends5y, trendsCookie, trendsRising } from "@/lib/signals";
@@ -113,21 +115,35 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
   const stale = (at: unknown) => !at || Date.now() - new Date(String(at)).getTime() > SHAPE_FRESH_DAYS * 86400e3;
   // Alerts first (Breaking out, then Spike, then Rising), then the biggest growth.
   const alertOrder = (t: TermHits) => { const i = (ALERT_LEVELS as readonly string[]).indexOf(String(byTerm.get(t.term)?.level ?? "")); return i < 0 ? ALERT_LEVELS.length : i; };
+  // Terms without a forecast yet count as stale too, so every product gets one.
+  const noForecast = (t: TermHits) => !(byTerm.get(t.term)?.shape as RiseShape | null)?.forecast;
   const needShape = agg
-    .filter((t) => byTerm.get(t.term)?.product === true && stale(byTerm.get(t.term)?.shape_at))
-    .sort((a, b) => alertOrder(a) - alertOrder(b) || b.bestGrowth - a.bestGrowth)
+    .filter((t) => byTerm.get(t.term)?.product === true && (stale(byTerm.get(t.term)?.shape_at) || noForecast(t)))
+    .sort((a, b) => alertOrder(a) - alertOrder(b) || Number(noForecast(b)) - Number(noForecast(a)) || b.bestGrowth - a.bestGrowth)
     .slice(0, SHAPES_PER_RUN);
+  // The forecaster: weather history for Poland, and what earlier forecasts got wrong (the workspace's track record).
+  const [temps, { data: modelRow }] = needShape.length
+    ? await Promise.all([polandTempHistory(), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()])
+    : [[], { data: null }];
+  let stats: ForecastStats = (modelRow?.stats as ForecastStats | null) ?? emptyStats();
+  const calib = calibrationFrom(stats);
+  let scored = false;
   for (const t of needShape) {
     if (Date.now() > deadline - 15000) break;
     const series = await googleTrends5y(t.term);
     if (series.size) {
-      const shape = classifyRise(series);
+      const old = (byTerm.get(t.term)?.shape as RiseShape | null)?.forecast as RadarForecast | null | undefined;
+      if (old?.weeks?.length) { stats = mergeStats(stats, scoreForecast(old, series)); scored = true; }
+      let forecast: RadarForecast | null = null;
+      try { forecast = forecastTerm(series, { temps, calib }); } catch (e) { console.warn("[radar] forecast failed:", t.term, e instanceof Error ? e.message : e); }
+      const shape: RiseShape = { ...classifyRise(series), forecast };
       await admin.from("radar_term").update({ shape, shape_at: new Date().toISOString() }).eq("workspace_id", ws).eq("term", t.term);
       byTerm.set(t.term, { ...(byTerm.get(t.term) as object), shape, shape_at: new Date().toISOString() } as never);
       shaped++;
     }
     await sleep(1200);
   }
+  if (scored) await admin.from("radar_model").upsert({ workspace_id: ws, stats, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
 
   // 5. Alert level and rank for every term seen in the last two weeks; older ones go quiet.
   let alerts = 0;
