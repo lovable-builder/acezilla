@@ -20,7 +20,7 @@ export function startRadarMotion(mode: RadarMode, terms: string[] | null) {
  * The radar at work, then its results: a sweep with the step it is on and live counts while the background job runs
  * (checked every 5 seconds), then the strongest new forecasts with their lift, peak and order-by date. It survives a reload.
  */
-export function RadarRunMotion() {
+export function RadarRunMotion({ only }: { only: RadarMode }) {
   const router = useRouter();
   const [run, setRun] = useState<Run | null>(null);
   const [p, setP] = useState<RadarProgress | null>(null);
@@ -29,7 +29,7 @@ export function RadarRunMotion() {
   const last = useRef({ sig: "", at: 0 });
 
   useEffect(() => {
-    const begin = (r: Run) => { last.current = { sig: "", at: r.at }; setP(null); setStage(0); setDone(false); setRun(r); };
+    const begin = (r: Run) => { if (r.mode !== only) return; last.current = { sig: "", at: r.at }; setP(null); setStage(0); setDone(false); setRun(r); };
     try {
       const saved = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Run | null;
       if (saved && Date.now() - saved.at < MAX_S * 1000) begin(saved); else sessionStorage.removeItem(KEY);
@@ -37,7 +37,7 @@ export function RadarRunMotion() {
     const on = (e: Event) => begin((e as CustomEvent<Run>).detail);
     window.addEventListener(KEY, on);
     return () => window.removeEventListener(KEY, on);
-  }, []);
+  }, [only]);
 
   useEffect(() => {
     if (!run || done) return;
@@ -75,9 +75,10 @@ export function RadarRunMotion() {
         <button type="button" className="btn btn-sm btn-ghost" onClick={close}>{done ? "Close" : "Hide"}</button>
       </div>
       {done
-        ? <MotionPlayer component={RadarDoneScene} inputProps={{ mode: run.mode, found: p?.found ?? 0, forecasted: p?.forecasted ?? 0, top: p?.top ?? [] }} frames={150} wide={RADAR_WIDE} narrow={RADAR_NARROW} label={`${run.mode === "run" ? "Radar finished" : "Forecasts ready"}: ${p?.forecasted ?? 0} forecasts built`} />
-        : <MotionPlayer component={RadarSweepScene} inputProps={{ mode: run.mode, found: p?.found ?? 0, forecasted: p?.forecasted ?? 0, target: run.terms?.length ?? null, terms: p?.terms ?? run.terms ?? [], stage }} frames={180} wide={RADAR_WIDE} narrow={RADAR_NARROW} loop label="The radar is working" />}
+        ? <MotionPlayer key="done" dock component={RadarDoneScene} inputProps={{ mode: run.mode, found: p?.found ?? 0, forecasted: p?.forecasted ?? 0, top: p?.top ?? [] }} frames={150} wide={RADAR_WIDE} narrow={RADAR_NARROW} label={`${run.mode === "run" ? "Radar finished" : "Forecasts ready"}: ${p?.forecasted ?? 0} forecasts built`} />
+        : <MotionPlayer key="sweep" dock component={RadarSweepScene} inputProps={{ mode: run.mode, found: p?.found ?? 0, forecasted: p?.forecasted ?? 0, target: run.terms?.length ?? null, terms: p?.terms ?? run.terms ?? [], stage }} frames={180} wide={RADAR_WIDE} narrow={RADAR_NARROW} loop label="The radar is working" />}
       {!done && <p className="muted rd-motion-foot">Runs in the background for up to about 5 minutes. You can leave this page; the list updates when it is done.</p>}
+      {done && run.mode === "forecast" && <p className="muted rd-motion-foot">Each forecast now shows its own chart and dates in the list below.</p>}
     </section>
   );
 }

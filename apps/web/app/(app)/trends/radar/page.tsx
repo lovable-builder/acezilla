@@ -78,7 +78,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         </div>
         {canWrite && <RunRadarButton />}
       </header>
-      {canWrite && <RadarRunMotion />}
+      {canWrite && <RadarRunMotion only="run" />}
 
       <div className="az-kpis">
         <div className="az-kpi"><span>Breaking out</span><b className={`tabnum ${count("breaking_out") ? "pos" : ""}`}>{count("breaking_out")}</b><small className="muted">above its normal level, confirmed</small></div>
@@ -137,7 +137,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
       ) : !rows.length ? (
         <section className="card"><p className="muted" style={{ margin: 0 }}>{view === "alerts" ? "No alerts with these filters. Nothing new is breaking out beyond the normal season." : "Nothing here with these filters."}</p></section>
       ) : (
-        <>{canWrite && view !== "other" && view !== "ignored" && <ForecastPicker />}
+        <>{canWrite && view !== "other" && view !== "ignored" && <><ForecastPicker /><RadarRunMotion only="forecast" /></>}
         <section className="card rd-list">
           {rows.slice(0, shown).map((r) => {
             const t = timing.get(r.term);

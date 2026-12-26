@@ -104,8 +104,8 @@ export function ScanProgress({ rows, keyword }: { rows: ScanRow[]; keyword: stri
         {open > 0 && <s className="sp-seg sp-seg-run" style={{ width: `${(1 / rows.length) * 100}%` }} />}
       </div>
       {open > 0
-        ? <MotionPlayer component={ScanningScene} inputProps={{ keyword, sites }} frames={120} wide={SCAN_WIDE} narrow={SCAN_NARROW} loop label={`Scanning ${done} of ${rows.length} sites for ${keyword}`} />
-        : justDone && <MotionPlayer component={ScanDoneScene} inputProps={{ keyword, sites }} frames={90} wide={SCAN_WIDE} narrow={SCAN_NARROW} label={`Scan finished: ${ok} of ${rows.length} sites read`} />}
+        ? <MotionPlayer key="scanning" dock component={ScanningScene} inputProps={{ keyword, sites }} frames={120} wide={SCAN_WIDE} narrow={SCAN_NARROW} loop label={`Scanning ${done} of ${rows.length} sites for ${keyword}`} />
+        : justDone && <MotionPlayer key="done" dock component={ScanDoneScene} inputProps={{ keyword, sites }} frames={90} wide={SCAN_WIDE} narrow={SCAN_NARROW} label={`Scan finished: ${ok} of ${rows.length} sites read`} />}
       <ul className="sp-list">
         {rows.map((r) => {
           const scanning = r.status === "claimed" && (r.startedAt || cur?.marketplace === r.marketplace);

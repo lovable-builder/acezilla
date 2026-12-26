@@ -1217,6 +1217,10 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 
 /* Remotion animations (scan, radar, forecast) */
 .mo-wrap { position: relative; }
+.mo-dock { position: fixed; right: 16px; bottom: 16px; z-index: 60; width: min(340px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px color-mix(in oklab, var(--ink) 18%, transparent); overflow: hidden; }
+.mo-dock-x { position: absolute; top: 6px; right: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink2); font-size: 16px; line-height: 1; cursor: pointer; }
+.mo-dock-x:hover { color: var(--ink); }
+@media (max-width: 640px) { .mo-dock { right: 12px; bottom: 76px; } }
 .mo-box { width: 100%; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
 .mo-replay { position: absolute; right: 10px; bottom: 10px; font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink2); cursor: pointer; }
 .mo-replay:hover { color: var(--ink); border-color: var(--ink3); }
