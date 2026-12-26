@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adMentions, adSearchTerm, hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
+import { adMentions, adSearchTerm, forumThemes, hasVoice, matchesNiche, pickComplaintSearches, metaAdvertisers, tiktokAdvertiserMatches, tiktokTerm, voiceForPrompt, type CustomerVoice } from "./voice";
 import { buildAnalysisPrompt, parseMediaAnalysis } from "./media-analysis";
 
 test("own products are matched to the niche by shared words, Polish endings included", () => {
@@ -85,4 +85,18 @@ test("A long keyword gets a simpler phrase for the ad libraries", () => {
   assert.equal(adSearchTerm("sanki plastikowe"), "sanki plastikowe");
   assert.equal(adSearchTerm("zabawki do ściskania"), "zabawki do ściskania");
   assert.equal(adSearchTerm("podświetlenie led tv"), "podświetlenie led tv");
+});
+
+test("forum threads are sorted into themes, most talked-about first", () => {
+  const t = forumThemes([
+    { title: "Wentylator sufitowy głośno pracuje", text: "buczy na najniższym biegu" },
+    { title: "Jaki wentylator z oświetleniem polecacie?", text: "budżet do 500 zł" },
+    { title: "Lampa z wiatrakiem nie działa pilot", text: null },
+    { title: "Który wentylator wybrać do sypialni", text: "ma być cichy" },
+  ]);
+  assert.equal(t[0]!.count, 2);
+  assert.ok(t.some((x) => x.id === "choice" && x.count === 2));
+  assert.ok(t.some((x) => x.id === "noise" && x.count === 2));
+  assert.ok(t.some((x) => x.id === "problems" && x.count === 1));
+  assert.equal(forumThemes([]).length, 0);
 });

@@ -105,3 +105,19 @@ test("timing differs per term: dates come from each term's own rise, not one mon
 test("too little history: no forecast", () => {
   assert.equal(forecastTerm(new Map(mondays(START, 20).map((w) => [w, 5]))), null);
 });
+
+test("a summer peak that only showed up last year is repeated next summer, not averaged away", () => {
+  const s = new Map<string, number>();
+  let w = "2021-12-27";
+  for (let i = 0; i < 260; i++) {
+    const m = Number(w.slice(5, 7)), d = Number(w.slice(8, 10)), y = Number(w.slice(0, 4));
+    const a = y === 2026 ? 100 : 0;
+    s.set(w, Math.round(1 + (m === 6 ? a * (0.3 + d / 45) : m === 7 ? a * (1 - d / 40) : 0)));
+    w = addDays(w, 7);
+  }
+  const f = forecastTerm(s)!;
+  assert.ok(f.peakWeek && /^2027-0[67]/.test(f.peakWeek), `peak in June or July, got ${f.peakWeek}`);
+  const june = Math.max(...f.weeks.map((x, i) => (x.startsWith("2027-06") ? f.p50[i]! : 0)));
+  assert.ok(june >= 30, `June forecast ${june} should show the peak`);
+  assert.ok(f.drivers.some((d) => d.startsWith("Repeats last year")));
+});

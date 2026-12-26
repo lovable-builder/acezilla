@@ -266,18 +266,38 @@ export function forecastTerm(series: Map<string, number>, opts: { temps?: DayTem
   }
 
   const f = fit(weeks, y, anom, design);
-  const lastYearScale = weeks.length >= 60 ? (mean(y.slice(-8)) + 0.5) / (mean(y.slice(-60, -52)) + 0.5) : 1;
+  const lastYearScale = weeks.length >= 60 ? Math.min(1.5, Math.max(0.6, (mean(y.slice(-8)) + 0.5) / (mean(y.slice(-60, -52)) + 0.5))) : 1;
+  // A season that changed lately (a peak that only showed up last year or the year before) is averaged away by a fit over
+  // five years. When the fit misses the last 52 weeks badly, lean on the same weeks of the last two years instead.
+  let seasonBlend = 0;
+  if (weeks.length >= 60) {
+    let miss = 0, lvl = 0;
+    for (let i = weeks.length - 52; i < weeks.length; i++) {
+      const w = weeks[i]!;
+      const fitted = Math.expm1(features(w, (ms(w) - ms(f.origin)) / (365.25 * DAY), anom.get(w) ?? 0, f.design).reduce((t, v, k) => t + v * f.beta[k]!, 0));
+      miss += Math.abs(y[i]! - fitted); lvl += y[i]!;
+    }
+    const missShare = lvl > 0 ? miss / lvl : 0;
+    seasonBlend = Math.min(0.8, Math.max(0, (missShare - 0.15) / 0.4));
+  }
+  /** The same week one and two years back (each smoothed over 3 weeks), last year counting double. */
+  const sameWeeks = (w: string): number | null => {
+    const at = (back: number) => { const v = [-7, 0, 7].map((o) => series.get(addDays(w, -back + o))).filter((x): x is number => x !== undefined); return v.length ? mean(v) : null; };
+    const a = at(364), b = at(728);
+    return a === null ? null : b === null ? a : (2 * a + b) / 3;
+  };
   const calib = opts.calib ?? null;
   const p10: number[] = [], p50: number[] = [], p90: number[] = [];
   future.forEach((w, i) => {
     const h = i + 1, b = bucketOf(h);
     let mu = predictMu(f, w, h, anom.get(w) ?? 0);
-    if (blend > 0) {
-      const naive = (series.get(addDays(w, -364)) ?? Math.expm1(mu)) * lastYearScale;
-      mu = Math.log1p((1 - blend) * Math.expm1(mu) + blend * Math.max(0, naive));
+    const wN = Math.max(blend, seasonBlend);
+    if (wN > 0) {
+      const naive = (sameWeeks(w) ?? Math.expm1(mu)) * lastYearScale;
+      mu = Math.log1p((1 - wN) * Math.expm1(mu) + wN * Math.max(0, naive));
     }
     mu += calib?.bias[b] ?? 0;
-    const sd = f.sigma * Math.sqrt(1 + 0.02 * h) * (calib?.widen[b] ?? 1);
+    const sd = f.sigma * Math.sqrt(1 + 0.02 * h) * (calib?.widen[b] ?? 1) * (1 + 0.5 * seasonBlend);
     const clip = (v: number) => Math.round(Math.min(150, Math.max(0, Math.expm1(v))) * 10) / 10;
     p50.push(clip(mu)); p10.push(clip(mu - 1.2816 * sd)); p90.push(clip(mu + 1.2816 * sd));
   });
@@ -316,6 +336,10 @@ export function forecastTerm(series: Map<string, number>, opts: { temps?: DayTem
       const near = Math.max(share, holidayShare(h, addDays(at, 7)));
       if (near > 0 && Math.abs(bh) >= 0.1) drivers.push({ v: Math.abs(bh) * near, t: `${h.label}: ${pctTxt(Math.expm1(bh))} in its buying weeks` });
     });
+  }
+  if (seasonBlend >= 0.2 && peakWeek) {
+    const was = sameWeeks(peakWeek);
+    if (was !== null && was >= 3) drivers.push({ v: 0.5 + seasonBlend, t: `Repeats last year's ${MONTH[Number(peakWeek.slice(5, 7)) - 1]} peak (about ${Math.round(was)} then); the season changed lately, so recent years count most` });
   }
   const tr = Math.expm1(f.beta[1]!);
   if (Math.abs(tr) >= 0.15) drivers.push({ v: Math.abs(f.beta[1]!) * 0.6, t: `${tr > 0 ? "Growing" : "Shrinking"} about ${Math.abs(Math.round(tr * 100))}% a year` });

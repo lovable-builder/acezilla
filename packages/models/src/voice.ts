@@ -142,3 +142,24 @@ export function adSearchTerm(keyword: string): string {
   const real = kept.filter((w) => w.length >= 3);
   return real.length >= 2 ? kept.join(" ") : keyword.trim();
 }
+
+/** What a forum thread is about, from Polish (and English) words in its title and snippet. */
+export const FORUM_THEMES = [
+  { id: "problems", label: "Problems and faults", re: /nie dzia|awari|problem|psuj|zepsu|usterk|uszkodz|nie świec|nie włącz|migocz|mruga|broken|issue|not working/i },
+  { id: "noise", label: "Noise", re: /głośn|hałas|szum|buczy|brzęcz|cich|noise|loud/i },
+  { id: "price", label: "Price, is it worth it", re: /cen[aey]|tani|drog|czy warto|opłaca|zł\b|budżet|price|worth/i },
+  { id: "choice", label: "Which one to buy", re: /polec|jaki|jaką|który|którą|wybra|ranking|vs\b|czy lepsz|recommend|best/i },
+  { id: "install", label: "Installation and wiring", re: /montaż|zamontow|podłącz|instal|przewod|kabl|pilot|sterow|wiring|install/i },
+  { id: "quality", label: "Quality and opinions", re: /opini|jakoś|recenz|trwał|wytrzyma|review|quality/i },
+] as const;
+
+export interface ForumTheme { id: string; label: string; count: number; share: number; example: string | null }
+
+/** Sorts threads into themes (one thread can count for several); most talked-about first, empty themes left out. */
+export function forumThemes(threads: { title: string; text?: string | null }[]): ForumTheme[] {
+  const n = threads.length;
+  return FORUM_THEMES.map((t) => {
+    const hits = threads.filter((x) => t.re.test(`${x.title} ${x.text ?? ""}`));
+    return { id: t.id, label: t.label, count: hits.length, share: n ? hits.length / n : 0, example: hits[0]?.title ?? null };
+  }).filter((t) => t.count > 0).sort((a, b) => b.count - a.count);
+}

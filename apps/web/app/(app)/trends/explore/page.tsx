@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 import { KeywordSearchFromUrl } from "@/components/trends/explorer-url";
-import { calibrationFrom, classifyRise, demandStats, forecastTerm, keywordPotential, parseVerdict, radarTiming, type ForecastStats, type KeywordDemand } from "@acezilla/models";
+import { calibrationFrom, classifyRise, demandStats, forecastTerm, forumThemes, keywordPotential, parseVerdict, radarTiming, type ForecastStats, type KeywordDemand } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { likeExact, loadKeywordMarket } from "@/lib/explorer";
@@ -18,6 +18,7 @@ import { BrandsTab, NichesTab } from "@/components/trends/research-tabs";
 import { polandTempHistory } from "@/lib/weather";
 import { forecastClip, type ForecastClip } from "@/lib/forecast-clip";
 import { KeywordForecast } from "@/components/trends/keyword-forecast";
+import { ForumMotion } from "@/components/trends/forum-motion";
 
 export const metadata = { title: "Market research · acezilla" };
 export const dynamic = "force-dynamic";
@@ -234,6 +235,13 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         {forums.length > 0 && (
           <section className="card">
             <div className="az-card-head"><h3>What people ask on forums</h3><small className="muted">Elektroda, Wykop and Reddit, via Google · {int(forums.length)} threads</small></div>
+            <ForumMotion
+              keyword={keyword}
+              total={forums.length}
+              sites={[...forums.reduce((m, f) => m.set(f.site || "Other", (m.get(f.site || "Other") ?? 0) + 1), new Map<string, number>())].map(([site, count]) => ({ site, count })).sort((a, b) => b.count - a.count)}
+              themes={forumThemes(forums)}
+              questions={(forums.filter((f) => /\?|jak|jaki|który|czy /i.test(f.title)).length ? forums.filter((f) => /\?|jak|jaki|który|czy /i.test(f.title)) : forums).slice(0, 3).map((f) => ({ title: f.title, site: f.site }))}
+            />
             {forums.slice(0, 12).map((f) => (
               <div key={f.url ?? f.title} className="rowline" style={{ alignItems: "flex-start" }}>
                 <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
