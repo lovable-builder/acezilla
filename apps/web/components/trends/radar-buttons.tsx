@@ -1,9 +1,9 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { analyseRadarTerm, buildForecastsNow, runRadarNow, setRadarStatus, watchRadarTerm, writeRadarBrief } from "@/app/(app)/trends/radar/actions";
+import { analyseRadarTerm, forecastSelected, runRadarNow, setRadarStatus, watchRadarTerm, writeRadarBrief } from "@/app/(app)/trends/radar/actions";
 
 /** Watch it / Ignore / Bring back for one radar find. */
 export function RadarActions({ term, status }: { term: string; status: string }) {
@@ -40,13 +40,35 @@ export function RunRadarButton() {
   );
 }
 
-/** Catch-up for products without a forecast: about 80 per press. */
-export function ForecastButton({ missing }: { missing: number }) {
+/**
+ * Pick finds to forecast: each row has a checkbox (class rd-pick); this bar counts the ticked ones and sends them.
+ * Forecasting reads 5 years of Google history per find, so only what you tick is read (at most 40 a press).
+ */
+export function ForecastPicker() {
   const [pending, start] = useTransition();
+  const [count, setCount] = useState(0);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>("input.rd-pick")];
+  useEffect(() => {
+    const on = (e: Event) => { if ((e.target as HTMLElement).classList?.contains("rd-pick")) setCount(boxes().filter((b) => b.checked).length); };
+    document.addEventListener("change", on);
+    return () => document.removeEventListener("change", on);
+  }, []);
+  const setAll = (v: boolean) => { boxes().forEach((b) => { b.checked = v; }); setCount(v ? boxes().length : 0); };
+  const send = () => start(async () => {
+    const terms = boxes().filter((b) => b.checked).map((b) => b.value);
+    const r = await forecastSelected(terms);
+    setNote({ ok: r.ok, text: r.message ?? "" });
+    if (r.ok) setAll(false);
+  });
   return (
-    <div className="rd-run">
-      <Button size="sm" variant="outline" disabled={pending} onClick={() => start(async () => { const r = await buildForecastsNow(); setNote({ ok: r.ok, text: r.message ?? "" }); })}>{pending ? "Starting…" : `Build forecasts (${missing} missing)`}</Button>
+    <div className={`rd-picker${count ? " on" : ""}`} role="region" aria-label="Forecast selected finds">
+      <span className="tabnum">{count ? `${count} selected${count > 40 ? " (40 a time)" : ""}` : "Tick finds to forecast them"}</span>
+      <div className="inline-actions">
+        <Button size="sm" variant="outline" onClick={() => setAll(true)} disabled={pending}>Select all shown</Button>
+        {count > 0 && <Button size="sm" variant="outline" onClick={() => setAll(false)} disabled={pending}>Clear</Button>}
+        <Button size="sm" onClick={send} disabled={pending || !count}>{pending ? "Starting…" : "Forecast selected"}</Button>
+      </div>
       {note && <small className={note.ok ? "muted" : "neg"} role="status">{note.text}</small>}
     </div>
   );

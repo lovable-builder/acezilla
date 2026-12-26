@@ -4,7 +4,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
 import { AnalysisBlock, BriefBody, CAT, ForecastChart, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { Sparkline } from "@/components/trends/marks";
-import { AnalyseButton, BriefButton, ForecastButton, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
+import { AnalyseButton, BriefButton, ForecastPicker, RadarActions, RadarFilters, RunRadarButton } from "@/components/trends/radar-buttons";
 
 export const maxDuration = 300;
 
@@ -34,7 +34,6 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const live = all.filter((r) => r.status !== "ignored");
   const products = live.filter((r) => r.product === true);
   const unsorted = live.filter((r) => r.product === null).length;
-  const missingForecasts = products.filter((r) => !r.shape?.forecast).length;
   const count = (l: RadarLevel) => products.filter((r) => r.level === l && r.status === "new").length;
   const timing = new Map(products.map((r) => [r.term, radarTiming(r.shape, today)]));
   const brief = briefRow ? parseRadarBrief(briefRow.brief) : null;
@@ -76,7 +75,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           <h1 className="page">Trend radar</h1>
           <p className="sub">What the Polish market starts to want before you watch it. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories, keeps real products, tells a new trend from the normal season, and says when stock, content and ads have to be ready.</p>
         </div>
-        {canWrite && <div className="rd-head-actions"><RunRadarButton />{missingForecasts > 0 && <ForecastButton missing={missingForecasts} />}</div>}
+        {canWrite && <RunRadarButton />}
       </header>
 
       <div className="az-kpis">
@@ -136,6 +135,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
       ) : !rows.length ? (
         <section className="card"><p className="muted" style={{ margin: 0 }}>{view === "alerts" ? "No alerts with these filters. Nothing new is breaking out beyond the normal season." : "Nothing here with these filters."}</p></section>
       ) : (
+        <>{canWrite && view !== "other" && view !== "ignored" && <ForecastPicker />}
         <section className="card rd-list">
           {rows.slice(0, shown).map((r) => {
             const t = timing.get(r.term);
@@ -144,6 +144,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
               <article key={r.term} className="rd-row">
                 <div className="rd-main">
                   <div className="rd-title">
+                    {canWrite && r.product === true && <input type="checkbox" className="rd-pick" value={r.term} aria-label={`Forecast ${r.term}`} title={r.shape?.forecast ? "Tick to update its forecast" : "Tick to forecast it"} />}
                     <b className="rd-term">{r.term}</b>
                     {r.en && r.en.toLowerCase() !== r.term && <span className="muted"> · {r.en}</span>}
                   </div>
@@ -170,7 +171,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
               </article>
             );
           })}
-        </section>
+        </section></>
       )}
       {rows.length > shown && (
         <div className="rd-more">
@@ -178,7 +179,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           <Link className="btn btn-ghost" href={href({ n: String(shown + PAGE) })} scroll={false}>Show {Math.min(PAGE, rows.length - shown)} more</Link>
         </div>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates come from each find's own forecast: a model fitted on its 5 years of Google interest that knows the season, Polish shopping days (Easter and Black Friday on their real dates, Christmas, Mother's Day, Communions, back to school, All Saints'), how warm or cold weeks moved it, and its recent trend. Every time a find is read again, the earlier forecast is scored against what happened and the model corrects its bias and band. Stock in a week before demand starts rising, imported stock ordered 6 weeks before that, content 3 weeks ahead, ads from the week before. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates come from each find's own forecast: a model fitted on its 5 years of Google interest that knows the season, Polish shopping days (Easter and Black Friday on their real dates, Christmas, Mother's Day, Communions, back to school, All Saints'), how warm or cold weeks moved it, and its recent trend. The radar forecasts the strongest finds it reads each morning by itself; tick any other find and press “Forecast selected” to forecast it (each one reads 5 years of Google history, so only what you tick is read). Every time a find is read again, the earlier forecast is scored against what happened and the model corrects its bias and band. Stock in a week before demand starts rising, imported stock ordered 6 weeks before that, content 3 weeks ahead, ads from the week before. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
     </>
   );
 }

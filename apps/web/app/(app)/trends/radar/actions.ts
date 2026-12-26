@@ -56,12 +56,15 @@ export async function runRadarNow(): Promise<R> {
   } catch (e) { return fail(e, "Could not start the radar"); }
 }
 
-/** Builds forecasts for products that have none yet, about 80 per press, in the background. */
-export async function buildForecastsNow(): Promise<R> {
+/** Forecasts the finds you ticked (up to 40 a press), in the background. */
+export async function forecastSelected(terms: string[]): Promise<R> {
   try {
     const { workspace } = await requireWriter();
-    after(async () => { await backfillForecasts(createAdminClient(), workspace.id, Date.now() + 280000); });
-    return { ok: true, message: "Building forecasts for up to 80 products. Reload in about 4 minutes; press again for the next batch." };
+    const picked = [...new Set((Array.isArray(terms) ? terms : []).filter((t): t is string => typeof t === "string" && t.length > 0 && t.length <= 200))].slice(0, 40);
+    if (!picked.length) return { ok: false, message: "Tick at least one find first." };
+    after(async () => { await backfillForecasts(createAdminClient(), workspace.id, Date.now() + 280000, picked); });
+    const mins = Math.max(1, Math.ceil((picked.length * 4) / 60));
+    return { ok: true, message: `Forecasting ${picked.length} find${picked.length === 1 ? "" : "s"}. Reload in about ${mins} minute${mins === 1 ? "" : "s"}.` };
   } catch (e) { return fail(e, "Could not start the forecasts"); }
 }
 

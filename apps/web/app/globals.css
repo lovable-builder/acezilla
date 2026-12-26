@@ -1206,4 +1206,8 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 .rd-why-model { margin: 0; font-size: 12.5px; line-height: 1.45; }
 .rd-fc { display: block; max-width: 100%; height: auto; }
 .rd-prep-date small { display: block; font-size: 11px; font-weight: 400; }
-.rd-head-actions { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; } @media (max-width: 767px) { .rd-head-actions { align-items: flex-start; } }
+/* Trend radar: pick finds to forecast */
+.rd-pick { width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: var(--accent); cursor: pointer; }
+.rd-picker { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 12px); }
+.rd-picker.on { border-color: var(--accent); background: var(--accent-soft); }
+.rd-picker small { flex-basis: 100%; }

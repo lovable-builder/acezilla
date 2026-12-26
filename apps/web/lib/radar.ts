@@ -168,20 +168,20 @@ export async function runRadar(admin: SupabaseClient, workspaceIds: string[], bu
   const out: Record<string, unknown> = { asked: sweep.asked, failed: sweep.failed, hits: sweep.hits.length };
   for (const ws of workspaceIds) {
     try { out[ws] = await scoreRadar(admin, ws, sweep.hits, deadline); } catch (e) { out[ws] = { error: e instanceof Error ? e.message : "failed" }; }
-    if (Date.now() < deadline - 30000) { try { out[`${ws}:forecasts`] = await backfillForecasts(admin, ws, deadline); } catch { /* next run */ } }
   }
   return out;
 }
 
 /**
- * Catch-up: reads the 5-year history and builds the forecast for products that have none yet (alerts and finds that fit
- * the shop first, quiet ones last), as many as fit before the deadline. Scores earlier forecasts on the way, like the daily
+ * Forecasts the finds you picked (at most 40 a time): reads each one's 5-year history and builds its forecast, alerts and
+ * finds that fit the shop first, as many as fit before the deadline. Scores earlier forecasts on the way, like the daily
  * run. Stops when Google starts refusing. Returns how many were done and how many are still missing.
  */
-export async function backfillForecasts(admin: SupabaseClient, ws: string, deadline: number, max = 80): Promise<{ done: number; missing: number; blocked: boolean }> {
-  const { data } = await admin.from("radar_term").select("term,level,fits,rank,shape").eq("workspace_id", ws).eq("product", true).neq("status", "ignored").limit(2000);
+export async function backfillForecasts(admin: SupabaseClient, ws: string, deadline: number, only: string[], max = 40): Promise<{ done: number; missing: number; blocked: boolean }> {
+  if (!only.length) return { done: 0, missing: 0, blocked: false };
+  const { data } = await admin.from("radar_term").select("term,level,fits,rank,shape").eq("workspace_id", ws).in("term", only.slice(0, max));
   const order = (l: string) => { const i = (ALERT_LEVELS as readonly string[]).indexOf(l); return i >= 0 ? i : l === "seasonal" ? 3 : l === "cooling" ? 4 : l === "quiet" ? 6 : 5; };
-  const todo = (data ?? []).filter((r) => !(r.shape as RiseShape | null)?.forecast)
+  const todo = (data ?? [])
     .sort((a, b) => order(String(a.level)) - order(String(b.level)) || Number(!!b.fits) - Number(!!a.fits) || Number(b.rank ?? 0) - Number(a.rank ?? 0));
   if (!todo.length) return { done: 0, missing: 0, blocked: false };
   const [temps, { data: modelRow }] = await Promise.all([polandTempHistory(), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()]);
