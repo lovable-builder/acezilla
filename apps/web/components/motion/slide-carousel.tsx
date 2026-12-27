@@ -32,7 +32,7 @@ export function SlideCarousel<P extends Record<string, unknown>>({ component, in
   if (!mounted) return <div className="mo-box" style={{ aspectRatio: `${wide[0]} / ${wide[1]}` }} aria-hidden="true" />;
   return (
     <div className="sc-wrap" onMouseEnter={() => hold(true)} onMouseLeave={() => hold(false)} onFocus={() => hold(true)} onBlur={() => hold(false)}>
-      <div className="mo-box" role="img" aria-label={label}>
+      <div className="mo-box sc-stage" role="img" aria-label={label}>
         <Player
           key={`${w}x${h}`}
           ref={ref}

@@ -1,48 +1,13 @@
 "use client";
 import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Backdrop, cl, ease, glass, MONO, rnd, T } from "@/components/motion/brand";
 import mark from "@/components/brand/logo-mark.png";
 
-/*
- * The landing page story, drawn in the brand's dark theme (README dark tokens: --bg #111015, --surface #18171D,
- * --surface2 #222128, --ink #F2F1F4, --ink2 #B6B3BE, --accent #8C70FF, --accent-ink #B7A6FF, --pos, platform hues).
- * The landing is always dark, so the dark token values are used directly, as landing.css does. Sample data only.
- */
-const T = {
-  bg: "#111015", surface: "#18171D", surface2: "#222128", ink: "#F2F1F4", ink2: "#B6B3BE", ink3: "#827F8B",
-  line: "rgba(255,255,255,.08)", line2: "rgba(255,255,255,.16)", accent: "#8C70FF", accentInk: "#B7A6FF", accentSoft: "rgba(124,92,255,.17)",
-  pos: "oklch(0.74 0.13 155)", tt: "oklch(0.64 0.12 190)", me: "oklch(0.58 0.15 262)", go: "oklch(0.70 0.14 70)",
-};
-const MONO = "var(--font-mono), ui-monospace, monospace";
 export const CHAPTER = 150;
 export const STORY_CHAPTERS = 6;
 export const STORY_FRAMES = CHAPTER * STORY_CHAPTERS;
 export const STORY_WIDE: [number, number] = [1280, 720];
 export const STORY_NARROW: [number, number] = [600, 920];
-
-const cl = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
-const ease = (f: number, a: number, b: number) => interpolate(f, [a, b], [0, 1], cl);
-const rnd = (i: number) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-
-/* ---------- always-on backdrop: drifting glow, perspective grid, dust ---------- */
-function Backdrop({ frame, W, H }: { frame: number; W: number; H: number }) {
-  const t = frame / 30;
-  const o1 = { x: W * (0.25 + Math.sin(t * 0.21) * 0.08), y: H * (0.3 + Math.cos(t * 0.17) * 0.08) };
-  const o2 = { x: W * (0.78 + Math.cos(t * 0.15) * 0.07), y: H * (0.65 + Math.sin(t * 0.19) * 0.07) };
-  const shift = (frame * 1.2) % 60;
-  return (
-    <AbsoluteFill style={{ background: T.bg, overflow: "hidden" }}>
-      <div style={{ position: "absolute", left: o1.x - 360, top: o1.y - 360, width: 720, height: 720, borderRadius: "50%", background: "radial-gradient(circle, rgba(140,112,255,.30), rgba(140,112,255,0) 65%)", filter: "blur(10px)" }} />
-      <div style={{ position: "absolute", left: o2.x - 300, top: o2.y - 300, width: 600, height: 600, borderRadius: "50%", background: "radial-gradient(circle, rgba(183,166,255,.16), rgba(183,166,255,0) 65%)" }} />
-      <div style={{ position: "absolute", left: "-25%", right: "-25%", bottom: -H * 0.05, height: H * 0.48, transform: "perspective(500px) rotateX(62deg)", transformOrigin: "bottom",
-        backgroundImage: `linear-gradient(${T.line2} 1px, transparent 1px), linear-gradient(90deg, ${T.line2} 1px, transparent 1px)`, backgroundSize: "60px 60px", backgroundPosition: `0 ${shift}px`,
-        maskImage: "linear-gradient(to top, rgba(0,0,0,.9), transparent)", WebkitMaskImage: "linear-gradient(to top, rgba(0,0,0,.9), transparent)" }} />
-      {Array.from({ length: 34 }, (_, i) => {
-        const x = rnd(i) * W, y = (rnd(i + 50) * H - frame * (0.2 + rnd(i + 9) * 0.5) + H * 4) % H;
-        return <div key={i} style={{ position: "absolute", left: x, top: y, width: 2, height: 2, borderRadius: 1, background: T.accentInk, opacity: 0.15 + rnd(i + 3) * 0.45 }} />;
-      })}
-    </AbsoluteFill>
-  );
-}
 
 /* ---------- chapter frame: eyebrow + headline, with a cinematic in/out (fade, lift, blur) ---------- */
 function Chapter({ f, n, eyebrow, title, narrow, children }: { f: number; n: number; eyebrow: string; title: string; narrow: boolean; children: React.ReactNode }) {
@@ -62,7 +27,6 @@ function Chapter({ f, n, eyebrow, title, narrow, children }: { f: number; n: num
   );
 }
 
-const glass = { background: "linear-gradient(160deg, rgba(34,33,40,.92), rgba(24,23,29,.86))", border: `1px solid ${T.line2}`, borderRadius: 16, boxShadow: "0 30px 70px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06)" } as const;
 
 /* ---------- 1. scan: type a keyword, every source lights up around it ---------- */
 const SOURCES = [
@@ -119,13 +83,13 @@ const PRODUCTS = [
   { n: "Ceiling fan with light, DC motor", p: "689 zł", u: 143, m: "Amazon.pl" },
 ];
 function Sells({ f, W, H, narrow, fps }: { f: number; W: number; H: number; narrow: boolean; fps: number }) {
-  const cw = narrow ? 300 : 330, ch = narrow ? 170 : 220;
-  const base = narrow ? { x: W / 2, y: 330 } : { x: W * 0.36, y: H * 0.62 };
+  const cw = narrow ? 300 : 310, ch = narrow ? 170 : 220;
+  const base = narrow ? { x: W / 2, y: 330 } : { x: W / 2, y: H * 0.64 };
   return (
     <>
       {PRODUCTS.map((p, i) => {
         const k = spring({ frame: f - 18 - i * 9, fps, config: { damping: 14, mass: 0.9 } });
-        const fan = narrow ? { x: 0, y: i * (ch * 0.62), r: 0 } : { x: (i - 1) * 250, y: Math.abs(i - 1) * 26, r: (i - 1) * 7 };
+        const fan = narrow ? { x: 0, y: i * (ch * 0.62), r: 0 } : { x: (i - 1) * 340, y: Math.abs(i - 1) * 22, r: (i - 1) * 4 };
         const units = Math.round(p.u * ease(f, 30 + i * 9, 80 + i * 9));
         return (
           <div key={p.n} style={{ position: "absolute", left: base.x + fan.x * k - cw / 2, top: base.y + fan.y * k - (narrow ? 0 : ch / 2) + (1 - k) * 160, width: cw, height: ch,
@@ -142,10 +106,10 @@ function Sells({ f, W, H, narrow, fps }: { f: number; W: number; H: number; narr
           </div>
         );
       })}
-      <div style={{ position: "absolute", ...(narrow ? { left: 32, right: 32, bottom: 40 } : { right: 72, top: H * 0.4, width: 280 }), display: "flex", flexDirection: narrow ? "row" : "column", gap: narrow ? 28 : 30 }}>
+      <div style={{ position: "absolute", ...(narrow ? { left: 32, right: 32, bottom: 40 } : { right: 72, top: 64 }), display: "flex", flexDirection: "row", gap: narrow ? 28 : 44 }}>
         {[{ v: `+${Math.round(23 * ease(f, 50, 90))}%`, k: "Google interest vs last year", c: T.pos }, { v: `${Math.round(54 * ease(f, 60, 100))}`, k: "ads running right now", c: T.ink }].map((s, i) => (
           <div key={s.k} style={{ opacity: ease(f, 46 + i * 8, 62 + i * 8) }}>
-            <div style={{ fontSize: narrow ? 40 : 60, fontWeight: 800, letterSpacing: "-0.03em", color: s.c, fontVariantNumeric: "tabular-nums", textShadow: i === 0 ? "0 0 30px rgba(120,220,170,.35)" : undefined }}>{s.v}</div>
+            <div style={{ fontSize: narrow ? 40 : 54, fontWeight: 800, letterSpacing: "-0.03em", color: s.c, fontVariantNumeric: "tabular-nums", textShadow: i === 0 ? "0 0 30px rgba(120,220,170,.35)" : undefined }}>{s.v}</div>
             <div style={{ fontFamily: MONO, fontSize: 13, color: T.ink2, textTransform: "uppercase", letterSpacing: "0.08em" }}>{s.k}</div>
           </div>
         ))}
@@ -158,7 +122,8 @@ function Sells({ f, W, H, narrow, fps }: { f: number; W: number; H: number; narr
 function Forecast({ f, W, H, narrow }: { f: number; W: number; H: number; narrow: boolean }) {
   const box = narrow ? { x: 32, y: 250, w: W - 64, h: 330 } : { x: 72, y: 230, w: W * 0.6, h: 380 };
   const N = 90, today = 60;
-  const val = (i: number) => 0.28 + 0.5 * Math.max(0, Math.sin(((i % 52) - 10) / 52 * Math.PI * 2)) * (i >= today ? 1.25 : 1) + Math.sin(i * 1.7) * 0.025;
+  // Last summer in real searches and the next one forecast: a smooth yearly peak that grows each year, a little natural wobble.
+  const val = (i: number) => { const ph = ((i + 30) % 45) / 45; const yr = Math.floor((i + 30) / 45); return 0.2 + yr * 0.05 + (0.42 + yr * 0.08) * Math.exp(-((ph - 0.5) ** 2) / 0.018) + Math.sin(i * 0.9) * 0.012; };
   const X = (i: number) => box.x + (i / (N - 1)) * box.w, Y = (v: number) => box.y + box.h - v * box.h * 0.95;
   const pts = Array.from({ length: N }, (_, i) => [X(i), Y(val(i))] as const);
   const d = (a: number, b: number) => pts.slice(a, b).map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");

@@ -1,10 +1,11 @@
 "use client";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Backdrop, cl, ease, glass, MONO, T } from "@/components/motion/brand";
 
-/** Frames each slide stays on screen (5 seconds at 30 fps), shared by both Overview carousels and their dots. */
+/** Frames each slide stays on screen (5 seconds at 30 fps), shared by both Overview carousels and their controls. */
 export const SLIDE = 150;
-export const OVERVIEW_WIDE: [number, number] = [960, 330];
-export const OVERVIEW_NARROW: [number, number] = [420, 600];
+export const OVERVIEW_WIDE: [number, number] = [1120, 400];
+export const OVERVIEW_NARROW: [number, number] = [480, 720];
 
 export interface MarketSlide {
   keyword: string;
@@ -21,168 +22,184 @@ export type RadarSlide =
 export interface RadarCarouselProps extends Record<string, unknown> { slides: RadarSlide[] }
 
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+const MARKET: Record<string, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress" };
 
-/** Slide index, frame inside the slide, and the fade-and-slide in/out every slide shares. */
+/** Slide index, frame inside it, and the shared cinematic in/out (fade, lift, blur). */
 function useSlide(count: number) {
   const frame = useCurrentFrame();
   const i = Math.min(count - 1, Math.floor(frame / SLIDE));
   const f = frame - i * SLIDE;
-  const opacity = interpolate(f, [0, 12, SLIDE - 12, SLIDE], [0, 1, 1, 0], clamp);
-  const x = interpolate(f, [0, 14, SLIDE - 12, SLIDE], [40, 0, 0, -40], clamp);
-  return { i, f, opacity, x };
+  const inn = ease(f, 0, 18), out = count > 1 ? ease(f, SLIDE - 14, SLIDE) : 0;
+  return { frame, i, f, style: { opacity: inn * (1 - out), transform: `translateY(${(1 - inn) * 18 - out * 12}px) scale(${0.97 + inn * 0.03})`, filter: `blur(${(1 - inn) * 6 + out * 8}px)` } };
 }
 
-function Dots({ count, i, f, W }: { count: number; i: number; f: number; W: number }) {
-  if (count < 2) return null;
+function Eyebrow({ children }: { children: React.ReactNode }) {
+  return <div style={{ fontFamily: MONO, fontSize: 13, letterSpacing: "0.14em", textTransform: "uppercase", color: T.accentInk }}>{children}</div>;
+}
+
+function Title({ text, f, size }: { text: string; f: number; size: number }) {
   return (
-    <div style={{ position: "absolute", left: 0, right: 0, bottom: 14, display: "flex", justifyContent: "center", gap: 6 }}>
-      {Array.from({ length: count }, (_, k) => (
-        <div key={k} style={{ width: k === i ? 34 : 8, height: 8, borderRadius: 4, background: "var(--surface2)", overflow: "hidden", border: "1px solid var(--line)" }}>
-          {k === i && <div style={{ width: `${(f / SLIDE) * 100}%`, height: "100%", background: "var(--accent)" }} />}
-          {k < i && <div style={{ width: "100%", height: "100%", background: "var(--accent)", opacity: 0.5 }} />}
-        </div>
-      ))}
-      <span style={{ display: W < 600 ? "none" : undefined }} />
+    <div style={{ fontSize: size, fontWeight: 800, letterSpacing: "-0.035em", lineHeight: 1.05, color: T.ink }}>
+      {text.split(" ").map((w, k) => { const a = ease(f, 3 + k * 3, 16 + k * 3); return <span key={k} style={{ display: "inline-block", marginRight: "0.25em", opacity: a, transform: `translateY(${(1 - a) * 18}px)` }}>{w}</span>; })}
     </div>
   );
 }
 
-function Line({ pts, w, h, f }: { pts: number[]; w: number; h: number; f: number }) {
-  if (pts.length < 2) return <div style={{ width: w, height: h, display: "grid", placeItems: "center", fontSize: 12, color: "var(--ink3)" }}>No Google data yet</div>;
-  const max = Math.max(1, ...pts), min = Math.min(...pts);
-  const xy = pts.map((v, k) => [(k / (pts.length - 1)) * w, h - 4 - ((v - min) / Math.max(1, max - min)) * (h - 8)] as const);
-  const d = xy.map(([x, y], k) => `${k ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
-  const len = w * 2.2;
-  const draw = interpolate(f, [10, 70], [len, 0], clamp);
+function Progress({ count, i, f, narrow }: { count: number; i: number; f: number; narrow: boolean }) {
+  if (count < 2) return null;
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      <path d={`${d} L${w},${h} L0,${h} Z`} fill="var(--accent-soft)" opacity={interpolate(f, [40, 80], [0, 1], clamp)} />
-      <path d={d} fill="none" stroke="var(--accent)" strokeWidth={2.5} strokeDasharray={len} strokeDashoffset={draw} strokeLinejoin="round" />
+    <div style={{ position: "absolute", left: narrow ? 28 : 44, right: narrow ? 28 : 44, bottom: 18, display: "flex", gap: 6 }}>
+      {Array.from({ length: count }, (_, k) => (
+        <div key={k} style={{ flex: 1, height: 3, borderRadius: 2, background: T.line2, overflow: "hidden" }}>
+          <div style={{ width: `${k < i ? 100 : k === i ? (f / SLIDE) * 100 : 0}%`, height: "100%", background: T.accent, boxShadow: `0 0 8px ${T.accent}` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Google interest as a glowing line that draws in, with a soft fill under it. */
+function Neon({ pts, w, h, f, id }: { pts: number[]; w: number; h: number; f: number; id: string }) {
+  if (pts.length < 2) return <div style={{ width: w, height: h, display: "grid", placeItems: "center", fontFamily: MONO, fontSize: 12, color: T.ink3, border: `1px dashed ${T.line2}`, borderRadius: 12 }}>GOOGLE DATA ON ITS WAY</div>;
+  const max = Math.max(1, ...pts), min = Math.min(...pts);
+  const xy = pts.map((v, k) => [(k / (pts.length - 1)) * w, h - 6 - ((v - min) / Math.max(1, max - min)) * (h - 14)] as const);
+  const d = xy.map(([x, y], k) => `${k ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+  const L = w * 3, draw = ease(f, 10, 60);
+  const [lx, ly] = xy[Math.max(0, Math.round((xy.length - 1) * draw))]!;
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ overflow: "visible" }}>
+      <defs>
+        <linearGradient id={`n${id}`} x1="0" x2="1"><stop offset="0" stopColor={T.accentInk} /><stop offset="1" stopColor={T.accent} /></linearGradient>
+        <linearGradient id={`f${id}`} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={T.accent} stopOpacity="0.35" /><stop offset="1" stopColor={T.accent} stopOpacity="0" /></linearGradient>
+        <filter id={`g${id}`}><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+      </defs>
+      <path d={`${d} L${w},${h} L0,${h} Z`} fill={`url(#f${id})`} opacity={ease(f, 40, 70)} />
+      <path d={d} fill="none" stroke={`url(#n${id})`} strokeWidth={3} strokeLinejoin="round" filter={`url(#g${id})`} strokeDasharray={L} strokeDashoffset={L * (1 - draw)} />
+      <circle cx={lx} cy={ly} r={5} fill={T.ink} stroke={T.accent} strokeWidth={3} opacity={draw > 0.02 ? 1 : 0} />
     </svg>
   );
 }
 
 /**
- * Best sellers, one keyword at a time: the keyword, Google interest drawing in, the number of ads running,
- * then its top products sliding in with price and how many sold. Loops through every keyword you searched.
+ * Best sellers, one keyword at a time, on the brand stage: the keyword, Google interest glowing in, growth and ads,
+ * then its top products rising in as glass cards with price and units sold. Loops through every keyword you searched.
  */
 export function MarketCarouselScene({ slides, currency }: MarketCarouselProps) {
-  const { fps, width: W } = useVideoConfig();
-  const { i, f, opacity, x } = useSlide(slides.length);
+  const { fps, width: W, height: H } = useVideoConfig();
+  const { frame, i, f, style } = useSlide(slides.length);
   const s = slides[i];
   if (!s) return null;
-  const narrow = W < 600;
+  const narrow = W < 700;
   const money = (v: number) => new Intl.NumberFormat("pl-PL", { style: "currency", currency, maximumFractionDigits: 0 }).format(v);
-  const rows = s.sellers.slice(0, narrow ? 4 : 3);
+  const rows = s.sellers.slice(0, 3);
   const maxU = Math.max(1, ...rows.map((r) => r.units ?? 0));
-  const roll = (n: number) => Math.round(interpolate(f, [16, 50], [0, n], clamp));
+  const roll = (n: number) => Math.round(interpolate(f, [16, 56], [0, n], cl));
   return (
-    <AbsoluteFill style={{ fontFamily: "inherit", color: "var(--ink)", padding: narrow ? "20px 20px 40px" : "24px 30px 40px" }}>
-      <div style={{ opacity, transform: `translateX(${x}px)`, display: "grid", gridTemplateColumns: narrow ? "1fr" : "300px 1fr", gap: narrow ? 16 : 30, height: "100%" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent)" }}>Market now · {i + 1} of {slides.length}</div>
-          <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.1 }}>{short(s.keyword, 34)}</div>
-          <Line pts={s.interest} w={narrow ? 380 : 280} h={narrow ? 64 : 80} f={f} />
-          <div style={{ display: "flex", gap: 22, fontVariantNumeric: "tabular-nums" }}>
-            <div><div style={{ fontSize: 22, fontWeight: 800, color: s.growthPct === null ? "var(--ink3)" : s.growthPct >= 0 ? "var(--pos)" : "var(--neg)" }}>{s.growthPct === null ? "—" : `${s.growthPct >= 0 ? "+" : ""}${roll(s.growthPct)}%`}</div><div style={{ fontSize: 12, color: "var(--ink2)" }}>Google vs a year ago</div></div>
-            <div><div style={{ fontSize: 22, fontWeight: 800 }}>{roll(s.ads)}</div><div style={{ fontSize: 12, color: "var(--ink2)" }}>ads found</div></div>
+    <AbsoluteFill style={{ fontFamily: "var(--font-ui), 'Plus Jakarta Sans', sans-serif", color: T.ink }}>
+      <Backdrop frame={frame} W={W} H={H} dust={18} />
+      <div style={{ position: "absolute", inset: narrow ? "26px 28px 40px" : "34px 44px 40px", display: "grid", gridTemplateColumns: narrow ? "1fr" : "400px 1fr", gap: narrow ? 18 : 40, ...style }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Eyebrow>Market now · {i + 1} / {slides.length}</Eyebrow>
+          <Title text={short(s.keyword, 40)} f={f} size={narrow ? 32 : 38} />
+          <Neon pts={s.interest} w={narrow ? W - 56 : 390} h={narrow ? 80 : 96} f={f} id={`m${i}`} />
+          <div style={{ display: "flex", gap: 30, fontVariantNumeric: "tabular-nums" }}>
+            <div><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.02em", color: s.growthPct === null ? T.ink3 : s.growthPct >= 0 ? T.pos : "oklch(0.72 0.15 25)" }}>{s.growthPct === null ? "—" : `${s.growthPct >= 0 ? "+" : "−"}${Math.abs(roll(s.growthPct))}%`}</div><div style={{ fontFamily: MONO, fontSize: 11.5, color: T.ink2, letterSpacing: "0.08em" }}>GOOGLE VS A YEAR AGO</div></div>
+            <div><div style={{ fontSize: 30, fontWeight: 800, letterSpacing: "-0.02em" }}>{roll(s.ads)}</div><div style={{ fontFamily: MONO, fontSize: 11.5, color: T.ink2, letterSpacing: "0.08em" }}>ADS FOUND</div></div>
           </div>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, justifyContent: "center" }}>
-          {rows.length === 0 && <div style={{ fontSize: 14, color: "var(--ink2)" }}>No shop results for this keyword yet. Scan it on Allegro, Amazon or AliExpress.</div>}
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, justifyContent: "center" }}>
+          {rows.length === 0 && <div style={{ ...glass, padding: 20, fontSize: 15, color: T.ink2 }}>No shop results for this keyword yet. Scan it on Allegro, Amazon or AliExpress.</div>}
           {rows.map((r, k) => {
-            const p = spring({ frame: f - 18 - k * 10, fps, config: { damping: 16 } });
+            const p = spring({ frame: f - 16 - k * 9, fps, config: { damping: 15 } });
             return (
-              <div key={`${r.name}${k}`} style={{ opacity: p, transform: `translateY(${(1 - p) * 14}px)`, display: "grid", gridTemplateColumns: "48px 1fr auto", alignItems: "center", gap: 12, padding: "8px 10px", borderRadius: 12, background: "var(--surface2)", border: "1px solid var(--line)" }}>
+              <div key={`${r.name}${k}`} style={{ ...glass, opacity: p, transform: `perspective(900px) translateX(${(1 - p) * 60}px) rotateY(${(1 - p) * -25}deg)`, display: "grid", gridTemplateColumns: "56px 1fr auto", alignItems: "center", gap: 14, padding: "10px 14px", borderColor: k === 0 ? T.accent : T.line2, boxShadow: k === 0 ? `0 0 40px rgba(140,112,255,.28), ${glass.boxShadow}` : glass.boxShadow }}>
                 {r.image
                   // eslint-disable-next-line @next/next/no-img-element
-                  ? <img src={r.image} alt="" referrerPolicy="no-referrer" style={{ width: 48, height: 48, objectFit: "contain", borderRadius: 8, background: "var(--surface)" }} />
-                  : <div style={{ width: 48, height: 48, borderRadius: 8, background: "var(--surface)", display: "grid", placeItems: "center", fontWeight: 800, color: "var(--ink3)" }}>{k + 1}</div>}
+                  ? <img src={r.image} alt="" referrerPolicy="no-referrer" style={{ width: 56, height: 56, objectFit: "contain", borderRadius: 10, background: T.ink }} />
+                  : <div style={{ width: 56, height: 56, borderRadius: 10, background: T.surface2, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 20, color: T.accentInk }}>#{k + 1}</div>}
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.name}</div>
-                  <div style={{ marginTop: 5, height: 6, borderRadius: 3, background: "var(--surface)", overflow: "hidden" }}><div style={{ width: `${((r.units ?? 0) / maxU) * p * 100}%`, height: "100%", background: "var(--accent)" }} /></div>
+                  <div style={{ fontFamily: MONO, fontSize: 11, color: T.accentInk, letterSpacing: "0.08em" }}>#{k + 1} · {(MARKET[r.market] ?? r.market).toUpperCase()}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 2 }}>{r.name}</div>
+                  <div style={{ marginTop: 7, height: 5, borderRadius: 3, background: T.surface2, overflow: "hidden" }}><div style={{ width: `${((r.units ?? 0) / maxU) * p * 100}%`, height: "100%", background: `linear-gradient(90deg, ${T.accent}, ${T.accentInk})`, boxShadow: `0 0 10px ${T.accent}` }} /></div>
                 </div>
                 <div style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
-                  <div style={{ fontSize: 14, fontWeight: 800 }}>{r.price !== null ? money(r.price) : "—"}</div>
-                  <div style={{ fontSize: 11.5, color: "var(--ink2)" }}>{r.units !== null ? `${Math.round((r.units ?? 0) * p).toLocaleString("en-US")} ${r.recent ? "sold lately" : "sold"}` : r.market}</div>
+                  <div style={{ fontSize: 19, fontWeight: 800 }}>{r.price !== null ? money(r.price) : "—"}</div>
+                  <div style={{ fontSize: 12, color: T.ink2 }}>{r.units !== null ? `${Math.round((r.units ?? 0) * p).toLocaleString("en-US")} ${r.recent ? "sold lately" : "sold"}` : "units not shown"}</div>
                 </div>
               </div>
             );
           })}
         </div>
       </div>
-      <Dots count={slides.length} i={i} f={f} W={W} />
+      <Progress count={slides.length} i={i} f={f} narrow={narrow} />
     </AbsoluteFill>
   );
 }
 
 const LEVEL: Record<string, string> = { breaking_out: "Breaking out", spike: "Spike", rising: "Rising" };
-const DIR: Record<string, { t: string; c: string }> = { rising: { t: "▲ Rising", c: "var(--pos)" }, falling: { t: "▼ Falling", c: "var(--neg)" }, flat: { t: "▬ Flat", c: "var(--ink2)" } };
+const DIR: Record<string, { t: string; c: string }> = { rising: { t: "▲ Rising", c: T.pos }, falling: { t: "▼ Falling", c: "oklch(0.72 0.15 25)" }, flat: { t: "▬ Flat", c: T.ink2 } };
 
-/** The radar as a carousel: each new find with its growth climbing, then every niche's trend score racing to its value. */
+/** The radar as a carousel on the brand stage: each new find with a sweep and its growth climbing, then every niche's score racing in. */
 export function RadarCarouselScene({ slides }: RadarCarouselProps) {
   const { fps, width: W, height: H } = useVideoConfig();
-  const { i, f, opacity, x } = useSlide(slides.length);
+  const { frame, i, f, style } = useSlide(slides.length);
   const s = slides[i];
   if (!s) return null;
-  const narrow = W < 600;
+  const narrow = W < 700;
   return (
-    <AbsoluteFill style={{ fontFamily: "inherit", color: "var(--ink)", padding: narrow ? "20px 20px 40px" : "24px 30px 40px" }}>
-      <div style={{ opacity, transform: `translateX(${x}px)`, height: "100%" }}>
+    <AbsoluteFill style={{ fontFamily: "var(--font-ui), 'Plus Jakarta Sans', sans-serif", color: T.ink }}>
+      <Backdrop frame={frame} W={W} H={H} dust={18} />
+      <div style={{ position: "absolute", inset: narrow ? "26px 28px 40px" : "34px 44px 40px", ...style }}>
         {s.kind === "find" ? (() => {
-          const pop = spring({ frame: f - 4, fps, config: { damping: 11 } });
-          const g = interpolate(f, [12, 60], [0, Math.min(s.growthPct, 5000)], clamp);
-          const bars = 14;
+          const pop = spring({ frame: f - 4, fps, config: { damping: 10 } });
+          const g = interpolate(f, [14, 64], [0, Math.min(s.growthPct, 5000)], cl);
+          const C = narrow ? { r: 92 } : { r: 128 };
+          const ang = (frame / 60) * Math.PI * 2;
           return (
-            <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 360px", gap: narrow ? 18 : 30, height: "100%", alignItems: "center" }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent)" }}>Trend radar · new find</div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <span style={{ transform: `scale(${pop})`, padding: "3px 10px", borderRadius: 999, background: "var(--accent-soft)", color: "var(--accent-ink)", fontSize: 12.5, fontWeight: 700 }}>{LEVEL[s.level] ?? s.level}</span>
-                  {s.en && <span style={{ fontSize: 13, color: "var(--ink2)" }}>{short(s.en, 40)}</span>}
+            <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "1fr 300px", gap: narrow ? 20 : 40, height: "100%", alignItems: "center" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <Eyebrow>Trend radar · new find</Eyebrow>
+                  <span style={{ transform: `scale(${pop})`, padding: "4px 12px", borderRadius: 999, background: T.accentSoft, color: T.accentInk, border: `1px solid ${T.accent}`, fontSize: 12.5, fontWeight: 700 }}>{LEVEL[s.level] ?? s.level}</span>
                 </div>
-                <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: "-0.01em", lineHeight: 1.1 }}>{short(s.term, 40)}</div>
-                <div style={{ fontSize: 13.5, color: "var(--ink2)", lineHeight: 1.45, opacity: interpolate(f, [30, 50], [0, 1], clamp) }}>{short(s.why, narrow ? 170 : 210)}</div>
+                <Title text={short(s.term, 42)} f={f} size={narrow ? 34 : 44} />
+                {s.en && <div style={{ fontSize: 15, color: T.ink2, opacity: ease(f, 16, 30) }}>{short(s.en, 60)}</div>}
+                <div style={{ fontSize: narrow ? 52 : 64, fontWeight: 800, letterSpacing: "-0.03em", color: T.pos, fontVariantNumeric: "tabular-nums", textShadow: "0 0 30px rgba(120,220,170,.3)" }}>{s.growth.startsWith("Breakout") && f > 64 ? "Breakout" : `+${Math.round(g).toLocaleString("en-US")}%`}</div>
+                <div style={{ fontSize: 14, color: T.ink2, lineHeight: 1.45, maxWidth: 560, opacity: ease(f, 34, 54) }}>{short(s.why, narrow ? 150 : 200)}</div>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                <div style={{ fontSize: 40, fontWeight: 800, color: "var(--pos)", fontVariantNumeric: "tabular-nums" }}>{s.growth.startsWith("Breakout") ? (f > 50 ? "Breakout" : `+${Math.round(g).toLocaleString("en-US")}%`) : `+${Math.round(g).toLocaleString("en-US")}%`}</div>
-                <div style={{ fontSize: 12.5, color: "var(--ink2)" }}>more Google searches in Poland</div>
-                <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: 80 }}>
-                  {Array.from({ length: bars }, (_, k) => {
-                    const t = k / (bars - 1);
-                    const target = 0.12 + Math.pow(t, 3) * 0.88;
-                    const grow = spring({ frame: f - 10 - k * 3, fps, config: { damping: 14 } });
-                    return <div key={k} style={{ flex: 1, height: `${target * grow * 100}%`, borderRadius: 3, background: k === bars - 1 ? "var(--accent)" : "var(--accent-soft)" }} />;
-                  })}
-                </div>
+              <div style={{ position: "relative", width: C.r * 2, height: C.r * 2, justifySelf: "center", borderRadius: "50%", border: `1px solid ${T.line2}`, overflow: "hidden", background: "radial-gradient(circle, rgba(140,112,255,.14), rgba(17,16,21,.2) 70%)", order: narrow ? -1 : 0, transform: narrow ? "scale(.8)" : undefined }}>
+                {[0.33, 0.66].map((k) => <div key={k} style={{ position: "absolute", inset: (1 - k) * C.r, borderRadius: "50%", border: `1px solid ${T.line}` }} />)}
+                <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `conic-gradient(from ${(ang * 180) / Math.PI}deg, rgba(140,112,255,.6), rgba(140,112,255,0) 70deg, transparent 360deg)` }} />
+                <div style={{ position: "absolute", left: C.r * 1.38 - 7, top: C.r * 0.52 - 7, width: 14, height: 14, borderRadius: 7, background: T.pos, boxShadow: `0 0 ${14 + Math.sin(frame / 5) * 8}px ${T.pos}`, transform: `scale(${pop})` }} />
               </div>
             </div>
           );
         })() : (() => {
-          const rows = s.niches.slice(0, narrow ? 8 : 5);
-          const rowH = Math.min(40, (H - 120) / Math.max(1, rows.length));
+          const rows = s.niches.slice(0, narrow ? 7 : 5);
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent)" }}>Your niches this week</div>
-              <div style={{ fontSize: 22, fontWeight: 800 }}>Trend score, 0 to 100</div>
-              {rows.map((n, k) => {
-                const p = spring({ frame: f - 10 - k * 8, fps, config: { damping: 18 } });
-                const d = DIR[n.direction] ?? DIR.flat!;
-                return (
-                  <div key={n.name} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 46px" : "230px 1fr 46px 90px", alignItems: "center", gap: 12, height: rowH, opacity: p }}>
-                    <b style={{ fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", gridColumn: narrow ? "1 / 2" : undefined }}>{n.name}</b>
-                    {!narrow && <div style={{ height: 12, borderRadius: 6, background: "var(--surface2)", overflow: "hidden" }}><div style={{ width: `${n.score * p}%`, height: "100%", borderRadius: 6, background: n.score >= 58 ? "var(--pos)" : n.score < 42 ? "var(--neg)" : "var(--accent)" }} /></div>}
-                    <span style={{ fontSize: 16, fontWeight: 800, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{Math.round(n.score * p)}</span>
-                    {!narrow && <span style={{ fontSize: 12.5, fontWeight: 700, color: d.c }}>{d.t}</span>}
-                  </div>
-                );
-              })}
+              <Eyebrow>Your niches this week</Eyebrow>
+              <Title text="Trend score, 0 to 100" f={f} size={narrow ? 30 : 34} />
+              <div style={{ display: "flex", flexDirection: "column", gap: narrow ? 10 : 9, marginTop: 6 }}>
+                {rows.map((n, k) => {
+                  const p = spring({ frame: f - 14 - k * 8, fps, config: { damping: 18 } });
+                  const d = DIR[n.direction] ?? DIR.flat!;
+                  const c = n.score >= 58 ? T.pos : n.score < 42 ? "oklch(0.72 0.15 25)" : T.accent;
+                  return (
+                    <div key={n.name} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr 44px" : "260px 1fr 50px 96px", alignItems: "center", gap: 14, opacity: p, transform: `translateX(${(1 - p) * 30}px)` }}>
+                      <b style={{ fontSize: 15.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{n.name}</b>
+                      {!narrow && <div style={{ height: 12, borderRadius: 6, background: T.surface2, overflow: "hidden" }}><div style={{ width: `${n.score * p}%`, height: "100%", borderRadius: 6, background: c, boxShadow: `0 0 12px ${c}` }} /></div>}
+                      <span style={{ fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>{Math.round(n.score * p)}</span>
+                      {!narrow && <span style={{ fontFamily: MONO, fontSize: 12, fontWeight: 600, color: d.c }}>{d.t}</span>}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           );
         })()}
       </div>
-      <Dots count={slides.length} i={i} f={f} W={W} />
+      <Progress count={slides.length} i={i} f={f} narrow={narrow} />
     </AbsoluteFill>
   );
 }

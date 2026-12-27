@@ -1331,3 +1331,4 @@ a.az-kpi.kx-kpi-link:hover { border-color: color-mix(in oklab, var(--accent) 45%
 .sc-bar { display: flex; align-items: center; gap: 8px; }
 .sc-bar .btn { min-width: 34px; font-size: 16px; line-height: 1; }
 .sc-open { margin-left: auto; }
+.sc-stage { border: 0; border-radius: 16px; box-shadow: 0 24px 60px -30px var(--accent); }
