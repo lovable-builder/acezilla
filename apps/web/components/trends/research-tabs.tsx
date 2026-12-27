@@ -123,28 +123,49 @@ export async function NichesTab({ supabase, ws, cats, canWrite }: { supabase: Su
   const last = new Map<string, string>();
   for (const s of snaps ?? []) { const k = `${s.marketplace}|${String(s.keyword).toLowerCase()}`; if (!last.has(k)) last.set(k, s.scanned_at as string); }
   const staleBefore = Date.now() - STALE_DAYS * 86400e3;
-  if (!cats.length) return <section className="card az-empty"><h3>No niches yet</h3><p className="muted">Add a niche under Trends to see its coverage here.</p></section>;
+  if (!cats.length) return (
+    <section className="card az-empty">
+      <h3>No niches yet</h3>
+      <p className="muted">A niche is a group of keywords you watch together (for example “camping”: materac dmuchany, namiot, śpiwór). Add one under Trends; this tab then shows which of its keywords still need a scan on each site.</p>
+      <div><Link className="btn btn-sm" href="/trends">Go to Trends to add a niche</Link></div>
+    </section>
+  );
   return (
     <>
-      <p className="muted" style={{ margin: 0 }}>Each cell is the last scan of that keyword on that source. Older than {STALE_DAYS} days counts as missing.</p>
+      <section className="card nx-intro">
+        <p className="nx-lead">Which keywords of each niche have fresh data on every site. Press <b>Scan what&apos;s missing</b> to fill the gaps in one go.</p>
+        <div className="nx-legend" aria-label="Legend">
+          <span><i className="nx-dot nx-ok" />scanned in the last {STALE_DAYS} days</span>
+          <span><i className="nx-dot nx-old" />older than {STALE_DAYS} days, counts as missing</span>
+          <span><i className="nx-dot nx-none" />never scanned</span>
+        </div>
+      </section>
       {cats.map((c) => {
         const kws = [...new Set(c.keywords.map(normKeyword).filter((k) => k.length >= 2))];
         const missing = kws.reduce((n, k) => n + NICHE_SOURCES.filter((m) => { const at = last.get(`${m}|${k}`); return !at || new Date(at).getTime() < staleBefore; }).length, 0);
+        const total = kws.length * NICHE_SOURCES.length;
         return (
           <section key={c.id} className="card">
-            <div className="az-card-head"><h3>{c.name} <span className="muted tabnum">({int(kws.length)} keywords)</span></h3>{canWrite && <ScanNicheButton id={c.id} missing={missing} />}</div>
-            {kws.length === 0 ? <p className="muted">This niche has no keywords yet.</p> : (
-              <div style={{ overflowX: "auto" }}>
-                <table className="t">
+            <div className="az-card-head">
+              <div>
+                <h3>{c.name}</h3>
+                <small className="muted tabnum">{int(kws.length)} keyword{kws.length === 1 ? "" : "s"}{total ? ` · ${missing === 0 ? "all up to date" : `${int(missing)} of ${int(total)} scans missing or old`}` : ""}</small>
+              </div>
+              {canWrite && <ScanNicheButton id={c.id} missing={missing} />}
+            </div>
+            {kws.length === 0 ? <p className="muted">This niche has no keywords yet. Add some under Trends.</p> : (
+              <div className="nx-scroll">
+                <table className="t nx-table">
                   <thead><tr><th>Keyword</th>{NICHE_SOURCES.map((m) => <th key={m}>{SOURCE_SHORT[m]}</th>)}</tr></thead>
                   <tbody>
                     {kws.map((k) => (
                       <tr key={k}>
-                        <td><Link className="link" href={`/trends/explore?q=${encodeURIComponent(k)}`}>{k}</Link></td>
+                        <td><Link className="link nx-kw" href={`/trends/explore?q=${encodeURIComponent(k)}`} title={`Open “${k}” in Keywords`}>{k}</Link></td>
                         {NICHE_SOURCES.map((m) => {
                           const at = last.get(`${m}|${k}`);
                           const stale = !at || new Date(at).getTime() < staleBefore;
-                          return <td key={m} className={`tabnum ${stale ? "muted" : ""}`}>{at ? ago(at) : "—"}{at && stale ? " · old" : ""}</td>;
+                          const cls = !at ? "nx-none" : stale ? "nx-old" : "nx-ok";
+                          return <td key={m} className={`tabnum ${cls}`} title={at ? `${SOURCE_SHORT[m]}: last scan ${ago(at)}${stale ? " (old)" : ""}` : `${SOURCE_SHORT[m]}: never scanned`}><i className={`nx-dot ${cls}`} />{at ? ago(at) : "never"}</td>;
                         })}
                       </tr>
                     ))}

@@ -6,6 +6,7 @@ import { loadBoard } from "@/lib/trends";
 import { loadBestSellers } from "@/lib/best-sellers";
 import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { BriefButton } from "@/components/trends/buttons";
+import { NicheActions, NicheWords } from "@/components/trends/niche-controls";
 import { AdList, BriefView, SellerList } from "@/components/trends/sellers";
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 
@@ -49,6 +50,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
         <div className="inline-actions">
           <Link className="btn btn-sm btn-ghost" href={`/plan?s=niche:${c.id}`}>Media plan & budget</Link>
           <BriefButton categoryId={c.id} label={brief ? "Rewrite the AI brief" : "Write the AI media-buying brief"} />
+          <NicheActions id={c.id} name={c.name} />
         </div>
       </header>
 
@@ -91,7 +93,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
 
       <div className="grid2">
         {suggestions.length > 0 && <section className="card"><h3>What Poland types into Google</h3><div className="tags">{suggestions.map((k) => <span key={k} className="tag">{k}</span>)}</div></section>}
-        <section className="card"><h3>Tracked words</h3><div className="tags">{c.keywords.map((k) => <span key={k} className="tag">{k}</span>)}</div><Link href="/setup" className="link">Edit in Categories</Link></section>
+        <section className="card"><h3>Tracked words</h3><NicheWords id={c.id} keywords={c.keywords} /></section>
       </div>
 
       {(drafts ?? []).length > 0 && (

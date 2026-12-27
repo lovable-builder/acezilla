@@ -24,7 +24,9 @@ const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro
 
 /** Competitor research: the ad libraries a company or website is looked up in (Google only by website). */
 const LIBRARIES: { id: string; label: string }[] = [{ id: "google_ads", label: "Google ads" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "bing_ads", label: "Bing ads" }];
-const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads", "bing_ads"]);
+const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads", "google_search", "bing_ads"]);
+/** What one result of a source is: ads for ad libraries and Google search ads, threads for forums, weeks for Google Trends, products for shops. */
+const unitOf = (m: string) => (AD_SOURCES.has(m) ? "ads" : m === "forums" ? "threads" : m === "google_trends" ? "weeks" : "products");
 
 /** `competitor` switches the card to Competitor research: it follows the lookups of one company or website instead of a keyword. */
 export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[] } }) {
@@ -128,7 +130,7 @@ export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; k
               <span className="sp-dot" aria-hidden="true">{state === "ok" ? "✓" : state === "fail" ? "!" : ""}</span>
               <b>{r.label}</b>
               <span className="sp-msg">
-                {r.status === "done" ? `${r.read ?? 0} ${AD_SOURCES.has(r.marketplace) ? "ads" : "products"} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${AD_SOURCES.has(r.marketplace) ? "ads" : "offers"} on the site` : ""}`
+                {r.status === "done" ? `${r.read ?? 0} ${unitOf(r.marketplace)} read${r.total !== null ? ` · ${r.total.toLocaleString("en-US")} ${unitOf(r.marketplace) === "products" ? "offers" : unitOf(r.marketplace)} on the site` : ""}`
                   : r.status === "failed" ? <>{r.error ?? "Failed"}{r.marketplace === "tiktok_ads" && /puzzle/i.test(r.error ?? "") && <> · <a className="link" href="/connections/scanner#tiktok-api">Use TikTok's official API: no puzzles</a></>}</>
                   : cur?.marketplace === r.marketplace && cur.waitingForYou ? <>Needs you: the site wants a check. Solve it in the tab the scanner opened (it waits up to 10 minutes), then <button className="btn btn-sm" onClick={handBack}>Continue</button></>
                   : waitingGap ? `Next, after a polite ${waitingGap}s pause on this site`

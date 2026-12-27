@@ -1227,3 +1227,101 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 .mo-replay:hover { color: var(--ink); border-color: var(--ink3); }
 .rd-motion { display: flex; flex-direction: column; gap: 10px; }
 .rd-motion-foot { margin: 0; font-size: 12.5px; }
+
+/* =====================================================================================================================
+   Market research, keyword page: numbered sections (demand → selling → ads → buyers → products → verdict).
+   ===================================================================================================================== */
+.kx-sec { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 80px; min-width: 0; }
+.kx-sec-head { display: flex; gap: 10px; align-items: baseline; padding-top: 10px; }
+.kx-sec-n { font: 600 12px var(--font-mono), monospace; color: var(--accent-ink); letter-spacing: .04em; flex: none; }
+.kx-sec-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+.kx-sec-head p { margin: 2px 0 0; font-size: 13.5px; color: var(--ink2); }
+.kx-jump { display: flex; gap: 6px; flex-wrap: wrap; }
+.kx-jump a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink2); }
+.kx-jump a:hover { color: var(--ink); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+/* Empty value in a KPI tile: a short muted phrase instead of a lonely dash. */
+.az-kpi > b.az-kpi-none { font-size: 16px; font-weight: 600; color: var(--ink3); letter-spacing: 0; line-height: 1.5; }
+.az-kpi small { font-size: 12px; }
+a.az-kpi.kx-kpi-link { color: var(--ink); transition: border-color 120ms; }
+a.az-kpi.kx-kpi-link:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+.kx-of { font-size: 13px; font-weight: 500; color: var(--ink3); margin-left: 2px; }
+.kx-empty { margin: 0; padding: 14px 16px; border: 1px dashed var(--line2); border-radius: var(--radius); background: var(--surface); color: var(--ink2); font-size: 13.5px; }
+.kx-hint { margin: -4px 0 0; font-size: 12.5px; }
+.kx-adv { overflow-wrap: anywhere; }
+.kx-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.kx-watch { display: flex; flex-direction: column; gap: 6px; }
+.kx-watch + .kx-watch { border-top: 1px solid var(--line); padding-top: 10px; }
+.kx-rows { display: flex; flex-direction: column; }
+/* "Show all" for long tables without JS: a hidden checkbox before the table, its label after it. */
+.kx-rest, .kx-hide { display: none; }
+.kx-more-in:checked ~ .kx-table-wrap .kx-rest { display: table-row-group; }
+.kx-more-in:checked ~ .kx-more-btn .kx-show { display: none; }
+.kx-more-in:checked ~ .kx-more-btn .kx-hide { display: inline; }
+.kx-more-btn { align-self: flex-start; cursor: pointer; }
+.kx-fold > summary { list-style: none; cursor: pointer; width: fit-content; }
+.kx-fold > summary::-webkit-details-marker { display: none; }
+.kx-fold[open] > summary { display: none; }
+.kx-menu { min-width: min(280px, calc(100vw - 32px)); }
+.rowline > span { min-width: 0; overflow-wrap: break-word; }
+@media (max-width: 560px) {
+  .kx-title h2 { font-size: 22px; overflow-wrap: anywhere; }
+  .kx-actions { width: 100%; }
+  .kx-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .kx-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .kx-jump::-webkit-scrollbar { display: none; }
+  .kx-jump a { flex: none; min-height: 40px; white-space: nowrap; }
+  .kx-sec-head h2 { font-size: 17px; }
+  /* Five years squeezed to a phone: axis labels stay readable (SVG units scale down with the chart). */
+  .az-chart .az-axis { font-size: 28px; }
+}
+
+/* Keyword list (rail) */
+.kr-kw { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.kr-item { min-height: 34px; }
+.kr-head h3 .muted { font-weight: 500; margin-left: 4px; }
+.kr-toggle { align-self: flex-start; }
+.kr-wipe { font-size: 12.5px; color: var(--ink2); display: inline-flex; gap: 6px; align-items: center; }
+.kr-low { background: color-mix(in oklab, var(--neg) 10%, var(--surface)); color: var(--neg); }
+@media (max-width: 560px) {
+  .kr-item { min-height: 40px; }
+  .kr-kw { max-width: 20ch; }
+  .kr-head .inline-actions { width: 100%; }
+}
+
+/* Product rows on a phone: the price moves under the title instead of disappearing. */
+@media (max-width: 760px) {
+  .seller > .seller-num:last-child:not(:empty) { display: flex; grid-column: 2 / -1; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 8px; text-align: left; }
+  .seller > .seller-num:last-child b { font-size: 14px; }
+}
+
+/* Niches tab: coverage grid */
+.nx-intro { gap: 10px; }
+.nx-lead { margin: 0; font-size: 14px; color: var(--ink2); }
+.nx-legend { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink2); }
+.nx-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; flex: none; }
+.nx-dot.nx-ok { background: var(--pos); }
+.nx-dot.nx-old { background: var(--warn); }
+.nx-dot.nx-none { background: transparent; border: 1.5px solid var(--line2); }
+.nx-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.nx-table th, .nx-table td { text-align: left; white-space: nowrap; }
+.nx-table td.nx-ok { color: var(--ink); }
+.nx-table td.nx-old { color: var(--warn-ink); }
+.nx-table td.nx-none { color: var(--ink3); }
+/* The keyword column stays put while the sources scroll sideways on a phone. */
+.nx-table th:first-child, .nx-table td:first-child { position: sticky; left: 0; z-index: 1; }
+.nx-table td:first-child { background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+.nx-table th:first-child { box-shadow: 1px 0 0 var(--line); }
+.nx-kw { display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; font-weight: 550; }
+@media (max-width: 560px) { .nx-kw { max-width: 16ch; } }
+
+/* Niche controls (Trends board, niche page, Track on the keyword page) */
+.nc-select { padding: 6px 10px; font-size: 13px; max-width: 220px; }
+.nc-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.nc-form .field { flex: 1 1 200px; min-width: 0; }
+.nc-word { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; }
+.nc-word a { color: inherit; }
+.nc-word button { border: 0; background: none; color: var(--ink3); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 4px; border-radius: 999px; }
+.nc-word button:hover { color: var(--neg); background: var(--surface); }
+.nc-confirm { flex-wrap: wrap; font-size: 13px; color: var(--ink2); }
+.nc-danger { background: var(--neg); border-color: var(--neg); color: var(--bg); }
+.trend-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

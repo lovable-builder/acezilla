@@ -4,6 +4,7 @@ import { loadBoard } from "@/lib/trends";
 import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 import { RefreshButton } from "@/components/trends/buttons";
+import { NewNiche } from "@/components/trends/niche-controls";
 
 export const metadata = { title: "Trends · acezilla" };
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export default async function Trends({ searchParams }: { searchParams: Promise<{
           <h1 className="page" style={{ margin: 0 }}>What is about to sell</h1>
           <p className="sub">One score per niche, 0 to 100. Above 58 is rising, below 42 is falling. {week ? `Latest full week: ${week}.` : "No scores yet."}</p>
         </div>
-        <RefreshButton />
+        <div className="trend-head-actions"><NewNiche /><RefreshButton /></div>
       </div>
       <div className="chips" role="group" aria-label="Filter by direction">
         <Link href="/trends" className={`chip${!filter ? " on" : ""}`}>All</Link>
@@ -48,6 +49,7 @@ export default async function Trends({ searchParams }: { searchParams: Promise<{
         ))}
         {sorted.length === 0 && <div className="empty"><b>Nothing matches this filter</b><Link href="/trends" className="link">Show all niches</Link></div>}
       </div>
+      <p className="muted">Open a niche to rename it, delete it or change its words. Tracking a keyword in Market research adds it to a niche here.</p>
       <p className="muted">Sources not connected yet: Google search demand needs Google Ads reconnected, and competitor ads need Meta Ad Library approval. Until then a score rests on fewer sources, so its confidence stays low and no budget drafts are made.</p>
     </>
   );
