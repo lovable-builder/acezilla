@@ -71,7 +71,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
       {top.length > 0 && (
         <section className="card">
           <div className="az-card-head"><h3>Best sellers in this niche</h3><Link href={`/trends/best-sellers?niche=${c.slug}`} className="link">See all →</Link></div>
-          <SellerList rows={top} currency={current.currency} />
+          <SellerList rows={top} currency={current.currency} country={current.country} />
         </section>
       )}
 
@@ -89,7 +89,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
         )}
       </div>
 
-      {ads.length > 0 && <section className="card"><h3>Ads running the longest</h3><AdList rows={ads} /></section>}
+      {ads.length > 0 && <section className="card"><h3>Ads running the longest</h3><AdList rows={ads} country={current.country} /></section>}
 
       <div className="grid2">
         {suggestions.length > 0 && <section className="card"><h3>What Poland types into Google</h3><div className="tags">{suggestions.map((k) => <span key={k} className="tag">{k}</span>)}</div></section>}

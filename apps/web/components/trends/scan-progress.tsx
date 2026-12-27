@@ -29,7 +29,7 @@ const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads", "google_sear
 const unitOf = (m: string) => (AD_SOURCES.has(m) ? "ads" : m === "forums" ? "threads" : m === "google_trends" ? "weeks" : "products");
 
 /** `competitor` switches the card to Competitor research: it follows the lookups of one company or website instead of a keyword. */
-export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[] } }) {
+export function ScanProgress({ rows, keyword, competitor, country }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[]; }; country?: string }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
@@ -80,7 +80,7 @@ export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; k
     return () => { clearInterval(r); clearInterval(c); document.removeEventListener("visibilitychange", back); };
   }, [open, router]);
 
-  const all = competitor ? LIBRARIES.filter((x) => competitor.site || x.id !== "google_ads") : SITES;
+  const all = competitor ? LIBRARIES.filter((x) => competitor.site || x.id !== "google_ads") : SITES.map((x) => (x.id === "amazon" && country === "DE" ? { ...x, label: "Amazon.de" } : x));
   const missing2 = all.filter((x) => !rows.some((r) => r.marketplace === x.id));
   const mine = new Set([keyword, ...(competitor?.terms ?? [])].map((t) => t.toLowerCase()));
   const what = competitor ? "ad libraries" : "sites";

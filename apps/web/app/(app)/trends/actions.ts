@@ -29,7 +29,7 @@ export async function generateMarketBrief(categoryId: string): Promise<{ ok: boo
     const cat = (await ensureCategories(supabase, workspace.id)).find((c) => c.id === categoryId);
     if (!cat) return { ok: false, message: "Unknown niche" };
     if (!(await takeAiQuota(workspace.id, "market"))) return { ok: false, message: "Today's limit of AI briefs is reached. Try again tomorrow." };
-    const evidence = await buildMarketEvidence(supabase, { id: workspace.id, currency: current.currency }, cat);
+    const evidence = await buildMarketEvidence(supabase, { id: workspace.id, currency: current.currency, country: current.country }, cat);
     if (!evidence.topSellers.length && !evidence.metaAds.length && !evidence.autocomplete.length) return { ok: false, message: "Nothing scanned for this niche yet. Scan a few of its keywords first." };
     try {
       const brief = await writeMarketBrief(evidence);

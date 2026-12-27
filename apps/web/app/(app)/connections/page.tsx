@@ -165,10 +165,10 @@ export default async function Connections({ searchParams }: { searchParams: Prom
             <span className="logo-row">
               <BrandLogo brand="allegro" size={40} />
               {/* Amazon and AliExpress are not in the icon set, so they get plain lettermark tiles in their brand colours. */}
-              <span className="logo-tile" title="Amazon.pl" style={{ background: "#232F3E", color: "#FF9900", fontSize: 10 }}>amazon</span>
+              <span className="logo-tile" title="Amazon" style={{ background: "#232F3E", color: "#FF9900", fontSize: 10 }}>amazon</span>
               <span className="logo-tile" title="AliExpress" style={{ background: "#E62E04", color: "#fff" }}>Ali</span>
             </span>
-          } name="Scanner" desc="A Chrome extension that runs the Market research searches: Allegro, Amazon.pl, AliExpress, the Meta, Google and TikTok ad libraries and Google search ads"
+          } name="Scanner" desc="A Chrome extension that runs the Market research searches: Allegro, Ceneo, Amazon, AliExpress, the Meta, Google and TikTok ad libraries and Google search ads"
           health={scannerHealth} lastSync={scanSeen ?? undefined} accounts={["your Chrome"]} accountWord="browser"
           action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">{scannerHealth ? "Choose searches" : "Set up"}</Link></Button>}
         />

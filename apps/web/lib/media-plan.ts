@@ -39,7 +39,7 @@ export interface PlanContext { signals: PlanSignals; topSellers: unknown[]; auto
   catalog: { count: number; website: number; allegro: number } | null }
 
 /** Everything the planner knows about a niche or a checked keyword, plus your own ad results and money targets. */
-export async function buildPlanContext(supabase: SupabaseClient, ws: { id: string; currency: string }, scope: Scope): Promise<PlanContext | null> {
+export async function buildPlanContext(supabase: SupabaseClient, ws: { id: string; currency: string; country?: string }, scope: Scope): Promise<PlanContext | null> {
   const cats = await ensureCategories(supabase, ws.id);
   let subject: string, keywords: string[], demand: KeywordDemand | null = null, trendScore: number | null = null;
   let evidence: Awaited<ReturnType<typeof buildMarketEvidence>> | null = null;

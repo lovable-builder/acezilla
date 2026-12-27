@@ -14,7 +14,7 @@ export async function writeMediaPlan(scopeRaw: string, monthlyRaw: number, phase
     if (!current || current.id !== workspace.id) return { ok: false, message: "No workspace" };
     const scope = parseScope(scopeRaw);
     if (!scope) return { ok: false, message: "Pick a niche or keyword first." };
-    const ctx = await buildPlanContext(supabase, { id: workspace.id, currency: current.currency ?? "PLN" }, scope);
+    const ctx = await buildPlanContext(supabase, { id: workspace.id, currency: current.currency ?? "PLN", country: current.country }, scope);
     if (!ctx) return { ok: false, message: "That niche or keyword no longer exists." };
     const monthly = clampBudget(monthlyRaw);
     const phase: Phase = phaseRaw === "scale" ? "scale" : "launch";
@@ -43,7 +43,7 @@ export async function analyzeMediaMarket(scopeRaw: string, phaseRaw: string, eco
     if (!current || current.id !== workspace.id) return { ok: false, message: "No workspace" };
     const scope = parseScope(scopeRaw);
     if (!scope) return { ok: false, message: "Pick a niche or keyword first." };
-    const ctx = await buildPlanContext(supabase, { id: workspace.id, currency: current.currency ?? "PLN" }, scope);
+    const ctx = await buildPlanContext(supabase, { id: workspace.id, currency: current.currency ?? "PLN", country: current.country }, scope);
     if (!ctx) return { ok: false, message: "That niche or keyword no longer exists." };
     const phase: Phase = phaseRaw === "scale" ? "scale" : "launch";
     const input = readEconomics(econ, ctx);

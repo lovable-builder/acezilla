@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders, todayUtc } from "@/lib/data";
-import { loadBestSellers } from "@/lib/best-sellers";
+import { loadBestSellers, marketName } from "@/lib/best-sellers";
 import { demandStats, isHeatNiche, shiftDate, weatherAdvice, marketOf, type KeywordDemand } from "@acezilla/models";
 import { marketForecast, todayPL } from "@/lib/weather";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
@@ -53,7 +53,7 @@ export default async function Overview() {
     return {
       keyword: c.keyword as string,
       sellers: mine.filter((r) => SHOPS.has(r.market)).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 4)
-        .map((r) => ({ name: r.name, market: r.market, price: r.price, units: r.units, recent: r.unitsKind === "recent", image: r.image })),
+        .map((r) => ({ name: r.name, market: marketName(r.market, current.country), price: r.price, units: r.units, recent: r.unitsKind === "recent", image: r.image })),
       ads: mine.filter((r) => ADS.has(r.market)).length,
       interest: trend.slice(-52).map(([, v]) => v),
       growthPct: demandStats(trend).growthPct,

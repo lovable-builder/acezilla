@@ -6,7 +6,7 @@ import { calibrationFrom, classifyRise, demandStats, forecastTerm, forumThemes, 
 import { getWorkspaceContext } from "@/lib/workspace";
 import { classifier, ensureCategories } from "@/lib/trends";
 import { likeExact, loadKeywordMarket } from "@/lib/explorer";
-import { MARKET_NAME, type Market } from "@/lib/best-sellers";
+import { marketName, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
 import { DeleteCheckButton, RunCompetitorButton, VerdictButton } from "@/components/trends/explorer";
@@ -78,7 +78,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       const open = r.status === "pending" || r.status === "claimed";
       if (!open && new Date(r.created_at as string).getTime() < since) continue;
       const snap = (snaps ?? []).find((n) => n.marketplace === r.marketplace && n.scanned_at >= (r.created_at as string));
-      scanRows.push({ marketplace: r.marketplace as string, label: MARKET_NAME[r.marketplace as Market] ?? String(r.marketplace), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
+      scanRows.push({ marketplace: r.marketplace as string, label: marketName(r.marketplace, current.country), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
     }
     const ORDER = ["allegro", "aliexpress", "amazon", "ceneo", "meta_ads", "tiktok_ads", "google_search", "bing_ads", "forums", "google_ads", "tiktok"];
     scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
@@ -88,7 +88,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const best = [...market.shops].filter((x) => x.market !== "amazon").sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
     // A scan that is still running (or was never started) leads the page; a finished one moves to the bottom as "where the data comes from".
     const scanBusy = scanRows.length === 0 || scanRows.some((r) => r.status === "pending" || r.status === "claimed");
-    const scanCard = <ScanProgress rows={scanRows} keyword={keyword} />;
+    const scanCard = <ScanProgress rows={scanRows} keyword={keyword} country={current.country} />;
     const noAds = market.metaAds === null && (market.tiktokAds ?? null) === null && (market.bingAds ?? null) === null;
     const adRows = ads.slice(0, 40);
     const FIRST_ADS = 10;
@@ -152,7 +152,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <div className="az-kpi" title="Pieces sold by the top 5 offers on the marketplace where they sold the most (Amazon not counted: it hides sales).">
             <span>Best marketplace</span>
             {best && best.topPieces !== null ? <b className="tabnum">{`${int(best.topPieces)} pcs`}</b> : <b className="az-kpi-none">Waiting</b>}
-            <small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small>
+            <small className="muted">{best ? `top 5 sold on ${marketName(best.market, current.country)}` : "waiting for the scan"}</small>
           </div>
           <div className="az-kpi" title={`Ads for this keyword running now in the Meta, TikTok and Bing ad libraries for ${mk.name}.`}>
             <span>Ads running in {mk.name}</span>
@@ -206,7 +206,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
             <div className="az-kpis">
               {market.shops.map((s) => (
                 <div key={s.market} className="az-kpi">
-                  <span>{MARKET_NAME[s.market as Market] ?? s.market}</span>
+                  <span>{marketName(s.market, current.country)}</span>
                   <b className="tabnum">{s.topPieces !== null ? `${int(s.topPieces)} ${s.market === "amazon" ? "ratings" : "pcs"}` : "—"}</b>
                   <small className="muted">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : s.market === "ceneo" ? "top 5 bought recently" : "top 5 sold"}</small>
                   <small className="muted tabnum">{s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
@@ -251,7 +251,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
               <div className="az-card-head"><h3>Competitor prices and stock-outs</h3><small className="muted">latest scan against the one before</small></div>
               {watch.map(({ market: mk, watch: w }) => (w.raised.length + w.cut.length + w.gone.length === 0 ? null : (
                 <div key={mk} className="kx-watch">
-                  <b>{MARKET_NAME[mk]} <span className="muted">· since {ago(w.since)}{w.newOffers ? ` · ${w.newOffers} new offers` : ""}</span></b>
+                  <b>{marketName(mk, current.country)} <span className="muted">· since {ago(w.since)}{w.newOffers ? ` · ${w.newOffers} new offers` : ""}</span></b>
                   {w.gone.length > 0 && <div className="note-bar">{w.gone.length} offer{w.gone.length === 1 ? "" : "s"} that sold well {w.gone.length === 1 ? "is" : "are"} gone (sold out or ended): their buyers are looking elsewhere this week, a good time to push your ads.</div>}
                   {[...w.gone.slice(0, 5).map((g) => ({ k: `g${g.id}`, name: g.name, url: g.url, text: `gone · was ${g.price !== null ? money(g.price, current.currency) : "—"}${g.sold ? ` · ${int(g.sold)} sold` : ""}`, cls: "pos" })),
                     ...w.raised.slice(0, 5).map((p) => ({ k: `r${p.id}`, name: p.name, url: p.url, text: `${money(p.before, current.currency)} → ${money(p.after, current.currency)} (+${p.changePct}%)`, cls: "pos" })),
@@ -300,10 +300,10 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                 <div className="az-card-head"><h3>Top products for “{keyword}”</h3>
                   <div className="az-seg" role="group" aria-label="Site">
                     <Link href={base} className={pick === "all" ? "on" : ""} scroll={false}>All</Link>
-                    {sites.map((m) => <Link key={m} href={`${base}&m=${m}`} className={pick === m ? "on" : ""} scroll={false}>{MARKET_NAME[m as Market] ?? m} <span className="tabnum muted">{products.filter((p) => p.market === m).length}</span></Link>)}
+                    {sites.map((m) => <Link key={m} href={`${base}&m=${m}`} className={pick === m ? "on" : ""} scroll={false}>{marketName(m, current.country)} <span className="tabnum muted">{products.filter((p) => p.market === m).length}</span></Link>)}
                   </div>
                 </div>
-                <SellerList rows={rows} currency={current.currency} showKeyword={false} />
+                <SellerList rows={rows} currency={current.currency} showKeyword={false} country={current.country} />
               </section>
             );
           })() : <p className="kx-empty">No products read yet. They arrive with the marketplace scan.</p>}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { loadBestSellers, MARKET_NAME, type Market, type SellerRow } from "@/lib/best-sellers";
+import { loadBestSellers, marketName, type Market, type SellerRow } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { int, money } from "@/lib/format";
 
@@ -65,7 +65,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
       <header className="az-pagehead">
         <div>
           <h1 className="page">Best sellers</h1>
-          <p className="sub">Search everything your scanner has read on Allegro, AliExpress (ships from Poland) and Amazon.pl, then narrow it down.</p>
+          <p className="sub">Search everything your scanner has read on {current.country === "DE" ? "Amazon.de and AliExpress (ships from Germany)" : "Allegro, AliExpress (ships from Poland) and Amazon.pl"}, then narrow it down.</p>
         </div>
         <div className="inline-actions"><Link href="/trends/ads" className="btn btn-sm btn-ghost">Competitor ads</Link><Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a new keyword</Link></div>
       </header>
@@ -82,7 +82,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
         <div className="bs-grid">
           <label>Found for keyword<select name="kw" defaultValue={kw ?? ""}><option value="">All keywords ({keywords.length})</option>{keywords.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
           <label>Niche<select name="niche" defaultValue={cat?.slug ?? ""}><option value="">All niches</option>{cats.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}</select></label>
-          <label>Market<select name="market" defaultValue={market ?? ""}><option value="">Allegro + AliExpress</option>{SHOPS.map((m) => <option key={m} value={m}>{MARKET_NAME[m]}{m === "amazon" ? " (ratings)" : ""}</option>)}</select></label>
+          <label>Market<select name="market" defaultValue={market ?? ""}><option value="">Allegro + AliExpress</option>{SHOPS.map((m) => <option key={m} value={m}>{marketName(m, current.country)}{m === "amazon" ? " (ratings)" : ""}</option>)}</select></label>
           <label>Sort by<select name="sort" defaultValue={sort}>{Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
           <label>Sold at least<input name="min" type="number" min={0} step={10} defaultValue={sp.min ?? ""} placeholder="any" className="tabnum" /></label>
           <label>Price from ({current.currency})<input name="pmin" type="number" min={0} step={1} defaultValue={sp.pmin ?? ""} placeholder="0" className="tabnum" /></label>
@@ -108,7 +108,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
 
       <section className="card">
         <div className="az-card-head"><h3>{SORTS[sort]}</h3><small className="muted tabnum">showing {int(list.length)} of {int(sorted.length)}</small></div>
-        {sorted.length ? <SellerList rows={list} currency={current.currency} showKeyword={!kw} /> : <p className="muted">No product matches these filters. Loosen one, or <Link href="/trends/explore">scan a new keyword</Link>.</p>}
+        {sorted.length ? <SellerList rows={list} currency={current.currency} showKeyword={!kw} country={current.country} /> : <p className="muted">No product matches these filters. Loosen one, or <Link href="/trends/explore">scan a new keyword</Link>.</p>}
         {sorted.length > list.length && <div className="bs-more"><Link href={more} className="btn btn-sm btn-ghost" scroll={false}>Show 50 more</Link></div>}
       </section>
 

@@ -4,14 +4,14 @@ import { buildMarketPrompt, MARKET_MAX_TOKENS, MARKET_SCHEMA, MARKET_SYSTEM, par
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { loadOrders } from "@/lib/data";
-import { loadBestSellers, MARKET_NAME, unitsLabel, type SellerRow } from "@/lib/best-sellers";
+import { loadBestSellers, marketName, unitsLabel, type SellerRow } from "@/lib/best-sellers";
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 import type { Category } from "@/lib/trends";
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/[^a-z0-9]/g, "");
 
 /** Everything the scanner and the radar know about one niche, trimmed to what a media buyer needs. */
-export async function buildMarketEvidence(supabase: SupabaseClient, workspace: { id: string; currency: string }, c: Category): Promise<MarketEvidence> {
+export async function buildMarketEvidence(supabase: SupabaseClient, workspace: { id: string; currency: string; country?: string }, c: Category): Promise<MarketEvidence> {
   const [rows, { data: score }, { data: sig }, { data: plan }, orders] = await Promise.all([
     loadBestSellers(supabase, workspace.id, 45),
     supabase.from("trend_scores").select("composite_score,direction,rationale").eq("category_id", c.id).order("week", { ascending: false }).limit(1).maybeSingle(),
@@ -22,7 +22,7 @@ export async function buildMarketEvidence(supabase: SupabaseClient, workspace: {
   const mine = rows.filter((r) => r.categoryId === c.id);
   const shop = (m: SellerRow["market"]) => mine.filter((r) => r.market === m).sort((a, b) => (b.units ?? -1) - (a.units ?? -1));
   const topSellers = (["allegro", "aliexpress", "amazon"] as const).flatMap((m) => shop(m).slice(0, m === "amazon" ? 8 : 15)).map((r) => ({
-    market: MARKET_NAME[r.market], title: r.name, pieces: r.units, piecesMeaning: unitsLabel(r), gainSinceLastScan: r.gain, price: r.price, rating: r.rating, reviews: r.reviews, sponsored: r.sponsored, searchedFor: r.keyword,
+    market: marketName(r.market, workspace.country), title: r.name, pieces: r.units, piecesMeaning: unitsLabel(r), gainSinceLastScan: r.gain, price: r.price, rating: r.rating, reviews: r.reviews, sponsored: r.sponsored, searchedFor: r.keyword,
   }));
   const metaByKw = new Map<string, { name: string; daysRunning: number | null }[]>();
   for (const r of mine.filter((x) => x.market === "meta_ads")) metaByKw.set(r.keyword, [...(metaByKw.get(r.keyword) ?? []), { name: r.name, daysRunning: r.units }]);
