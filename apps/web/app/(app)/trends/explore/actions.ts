@@ -5,7 +5,7 @@ import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords,
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
-import { fetchDemand, likeExact, loadKeywordMarket, normKeyword } from "@/lib/explorer";
+import { fetchDemand, likeExact, loadKeywordMarket, normKeyword, settleDemand } from "@/lib/explorer";
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
@@ -53,7 +53,7 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
     const admin = createAdminClient();
     const { count } = await admin.from("keyword_check").select("*", { count: "exact", head: true }).eq("workspace_id", workspace.id).gte("checked_at", new Date(Date.now() - 86400e3).toISOString());
     if ((count ?? 0) >= 60) return { ok: false, message: "60 checks today is the limit. Try again tomorrow." };
-    const demand = await fetchDemand(keyword);
+    const demand = await settleDemand(admin, workspace.id, keyword, await fetchDemand(keyword));
     const { data, error } = await admin.from("keyword_check").upsert({ workspace_id: workspace.id, keyword, demand, verdict: null, checked_at: new Date().toISOString() }, { onConflict: "workspace_id,keyword" }).select("id").single();
     if (error) throw new Error(error.message);
     const pick = SCAN_MARKETS.filter((m) => markets.includes(m));

@@ -15,6 +15,26 @@ export async function fetchDemand(keyword: string): Promise<KeywordDemand> {
   return { trend: [...trend].sort(([a], [b]) => a.localeCompare(b)), suggestions, youtube };
 }
 
+/** Asks the Chrome scanner for a keyword's Google Trends series (Google often blocks the server), unless that is already waiting. */
+export async function queueTrendsViaChrome(admin: SupabaseClient, ws: string, keyword: string): Promise<boolean> {
+  const { data: busy } = await admin.from("scan_request").select("id").eq("workspace_id", ws).eq("marketplace", "google_trends").in("status", ["pending", "claimed"]).ilike("keyword", likeExact(keyword)).limit(1);
+  if (busy?.length) return false;
+  const { error } = await admin.from("scan_request").insert({ workspace_id: ws, category_id: null, keyword, marketplace: "google_trends" });
+  return !error;
+}
+
+/**
+ * Fresh demand, except that a Google Trends series that came back empty (Google blocked the server) keeps the last good one
+ * instead of wiping it. With no series at all, the Chrome scanner is asked to read it from your browser.
+ */
+export async function settleDemand(admin: SupabaseClient, ws: string, keyword: string, fresh: KeywordDemand): Promise<KeywordDemand> {
+  if (fresh.trend.length) return fresh;
+  const { data: old } = await admin.from("keyword_check").select("demand").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(1);
+  const prev = ((old?.[0]?.demand as KeywordDemand | null)?.trend ?? []);
+  if (!prev.length) await queueTrendsViaChrome(admin, ws, keyword);
+  return { ...fresh, trend: prev };
+}
+
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
@@ -74,7 +94,7 @@ export async function refreshTrackedKeywords(admin: SupabaseClient, ws: string):
   let refreshed = 0; let queued = 0;
   for (const t of tracked ?? []) {
     const keyword = t.keyword as string;
-    try { const demand = await fetchDemand(keyword); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
+    try { const demand = await settleDemand(admin, ws, keyword, await fetchDemand(keyword)); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
     const { data: seen } = await admin.from("market_snapshot").select("marketplace").eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword)).limit(50);
     const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "bing_ads", "ceneo", "forums"].includes(m));
     const rows = (sites.length ? sites : DEFAULT_RESCAN).filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));

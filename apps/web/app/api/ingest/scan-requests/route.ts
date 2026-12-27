@@ -45,6 +45,9 @@ export async function GET(req: Request) {
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
   // Bing ads come from Microsoft's public library on the server; Chrome never gets them.
   q = q.neq("marketplace", "bing_ads");
+  // Google Trends jobs only go to scanners that can read Trends (0.9.7+); an older one would open the wrong page.
+  const [maj = 0, min = 0, pat = 0] = (req.headers.get("x-acezilla-scanner") ?? "0").split(".").map((n) => Number(n) || 0);
+  if (maj * 1e6 + min * 1e3 + pat < 9007) q = q.neq("marketplace", "google_trends");
   const { data: queue } = await q.order("created_at").limit(60);
   const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
   const ids = picked.map((r) => r.id);

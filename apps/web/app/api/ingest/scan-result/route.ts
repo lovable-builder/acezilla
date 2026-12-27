@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { adMentions, adSearchTerm, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { adMentions, adSearchTerm, parseTrendsWeekly, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { likeExact } from "@/lib/explorer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { workspaceForToken } from "@/lib/scanner";
 import { asDomain, brandOf } from "@/lib/domain";
@@ -48,6 +49,20 @@ export async function POST(req: Request) {
 
   if (body.ok !== true) {
     await admin.from("scan_request").update({ status: "failed", error: String(body.error ?? "Scan failed").slice(0, 200), completed_at: new Date().toISOString() }).eq("id", request.id);
+    return NextResponse.json({ ok: true });
+  }
+  // Google Trends read in your browser (the server is often blocked): the weekly series goes into the keyword's demand.
+  if (request.marketplace === "google_trends") {
+    const rows = Array.isArray(body.trend) ? body.trend.slice(0, 400) : [];
+    const series = [...parseTrendsWeekly({ default: { timelineData: rows } })].filter(([, v]) => v >= 0 && v <= 100).sort(([x], [y]) => x.localeCompare(y));
+    const now = new Date().toISOString();
+    if (series.length < 20) {
+      await admin.from("scan_request").update({ status: "failed", error: "Google Trends had no weekly data for this keyword", completed_at: now }).eq("id", request.id);
+      return NextResponse.json({ ok: true });
+    }
+    const { data: kc } = await admin.from("keyword_check").select("id,demand").eq("workspace_id", ws).ilike("keyword", likeExact(String(request.keyword))).limit(5);
+    for (const k of kc ?? []) await admin.from("keyword_check").update({ demand: { ...((k.demand as Record<string, unknown> | null) ?? {}), trend: series } }).eq("id", k.id);
+    await admin.from("scan_request").update({ status: "done", completed_at: now }).eq("id", request.id);
     return NextResponse.json({ ok: true });
   }
   const raw = Array.isArray(body.offers) ? body.offers.slice(0, 60) : [];

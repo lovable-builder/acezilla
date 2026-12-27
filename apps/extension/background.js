@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums (Elektroda, Wykop, Reddit)', ceneo: 'Ceneo' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums (Elektroda, Wykop, Reddit)', ceneo: 'Ceneo', google_trends: 'Google Trends' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -37,7 +37,7 @@ const lastAt = {} // marketplace -> time its last page was opened
 async function api(path, init) {
   const { baseUrl, token } = await get(['baseUrl', 'token'])
   if (!baseUrl || !token) throw new Error('Set the address and token in the extension options')
-  const res = await fetch(baseUrl.replace(/\/$/, '') + path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } })
+  const res = await fetch(baseUrl.replace(/\/$/, '') + path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Acezilla-Scanner': chrome.runtime.getManifest().version } })
   if (!res.ok) throw new Error(`acezilla answered ${res.status}`)
   return res.json()
 }
@@ -78,7 +78,7 @@ async function poll() {
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length && out.offerTotal == null) { await report(r.id, false, out.error || 'Nothing could be read from the page'); continue }
-      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null }) })
+      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null, trend: out.trend || null }) })
       await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
@@ -124,6 +124,8 @@ async function scan(keyword, marketplace, competitor = false) {
     ceneo: [`https://www.ceneo.pl/;szukaj-${encodeURIComponent(keyword.trim()).replace(/%20/g, '+')}`, readCeneo],
     tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
     tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
+    // Google Trends blocks acezilla's server often; from your own browser it answers. The page is only the place to ask from.
+    google_trends: ['https://trends.google.com/trends/?geo=PL', readTrends],
   }
   const page = PAGES[marketplace]
   const url = page ? page[0] : amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
@@ -132,7 +134,7 @@ async function scan(keyword, marketplace, competitor = false) {
   const tab = await chrome.tabs.create({ url, active: false })
   const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
   const readOnce = async () => {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : [], world: ali ? 'MAIN' : 'ISOLATED' })
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : marketplace === 'google_trends' ? [keyword] : [], world: ali ? 'MAIN' : 'ISOLATED' })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   }
   // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
@@ -663,4 +665,32 @@ function readCeneo() {
   }
   if (!offers.length && /Nie znaleźliśmy|Brak wyników|0 produktów/i.test(text)) return { blocked: false, offers: [], offerTotal: 0 }
   return { blocked: false, offers, offerTotal: null, error: offers.length ? undefined : 'The Ceneo page could not be read' }
+}
+
+// Google Trends: 5 years of weekly search interest in Poland for one keyword, asked from the Trends page in your own browser
+// (same calls the page itself makes). Returns the points; acezilla's server turns them into the weekly series.
+async function readTrends(keyword) {
+  const sleepIn = (ms) => new Promise((r) => setTimeout(r, ms))
+  const text = (document.body && document.body.innerText) || ''
+  if (location.hostname.startsWith('consent.') || location.pathname.startsWith('/sorry') || /unusual traffic|nietypowy ruch/i.test(text)) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google Trends needs you: accept or solve the check in the open tab, then press Continue' }
+  }
+  const json = (t) => JSON.parse(t.slice(t.indexOf('{')))
+  const req = JSON.stringify({ comparisonItem: [{ keyword, geo: 'PL', time: 'today 5-y' }], category: 0, property: '' })
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const ex = await fetch(`/trends/api/explore?hl=pl&tz=-60&req=${encodeURIComponent(req)}`, { credentials: 'include' })
+      if (ex.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
+      if (!ex.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${ex.status}` }
+      const w = (json(await ex.text()).widgets || []).find((x) => x.id === 'TIMESERIES')
+      if (!w) return { blocked: false, offers: [], offerTotal: 0, trend: [] }
+      const d = await fetch(`/trends/api/widgetdata/multiline?hl=pl&tz=-60&req=${encodeURIComponent(JSON.stringify(w.request))}&token=${encodeURIComponent(w.token)}`, { credentials: 'include' })
+      if (d.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
+      if (!d.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${d.status}` }
+      const rows = ((json(await d.text()).default || {}).timelineData || []).slice(0, 400)
+      const trend = rows.map((r) => ({ time: String(r.time), value: [Array.isArray(r.value) ? r.value[0] : null], isPartial: r.isPartial === true }))
+      return { blocked: false, offers: [], offerTotal: trend.length, trend }
+    } catch (e) { await sleepIn(3000) }
+  }
+  return { blocked: false, offers: [], offerTotal: null, error: 'Google Trends kept saying it is busy; press Retry in a few minutes' }
 }
