@@ -4,7 +4,7 @@ import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { addBrand, checkCompetitor, checkKeyword, deleteCompetitor, toPolishKeyword, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
-import { looksLikeWebsite } from "@/lib/domain";
+import { competitorQuery, looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
   { id: "allegro", label: "Allegro" },
@@ -254,4 +254,29 @@ export function RemoveBrand({ brand }: { brand: string }) {
   const [pending, start] = useTransition();
   const router = useRouter();
   return <button type="button" className="az-x" aria-label={`Stop watching ${brand}`} disabled={pending} onClick={() => start(async () => { await removeBrand(brand); router.refresh(); })}>×</button>;
+}
+
+/**
+ * Next to an advertiser found by a keyword scan: look this company up in Competitor research. Nothing is looked up until you
+ * press it, so only advertisers you judged relevant cost scans. One already looked up just opens.
+ */
+export function RunCompetitorButton({ advertiser, site, known }: { advertiser: string; site?: string | null; known: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const q = competitorQuery(advertiser, site);
+  const id = q.toLowerCase();
+  if (known) return <Link className="link" href={`/competitors?w=${encodeURIComponent(id)}`} title={`Open the competitor research for ${q}`}>Open research</Link>;
+  return (
+    <>
+      <button type="button" className="btn btn-sm btn-ghost" disabled={pending} title={`Look up ${q} in the Google, Meta, TikTok and Bing ad libraries`}
+        onClick={() => start(async () => {
+          const r = await checkCompetitor(q, LIBRARIES.map((l) => l.id));
+          if (!r.ok) { setErr(r.message); return; }
+          wakeScanner();
+          router.push(`/competitors?w=${encodeURIComponent(r.id ?? id)}`);
+        })}>{pending ? "Starting…" : "Research ↗"}</button>
+      {err && <small className="neg"> {err}</small>}
+    </>
+  );
 }

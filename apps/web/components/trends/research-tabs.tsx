@@ -15,7 +15,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
   const [{ data: reqs }, { data: snaps }, { ads }] = await Promise.all([
     supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,started_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
     supabase.from("market_snapshot").select("keyword,marketplace,competitor,cards,offer_total,scanned_at").eq("workspace_id", ws).not("competitor", "is", null).order("scanned_at", { ascending: false }).limit(600),
-    loadCompetitorAds(supabase, ws, 365),
+    loadCompetitorAds(supabase, ws, 365, { competitorOnly: true }),
   ]);
   // Each competitor is what you typed: a website (lampy.pl) or a company name (rofhaus), with the term each library searched.
   const comps = new Map<string, { at: string; terms: Set<string> }>();
@@ -34,7 +34,8 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
   }
   const list = [...comps.entries()].map(([c, e]) => [c, e.at] as const);
   const w = selected ? selected.trim().toLowerCase() : list[0]?.[0] ?? null;
-  const adsFor = (c: string) => { const terms = comps.get(c)?.terms ?? new Set([c]); return ads.filter((a) => a.keywords.some((k) => terms.has(k.toLowerCase()))); };
+  // Only ads found by this competitor's own lookups (not keyword scans that share a word with its name).
+  const adsFor = (c: string) => ads.filter((a) => a.competitors.includes(c));
 
   if (!list.length && !w) {
     return (

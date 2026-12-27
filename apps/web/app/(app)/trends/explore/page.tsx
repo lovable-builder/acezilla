@@ -9,7 +9,8 @@ import { likeExact, loadKeywordMarket } from "@/lib/explorer";
 import { MARKET_NAME, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
-import { DeleteCheckButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
+import { DeleteCheckButton, RunCompetitorButton, TrackInNiche, VerdictButton } from "@/components/trends/explorer";
+import { competitorQuery } from "@/lib/domain";
 import { KeywordRail, TrackButton } from "@/components/trends/keyword-rail";
 import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
@@ -45,13 +46,16 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const demand = sel.demand as KeywordDemand;
     const stats = demandStats(demand.trend ?? []);
     const trend = demand.trend ?? [];
-    const [{ market, products, scanned, watch, forums, ads }, { data: reqs }, { data: snaps }, temps, { data: modelRow }] = await Promise.all([
+    const [{ market, products, scanned, watch, forums, ads }, { data: reqs }, { data: snaps }, temps, { data: modelRow }, { data: lookedUp }] = await Promise.all([
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
       trend.length >= 30 ? polandTempHistory().catch(() => []) : Promise.resolve([]),
       trend.length >= 30 ? supabase.from("radar_model").select("stats").eq("workspace_id", current.id).maybeSingle() : Promise.resolve({ data: null }),
+      // Competitors already looked up, so their "Research" button just opens the result instead of scanning again.
+      supabase.from("market_snapshot").select("competitor").eq("workspace_id", current.id).not("competitor", "is", null).limit(1000),
     ]);
+    const known = new Set((lookedUp ?? []).map((r) => String(r.competitor).toLowerCase()));
     // The radar's forecaster on this keyword's 5-year Google series: season, Polish shopping days, weather, trend, and what earlier forecasts got wrong.
     let clip: ForecastClip | null = null;
     if (trend.length >= 30) {
@@ -168,7 +172,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                   <small className="muted tabnum">{s.market === "amazon" ? "top 5 by ratings (Amazon hides sales)" : s.market === "ceneo" ? "top 5 bought recently" : "top 5 sold"} · {s.offerTotal !== null ? `${int(s.offerTotal)} offers` : `${s.products} read`}{s.medianPrice !== null ? ` · median ${money(s.medianPrice, current.currency)}` : ""}{s.sponsoredShare !== null ? ` · ${Math.round(s.sponsoredShare * 100)}% sponsored` : ""}</small>
                 </div>
               ))}
-              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? <>{market.googleBidders.sites.slice(0, 4).map((d, i) => <span key={d}>{i ? ", " : ""}<Link className="link" href={`/competitors?q=${encodeURIComponent(d)}`} title="Look this shop up in Competitor research">{d}</Link></span>)}</> : "no sponsored results on google.pl"}</small></div>}
+              {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? <>{market.googleBidders.sites.slice(0, 4).map((d, i) => <span key={d}>{i ? ", " : ""}{d} <RunCompetitorButton advertiser={d} site={d} known={known.has(competitorQuery(d, d).toLowerCase())} /></span>)}</> : "no sponsored results on google.pl"}</small></div>}
               {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
               {(market.bingAds ?? null) !== null && <div className="az-kpi"><span>Bing ads in Poland</span><b className="tabnum">{int(market.bingAds!)}</b><small className="muted">search ads on Bing and Copilot (Microsoft&apos;s EU ad library)</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
@@ -178,9 +182,9 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
 
         {ads.length > 0 && (
           <section className="card">
-            <div className="az-card-head"><h3>Who advertises “{keyword}”</h3><small className="muted tabnum">{int(ads.length)} ads read on Meta, TikTok and Bing · {int(new Set(ads.map((a) => a.advertiser)).size)} advertisers · longest running first</small></div>
+            <div className="az-card-head"><h3>Who advertises “{keyword}”</h3><small className="muted tabnum">{int(ads.length)} ads read on Meta, TikTok and Bing · {int(new Set(ads.map((a) => a.advertiser)).size)} advertisers · longest running first · press Research next to the ones that are real competitors</small></div>
             <table className="t ca-table">
-              <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">What the ad says</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th><th className="ca-opt" /></tr></thead>
+              <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">What the ad says</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th><th className="ca-opt" /><th className="num">Competitor</th></tr></thead>
               <tbody>
                 {ads.slice(0, 40).map((a) => (
                   <tr key={`${a.platform}-${a.id}`}>
@@ -190,6 +194,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
                     <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}</td>
                     <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>
                     <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
+                    <td className="num"><RunCompetitorButton advertiser={a.advertiser} site={a.site} known={known.has(competitorQuery(a.advertiser, a.site).toLowerCase())} /></td>
                   </tr>
                 ))}
               </tbody>

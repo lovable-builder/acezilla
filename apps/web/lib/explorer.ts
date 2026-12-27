@@ -19,7 +19,7 @@ type Offer = { id: string; name?: string; url?: string | null; image?: string | 
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
 /** One ad found for a keyword on Meta, TikTok or Bing: who runs it, what it says, since when, and the link to open it. */
-export type KeywordAd = { platform: "meta_ads" | "tiktok_ads" | "bing_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null };
+export type KeywordAd = { platform: "meta_ads" | "tiktok_ads" | "bing_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null; /** The advertiser's website, when the library gives it (Bing). */ site: string | null };
 
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
 export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[]; ads: KeywordAd[] }> {
@@ -51,7 +51,7 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   const forums = ((fo?.offers as { name?: string; text?: string; site?: string; url?: string | null; when?: string | null }[] | null) ?? []).filter((o) => o.name).map((o) => ({ title: o.name!, text: o.text ?? "", site: o.site ?? "", url: o.url ?? null, when: o.when ?? null }));
   // The ads themselves, not only their counts: longest running first (an ad kept running usually pays).
   const ads: KeywordAd[] = (["meta_ads", "tiktok_ads", "bing_ads"] as const).flatMap((platform) =>
-    ((latest.get(platform)?.offers as (Offer & { text?: string })[] | null) ?? []).map((o) => ({ platform, id: o.id, advertiser: o.name || "Unknown advertiser", text: o.text ?? null, url: o.url ?? null, started: o.started ?? null, days: typeof o.sold === "number" ? o.sold : null })))
+    ((latest.get(platform)?.offers as (Offer & { text?: string; site?: string | null })[] | null) ?? []).map((o) => ({ platform, id: o.id, advertiser: o.name || "Unknown advertiser", text: o.text ?? null, url: o.url ?? null, started: o.started ?? null, days: typeof o.sold === "number" ? o.sold : null, site: o.site ?? null })))
     .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
   return {
     watch, forums, ads,

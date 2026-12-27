@@ -10,6 +10,7 @@ export const AD_MARKETS = [{ code: "PL", name: "Poland" }] as const;
 export interface CompetitorAd {
   platform: AdPlatform; id: string; advertiser: string; url: string | null; started: string | null; ended: string | null; daysRunning: number | null;
   reach: string | null; keywords: string[]; categoryIds: string[]; lastSeen: string;
+  /** The Competitor research lookups (what you typed) that found this ad; empty for ads found by a keyword scan. */ competitors: string[];
 }
 /** What the ad library itself said for one keyword at the latest scan: how many ads it has, and how many acezilla read. */
 export interface LibraryCount { platform: AdPlatform; keyword: string; total: number | null; read: number; scannedAt: string }
@@ -28,10 +29,13 @@ function link(p: AdPlatform, o: RawAd): string | null {
  * Every competitor ad read from the Meta, TikTok and Google ad libraries in the last `days`, one row per ad (the newest
  * reading wins, and every keyword it was found under is kept), plus the library's own totals per keyword.
  */
-export async function loadCompetitorAds(supabase: SupabaseClient, workspaceId: string, days = 90): Promise<{ ads: CompetitorAd[]; counts: LibraryCount[] }> {
+export async function loadCompetitorAds(supabase: SupabaseClient, workspaceId: string, days = 90, opts: { competitorOnly?: boolean } = {}): Promise<{ ads: CompetitorAd[]; counts: LibraryCount[] }> {
   const since = new Date(Date.now() - days * 86400e3).toISOString();
-  const { data } = await supabase.from("market_snapshot").select("marketplace,keyword,category_id,scanned_at,offer_total,cards,offers")
-    .eq("workspace_id", workspaceId).in("marketplace", AD_PLATFORMS).gte("scanned_at", since).order("scanned_at", { ascending: true }).limit(2000);
+  let q = supabase.from("market_snapshot").select("marketplace,keyword,category_id,competitor,scanned_at,offer_total,cards,offers")
+    .eq("workspace_id", workspaceId).in("marketplace", AD_PLATFORMS).gte("scanned_at", since);
+  // Competitor research reads only its own lookups, never the ads a Market research keyword scan happened to find.
+  if (opts.competitorOnly) q = q.not("competitor", "is", null);
+  const { data } = await q.order("scanned_at", { ascending: true }).limit(2000);
   const ads = new Map<string, CompetitorAd>();
   const counts = new Map<string, LibraryCount>();
   for (const s of data ?? []) {
@@ -42,12 +46,13 @@ export async function loadCompetitorAds(supabase: SupabaseClient, workspaceId: s
       const prev = ads.get(key);
       const kws = new Set([...(prev?.keywords ?? []), keyword]);
       const cats = new Set([...(prev?.categoryIds ?? []), ...(s.category_id ? [s.category_id as string] : [])]);
+      const comps = new Set([...(prev?.competitors ?? []), ...(s.competitor ? [String(s.competitor)] : [])]);
       const started = o.started ?? prev?.started ?? null;
       // Days running: from the first day shown to the last (Google, finished Meta ads) or to today while it still runs.
       const ended = o.ended ?? prev?.ended ?? null;
       const until = ended ? Date.parse(`${ended}T00:00:00Z`) : Date.now();
       const days = started ? Math.max(0, Math.round((until - Date.parse(`${started}T00:00:00Z`)) / 86400e3)) : o.sold ?? null;
-      ads.set(key, { platform, id: o.id, advertiser: (o.name ?? "").trim() || "Unknown advertiser", url: link(platform, o), started, daysRunning: days, ended, reach: o.reach ?? prev?.reach ?? null, keywords: [...kws], categoryIds: [...cats], lastSeen: at });
+      ads.set(key, { platform, id: o.id, advertiser: (o.name ?? "").trim() || "Unknown advertiser", url: link(platform, o), started, daysRunning: days, ended, reach: o.reach ?? prev?.reach ?? null, keywords: [...kws], categoryIds: [...cats], lastSeen: at, competitors: [...comps] });
     }
   }
   return { ads: [...ads.values()], counts: [...counts.values()] };

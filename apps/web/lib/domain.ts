@@ -26,3 +26,15 @@ export const termFor = (lib: WebsiteLibrary, domain: string) => (lib === "tiktok
 export const NICHE_SOURCES = ["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "bing_ads", "forums"] as const;
 export const STALE_DAYS = 14;
 export const SOURCE_SHORT: Record<string, string> = { allegro: "Allegro", aliexpress: "AliExpress", amazon: "Amazon", meta_ads: "Meta", tiktok_ads: "TikTok", bing_ads: "Bing", google_search: "Google", google_ads: "Google ads", ceneo: "Ceneo", forums: "Forums" };
+
+/**
+ * What to look up in Competitor research for an advertiser seen in an ad: its website when the ad gives one, otherwise its
+ * name without the legal form ("cyber_Folks Spółka Akcyjna" -> "cyber_Folks", "QLF Brands B.V." -> "QLF Brands").
+ */
+export function competitorQuery(advertiser: string, site?: string | null): string {
+  const d = site ? asDomain(site) : null;
+  if (d) return d;
+  return advertiser
+    .replace(/\b(sp\.?\s*z\s*o\.?\s*o\.?|sp(ó|o)łka\s+(akcyjna|z\s+ograniczon\S*\s+odpowiedzialno\S*|komandytowa|jawna)|s\.?\s*a\.?|sp\.?\s*k\.?|gmbh|ltd\.?|limited|inc\.?|llc|s\.?r\.?l\.?|b\.?v\.?|ag|ab|oy|as)$/giu, "")
+    .replace(/[\s,.-]+$/u, "").replace(/\s+/g, " ").trim().slice(0, 60) || advertiser.trim().slice(0, 60);
+}
