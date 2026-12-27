@@ -8,6 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
+const REFUSED_MS = 6 * 60 * 60 * 1000 // a site that refuses automated reading (Amazon's error page) is skipped this long
 const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
@@ -75,7 +76,10 @@ async function poll() {
       await status(`Scanning "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}…`)
       started(r.id)
       lastAt[r.marketplace] = Date.now()
+      const { refusedUntil = {} } = await chrome.storage.local.get('refusedUntil') // the service worker sleeps, so this lives in storage
+      if ((refusedUntil[r.marketplace] || 0) > Date.now()) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace} refused automated reading earlier today, so it is skipped for a few hours. The other sites still run.`); continue }
       const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor', r.country || 'PL')
+      if (out.refused) { await chrome.storage.local.set({ refusedUntil: { ...refusedUntil, [r.marketplace]: Date.now() + REFUSED_MS } }); await report(r.id, false, out.error); await status(out.error); continue }
       if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
       if (out.blocked) {
         await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
@@ -154,7 +158,7 @@ async function scan(keyword, marketplace, competitor = false, country = 'PL') {
   const readAll = async () => {
     for (let attempt = 0; ; attempt++) {
       const r = await readOnce()
-      if (r.blocked || r.needsYou || r.offers.length || r.offerTotal != null || attempt >= 2) {
+      if (r.blocked || r.refused || r.needsYou || r.offers.length || r.offerTotal != null || attempt >= 2) {
         if (marketplace === 'google_ads' && !r.blocked && !r.needsYou) await googleDates(tab.id, r.offers)
         return r
       }
@@ -335,6 +339,11 @@ function readListing() {
 // which is a running total (kind "total"): the radar uses how fast it grows between scans.
 function readAmazon(host = 'www.amazon.pl') {
   const text = (document.body && document.body.innerText) || ''
+  // Amazon's refusal page ("Tut uns Leid! ... technischer Fehler" / "Przepraszamy ... błąd"): it blocks automated reading.
+  // Not a check you can solve, so only this site is skipped for a while; the other sites keep running.
+  if (!document.querySelector('div[data-component-type="s-search-result"]') && /Tut uns Leid|technischer Fehler aufgetreten|Coś poszło nie tak|wystąpił błąd techniczny|Sorry! Something went wrong/i.test(text.slice(0, 2000))) {
+    return { blocked: false, refused: true, offers: [], offerTotal: null, error: `${host.replace(/^www\./, '')} refused the page (it blocks automated reading). Skipped for 6 hours; the other sites still run.` }
+  }
   if (document.querySelector('form[action*="validateCaptcha"]') || /Enter the characters you see|Wpisz znaki, które widzisz|Przepraszamy, musimy sprawdzić|Sorry, we just need to make sure|Geben Sie die Zeichen unten ein|Klicke auf die Schaltfläche unten/i.test(text.slice(0, 3000))) {
     return { blocked: true, reason: 'captcha', offers: [], offerTotal: null }
   }

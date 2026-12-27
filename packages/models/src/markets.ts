@@ -49,7 +49,7 @@ export const MARKETS: Record<MarketCode, Market> = {
   },
   DE: {
     code: "DE", flag: "🇩🇪", name: "Germany", adjective: "German", people: "Germans", currency: "EUR", lang: "de", locale: "de-DE", timeZone: "Europe/Berlin",
-    shops: ["amazon", "aliexpress"], defaultShops: ["amazon", "aliexpress"], mainShop: "Amazon.de", amazonHost: "www.amazon.de", googleHost: "www.google.de",
+    shops: ["amazon", "aliexpress"], defaultShops: ["aliexpress"], mainShop: "Amazon.de", amazonHost: "www.amazon.de", googleHost: "www.google.de",
     forums: ["gutefrage.net", "computerbase.de", "reddit.com"],
     // Berlin, Hamburg, Munich, Cologne, Frankfurt, Stuttgart
     cities: [[52.52, 13.41], [53.55, 9.99], [48.14, 11.58], [50.94, 6.96], [50.11, 8.68], [48.78, 9.18]],
