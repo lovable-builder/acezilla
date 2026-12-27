@@ -3,16 +3,13 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders, todayUtc } from "@/lib/data";
 import { loadBestSellers } from "@/lib/best-sellers";
-import { demandStats, isHeatNiche, shiftDate, type KeywordDemand } from "@acezilla/models";
+import { demandStats, isHeatNiche, shiftDate, weatherAdvice, type KeywordDemand } from "@acezilla/models";
 import { polandForecast, todayPL } from "@/lib/weather";
-import { WeatherCard } from "@/components/trends/weather-card";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
-import { DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
-import { MarketCarousel, RadarCarousel } from "@/components/trends/overview-motion";
+import { MarketCarousel, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
 import type { MarketSlide, RadarSlide } from "@/components/motion/overview-scenes";
-import { int, money } from "@/lib/format";
 
 export const metadata = { title: "Overview · acezilla" };
 export const dynamic = "force-dynamic";
@@ -20,11 +17,6 @@ export const dynamic = "force-dynamic";
 const SHOPS = new Set(["allegro", "amazon", "aliexpress"]);
 const ADS = new Set(["meta_ads", "google_ads", "google_search", "tiktok_ads", "bing_ads"]);
 const pct = (now: number, before: number) => (before > 0 ? Math.round(((now - before) / before) * 100) : null);
-
-function Delta({ v }: { v: number | null }) {
-  if (v === null) return null;
-  return <small className={`az-delta ${v >= 0 ? "up" : "down"}`}>{v >= 0 ? "▲" : "▼"} {Math.abs(v)}% vs previous 30 days</small>;
-}
 
 export default async function Overview() {
   const { supabase, current } = await getWorkspaceContext();
@@ -72,6 +64,9 @@ export default async function Overview() {
     ...(scored.length ? [{ kind: "board", niches: scored.map((r) => ({ name: r.category.name, score: r.latest!.score, direction: r.latest!.direction })) } as RadarSlide] : []),
   ];
   const radarLinks = radarSlides.map((s) => (s.kind === "find" ? "/trends/radar" : "/trends"));
+  const todayPl = todayPL();
+  const advice = weatherAdvice(forecast, todayPl);
+  const ahead = forecast.filter((d) => d.date >= todayPl).map((d) => ({ date: d.date, max: d.max }));
   const seo = (sites ?? []).map((s) => ({ id: s.id as string, host: s.host as string, scores: ((s.seo_audit as { scores: { seo: number; geo: number; aeo: number } | null; status: string }[] | null) ?? []).find((a) => a.status === "done")?.scores ?? null })).filter((s) => s.scores);
 
   return (
@@ -97,47 +92,26 @@ export default async function Overview() {
           <MarketCarousel slides={marketSlides} currency={current.currency} />
         </section>
       )}
-      {heat.length > 0 && <WeatherCard days={forecast} today={todayPL()} niches={heat.map((c) => c.name)} />}
-
-      {orders.length > 0 && (
-        <div className="az-kpis">
-          <div className="az-kpi"><span>Revenue, last 30 days</span><b className="tabnum">{money(rev, current.currency)}</b><Delta v={pct(rev, revBefore)} /></div>
-          <div className="az-kpi"><span>Orders</span><b className="tabnum">{int(recent.length)}</b><Delta v={pct(recent.length, before.length)} /></div>
-          <div className="az-kpi"><span>Average order</span><b className="tabnum">{money(aov, current.currency)}</b><Delta v={pct(aov, aovBefore)} /></div>
-          <div className="az-kpi az-kpi-chart"><span>Revenue per day</span><Sparkline points={daily} width={220} height={44} /></div>
-        </div>
+      {heat.length > 0 && ahead.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Weather and your hot-weather niches</h3><Link href="/trends" className="link">Niches →</Link></div>
+          <WeatherPulse niches={heat.map((c) => c.name)} advice={advice.text} urgent={advice.action === "raise" || advice.action === "keep_high"} days={ahead} />
+        </section>
       )}
 
-      <div className="az-grid-main">
-        {scored.length > 0 && (
-          <section className="card">
-            <div className="az-card-head"><h3>Niche scores</h3><Link href="/trends" className="link">All trends →</Link></div>
-            <div className="az-rows">
-              {scored.map(({ category: c, latest, history }) => (
-                <Link key={c.id} href={`/trends/${c.slug}`} className="az-row">
-                  <ScoreRing score={latest!.score} />
-                  <div className="az-row-main"><b>{c.name}</b><small className="muted">{latest!.sources_used} source{latest!.sources_used === 1 ? "" : "s"}</small></div>
-                  <DirectionTag direction={latest!.direction} />
-                  {history.length > 1 ? <Sparkline points={history.map((h) => h.score)} width={96} height={28} /> : <span />}
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-        {seo.length > 0 && (
-          <section className="card">
-            <div className="az-card-head"><h3>Search visibility</h3><Link href="/seo" className="link">SEO & AI search →</Link></div>
-            <div className="az-rows">
-              {seo.map((s) => (
-                <Link key={s.id} href={`/seo/${s.id}`} className="az-row az-row-seo">
-                  <div className="az-row-main"><b>{s.host}</b><small className="muted">SEO · GEO · AEO</small></div>
-                  {(["seo", "geo", "aeo"] as const).map((k) => <span key={k} title={`${k.toUpperCase()} score, out of 100`} className={`az-score ${s.scores![k] >= 70 ? "good" : s.scores![k] >= 45 ? "mid" : "low"}`}>{s.scores![k]}</span>)}
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
+      {orders.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Revenue, last 30 days</h3><Link href="/sales" className="link">Sales →</Link></div>
+          <RevenuePulse currency={current.currency} revenue={rev} revPct={pct(rev, revBefore)} orders={recent.length} ordPct={pct(recent.length, before.length)} aov={aov} aovPct={pct(aov, aovBefore)} daily={daily} />
+        </section>
+      )}
+
+      {seo.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Search visibility</h3><span className="inline-actions">{seo.slice(0, 3).map((x) => <Link key={x.id} className="link" href={`/seo/${x.id}`}>{x.host}</Link>)}<Link href="/seo" className="link">SEO & AI search →</Link></span></div>
+          <SeoPulse sites={seo.map((x) => ({ host: x.host, seo: x.scores!.seo, geo: x.scores!.geo, aeo: x.scores!.aeo }))} />
+        </section>
+      )}
 
     </>
   );
