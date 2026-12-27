@@ -1,5 +1,5 @@
-// acezilla Allegro scanner. Every few minutes it asks acezilla whether any searches are waiting.
-// For each one it opens the Allegro search in a background tab of THIS browser, reads the result cards, and sends them back.
+// acezilla market scanner. Every few minutes it asks acezilla whether any searches are waiting.
+// For each one it opens the shop, ad library or search page in a background tab of THIS browser, reads it, and sends the results back.
 // It is deliberately slow and stops at the first sign of a block.
 
 const POLL_MIN = 1 // a cheap check; the acezilla page also wakes the scanner the moment you search
@@ -42,7 +42,12 @@ async function api(path, init) {
   return res.json()
 }
 
-async function status(text) { await set({ lastStatus: { text, at: Date.now() } }) }
+async function status(text) {
+  await set({ lastStatus: { text, at: Date.now() } })
+  // A purple "!" on the toolbar icon when a site waits for you (consent box, puzzle); cleared by the next normal status.
+  const needs = /yourself|press retry|press continue|needs you/i.test(text || '')
+  try { await chrome.action.setBadgeText({ text: needs ? '!' : '' }); if (needs) await chrome.action.setBadgeBackgroundColor({ color: '#8C70FF' }) } catch { /* ignore */ }
+}
 
 async function poll() {
   if (running) return

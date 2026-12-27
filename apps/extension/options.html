@@ -1,19 +1,119 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
-<title>acezilla scanner</title>
+<title>acezilla market scanner</title>
 <style>
-  body { font: 14px/1.5 system-ui, sans-serif; width: 380px; padding: 16px; color: #121737; }
-  label { display: block; font-weight: 700; margin-top: 12px; }
-  input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c9d3ff; border-radius: 8px; font: inherit; }
-  button { margin-top: 12px; margin-right: 8px; padding: 8px 14px; border-radius: 999px; border: 0; background: #2e5ce5; color: #fff; font-weight: 700; cursor: pointer; }
-  button.alt { background: #e3ebfd; color: #2147bf; }
-  #out { margin-top: 12px; color: #464c6e; }
+  :root {
+    --bg: #111015; --surface: #18171D; --surface2: #222128; --ink: #F2F1F4; --ink2: #B6B3BE; --ink3: #827F8B;
+    --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --accent: #8C70FF; --accent-ink: #B7A6FF; --accent-soft: rgba(124,92,255,.17);
+    --pos: #4FC38A; --warn: #F2B35B; --neg: #F27A7A;
+    --ui: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { width: 380px; min-height: 100%; font: 400 13px/1.5 var(--ui); color: var(--ink); background: var(--bg); position: relative; overflow-x: hidden; }
+  body.page { width: auto; min-height: 100vh; display: grid; place-items: start center; padding: 48px 16px; }
+  body.page .glow { left: calc(50% - 270px); width: 540px; inset-inline: auto; }
+  body.page .app { width: 420px; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+  .glow { position: absolute; inset: -80px -60px auto -60px; height: 260px; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(140,112,255,.38), rgba(140,112,255,0) 70%), radial-gradient(closest-side at 85% 30%, rgba(80,120,255,.22), rgba(80,120,255,0) 70%); filter: blur(8px); }
+  .app { position: relative; background: transparent; }
+  header { position: relative; display: flex; align-items: center; gap: 12px; padding: 18px 18px 14px; }
+  .mark { width: 44px; height: 44px; border-radius: 12px; display: block; box-shadow: 0 0 0 1px var(--line2), 0 8px 24px rgba(140,112,255,.35); }
+  .word { font: 700 19px/1.1 var(--ui); letter-spacing: -.02em; }
+  .tag { font: 500 10.5px/1 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--accent-ink); margin-top: 5px; }
+  .ver { margin-left: auto; font: 500 10.5px var(--mono); color: var(--ink3); padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; }
+  main { position: relative; padding: 0 14px 14px; display: grid; gap: 10px; }
+  .card { background: rgba(24,23,29,.72); border: 1px solid var(--line); border-radius: 14px; padding: 14px; backdrop-filter: blur(14px); }
+  .status { display: flex; gap: 12px; align-items: flex-start; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: var(--ink3); }
+  .dot.ok { background: var(--pos); box-shadow: 0 0 0 4px rgba(79,195,138,.16), 0 0 14px rgba(79,195,138,.6); }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 0 4px rgba(242,179,91,.16); }
+  .dot.err { background: var(--neg); box-shadow: 0 0 0 4px rgba(242,122,122,.16); }
+  .dot.busy { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(140,112,255,.18), 0 0 16px rgba(140,112,255,.7); } }
+  .s-title { font-weight: 600; font-size: 14px; }
+  .s-text { color: var(--ink2); margin-top: 2px; word-break: break-word; }
+  .s-time { color: var(--ink3); font: 400 11px var(--mono); margin-top: 6px; }
+  .eyebrow { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink3); margin-bottom: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: 500 11.5px var(--ui); padding: 4px 9px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--line); color: var(--ink2); }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .row { display: flex; gap: 8px; }
+  button { flex: 1; height: 36px; border-radius: 10px; border: 1px solid var(--line2); background: var(--surface2); color: var(--ink); font: 600 13px var(--ui); cursor: pointer; transition: filter 150ms ease-out, transform 150ms ease-out; }
+  button:hover { filter: brightness(1.15); }
+  button:active { transform: translateY(1px); }
+  button.primary { border: 0; color: #fff; background: linear-gradient(135deg, #8C70FF, #6A4CF0); box-shadow: 0 6px 18px rgba(140,112,255,.35); }
+  button:disabled { opacity: .55; cursor: progress; }
+  details summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::after { content: "›"; color: var(--ink3); font-size: 16px; transition: transform 150ms; }
+  details[open] summary::after { transform: rotate(90deg); }
+  label { display: block; font: 500 11px var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--ink3); margin: 12px 0 5px; }
+  input { width: 100%; height: 36px; padding: 0 11px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg); color: var(--ink); font: 400 13px var(--ui); }
+  input::placeholder { color: var(--ink3); }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+  .hint { color: var(--ink3); font-size: 11.5px; margin-top: 8px; }
+  .msg { min-height: 18px; color: var(--ink2); font-size: 12px; }
+  footer { position: relative; display: flex; justify-content: space-between; align-items: center; padding: 10px 18px 14px; color: var(--ink3); font-size: 11.5px; border-top: 1px solid var(--line); }
+  footer a { color: var(--accent-ink); text-decoration: none; font-weight: 600; }
+  footer a:hover { text-decoration: underline; }
+  .safe { display: inline-flex; align-items: center; gap: 6px; }
+  .safe::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 </style>
-<h3>acezilla Allegro scanner</h3>
-<label for="base">acezilla address</label>
-<input id="base" placeholder="https://acezilla.vercel.app">
-<label for="tok">Token</label>
-<input id="tok" type="password" placeholder="azs_...">
-<button id="save">Save</button><button id="test" class="alt">Test</button><button id="now" class="alt">Check for searches now</button>
-<div id="out"></div>
+<body>
+<div class="glow" aria-hidden="true"></div>
+<div class="app">
+  <header>
+    <img class="mark" src="icons/logo.png" alt="" width="44" height="44">
+    <div>
+      <div class="word">acezilla</div>
+      <div class="tag">Market scanner</div>
+    </div>
+    <span class="ver" id="ver"></span>
+  </header>
+  <main>
+    <section class="card status" aria-live="polite">
+      <span class="dot" id="dot"></span>
+      <div>
+        <div class="s-title" id="sTitle">Not connected yet</div>
+        <div class="s-text" id="sText">Paste your token below to link this browser to acezilla.</div>
+        <div class="s-time" id="sTime"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="eyebrow">Reads for you, in Poland and Germany</div>
+      <div class="chips">
+        <span class="chip"><b>🇵🇱</b> Allegro · Ceneo · Amazon · AliExpress</span>
+        <span class="chip"><b>🇩🇪</b> Amazon.de · AliExpress</span>
+        <span class="chip">Meta · TikTok · Google ad libraries</span>
+        <span class="chip">Google Trends</span>
+        <span class="chip">Forums</span>
+      </div>
+    </section>
+
+    <div class="row">
+      <button id="now" class="primary">Check for searches now</button>
+      <button id="test">Test connection</button>
+    </div>
+    <div class="msg" id="out"></div>
+
+    <details class="card" id="settings">
+      <summary>Connection settings</summary>
+      <label for="base">acezilla address</label>
+      <input id="base" placeholder="https://acezilla.pl" autocomplete="off">
+      <label for="tok">Scanner token</label>
+      <input id="tok" type="password" placeholder="azs_…" autocomplete="off">
+      <div class="row" style="margin-top:12px"><button id="save" class="primary">Save</button></div>
+      <div class="hint">Make a token in acezilla › Setup › Scanner. It only lets this extension fetch searches and send results.</div>
+    </details>
+  </main>
+  <footer>
+    <span class="safe">Public pages only · never logs in</span>
+    <a id="open" href="https://acezilla.pl/trends/explore" target="_blank" rel="noopener">Open acezilla ↗</a>
+  </footer>
+</div>
 <script src="options.js"></script>
+</body>
+</html>

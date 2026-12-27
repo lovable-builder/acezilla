@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "acezilla market scanner",
-  "version": "0.9.8",
-  "description": "Reads public marketplace listings and ad libraries for your niches, slowly, in your own browser, and sends them to your acezilla workspace.",
+  "version": "0.9.9",
+  "description": "acezilla's market scanner: reads public shop listings and ad libraries for your niches in Poland and Germany, slowly, in your own browser, and sends them to your acezilla workspace.",
   "permissions": [
     "storage",
     "alarms",
@@ -52,7 +52,18 @@
   ],
   "options_page": "options.html",
   "action": {
-    "default_title": "acezilla scanner",
-    "default_popup": "options.html"
+    "default_title": "acezilla market scanner",
+    "default_popup": "options.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   }
 }

@@ -41,7 +41,7 @@ export default async function ScannerPage() {
         <div>
           <div className="eyebrow"><Link href="/connections" className="link">Setup</Link> · Scanner</div>
           <h1 className="page">Scanner</h1>
-          <p className="sub">The engine behind Market research. A Chrome extension reads Allegro, Amazon.pl, AliExpress, the Meta, Google and TikTok ad libraries and Google search ads in your own browser and sends the results here. Searching happens in <Link className="link" href="/trends/explore">Market research</Link>.</p>
+          <p className="sub">The engine behind Market research. The acezilla market scanner, a Chrome extension with the dragon logo, reads Allegro, Ceneo, Amazon, AliExpress, the Meta, Google and TikTok ad libraries, Google search ads, Google Trends and forums for Poland and Germany in your own browser and sends the results here. Searching happens in <Link className="link" href="/trends/explore">Market research</Link>.</p>
         </div>
       </header>
       <div className="stat-row">
@@ -53,7 +53,7 @@ export default async function ScannerPage() {
         <h3>Set up</h3>
         <ol className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 14, display: "flex", flexDirection: "column", gap: 4 }}>
           <li>Install the extension from the <code>apps/extension</code> folder (Chrome › Extensions › Developer mode › Load unpacked).</li>
-          <li>Make a token below and paste it, with <b>{process.env.NEXT_PUBLIC_APP_URL ?? "https://acezilla.vercel.app"}</b>, into the extension's options.</li>
+          <li>Make a token below and paste it, with <b>{process.env.NEXT_PUBLIC_APP_URL ?? "https://acezilla.vercel.app"}</b>, into the extension (click its dragon icon › Connection settings). A purple ! on the icon means a site is waiting for you.</li>
           <li>Search in <Link className="link" href="/trends/explore">Market research</Link>. The extension runs the searches slowly while Chrome is open; it stops and asks you when a site shows a consent box or a check.</li>
         </ol>
         <ScannerControls hasToken={hasToken} canWrite categories={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} />
