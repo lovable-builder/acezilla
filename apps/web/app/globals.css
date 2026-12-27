@@ -1332,3 +1332,18 @@ a.az-kpi.kx-kpi-link:hover { border-color: color-mix(in oklab, var(--accent) 45%
 .sc-bar .btn { min-width: 34px; font-size: 16px; line-height: 1; }
 .sc-open { margin-left: auto; }
 .sc-stage { border: 0; border-radius: 16px; box-shadow: 0 24px 60px -30px var(--accent); }
+
+/* ---- Brand stage in light mode: liquid glass (frosted white panes over a soft lilac light field). Dark theme and the landing keep the dark stage. ---- */
+html:not([data-theme="dark"]) .sc-stage {
+  --st-bg: radial-gradient(90% 120% at 8% 0%, #E9E3FF 0%, rgba(233,227,255,0) 60%), radial-gradient(80% 120% at 100% 100%, #E1EAFF 0%, rgba(225,234,255,0) 60%), linear-gradient(135deg, #FBFAFE, #F3F2F9);
+  --st-surface: rgba(255,255,255,.7); --st-surface2: rgba(79,70,229,.10);
+  --st-ink: #0F1115; --st-ink2: #4A4F5C; --st-ink3: #80859A;
+  --st-line: rgba(15,17,21,.06); --st-line2: rgba(79,70,229,.14);
+  --st-accent: #7C5CFF; --st-accent-ink: #5B3FE0; --st-accent-soft: rgba(124,92,255,.12); --st-pos: #0E9F6E;
+  --st-glass: linear-gradient(155deg, rgba(255,255,255,.78), rgba(255,255,255,.40));
+  --st-glass-border: 1px solid rgba(255,255,255,.9);
+  --st-glass-shadow: 0 24px 50px -26px rgba(79,70,229,.38), 0 2px 6px -2px rgba(15,17,21,.06), inset 0 1px 0 rgba(255,255,255,1), inset 0 -10px 24px -18px rgba(124,92,255,.25);
+  --st-blur: blur(18px) saturate(180%);
+  border: 1px solid rgba(255,255,255,.95);
+  box-shadow: 0 30px 60px -34px rgba(79,70,229,.45), 0 1px 0 rgba(255,255,255,1) inset, 0 0 0 1px rgba(79,70,229,.08);
+}

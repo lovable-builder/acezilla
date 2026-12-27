@@ -6,10 +6,13 @@ import { AbsoluteFill, interpolate } from "remotion";
  * --surface2 #222128, --ink #F2F1F4, --ink2 #B6B3BE, --accent #8C70FF, --accent-ink #B7A6FF, --pos, platform hues).
  * The landing is always dark, so the dark token values are used directly, as landing.css does. Sample data only.
  */
+// Each token reads a --st-* variable with the dark value as fallback: the landing film (always dark) and the dark theme use the fallbacks;
+// the app's light theme sets the variables on .sc-stage to a frosted "liquid glass" look (globals.css, "Brand stage in light mode").
+const v = (name: string, dark: string) => `var(--st-${name}, ${dark})`;
 export const T = {
-  bg: "#111015", surface: "#18171D", surface2: "#222128", ink: "#F2F1F4", ink2: "#B6B3BE", ink3: "#827F8B",
-  line: "rgba(255,255,255,.08)", line2: "rgba(255,255,255,.16)", accent: "#8C70FF", accentInk: "#B7A6FF", accentSoft: "rgba(124,92,255,.17)",
-  pos: "oklch(0.74 0.13 155)", tt: "oklch(0.64 0.12 190)", me: "oklch(0.58 0.15 262)", go: "oklch(0.70 0.14 70)",
+  bg: v("bg", "#111015"), surface: v("surface", "#18171D"), surface2: v("surface2", "#222128"), ink: v("ink", "#F2F1F4"), ink2: v("ink2", "#B6B3BE"), ink3: v("ink3", "#827F8B"),
+  line: v("line", "rgba(255,255,255,.08)"), line2: v("line2", "rgba(255,255,255,.16)"), accent: v("accent", "#8C70FF"), accentInk: v("accent-ink", "#B7A6FF"), accentSoft: v("accent-soft", "rgba(124,92,255,.17)"),
+  pos: v("pos", "oklch(0.74 0.13 155)"), tt: "oklch(0.64 0.12 190)", me: "oklch(0.58 0.15 262)", go: "oklch(0.70 0.14 70)",
 };
 export const MONO = "var(--font-mono), ui-monospace, monospace";
 
@@ -38,4 +41,8 @@ export function Backdrop({ frame, W, H, dust = 34 }: { frame: number; W: number;
   );
 }
 
-export const glass = { background: "linear-gradient(160deg, rgba(34,33,40,.92), rgba(24,23,29,.86))", border: "1px solid rgba(255,255,255,.16)", borderRadius: 16, boxShadow: "0 30px 70px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06)" } as const;
+export const glass = {
+  background: "var(--st-glass, linear-gradient(160deg, rgba(34,33,40,.92), rgba(24,23,29,.86)))", border: "var(--st-glass-border, 1px solid rgba(255,255,255,.16))", borderRadius: 16,
+  boxShadow: "var(--st-glass-shadow, 0 30px 70px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.06))",
+  backdropFilter: "var(--st-blur, none)", WebkitBackdropFilter: "var(--st-blur, none)",
+} as const;
