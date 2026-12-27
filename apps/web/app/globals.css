@@ -1356,3 +1356,10 @@ html:not([data-theme="dark"]) .sc-stage {
 .mk-flag.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
 .mk-flag:disabled { cursor: progress; }
 .mk-emoji { font-size: 15px; line-height: 1; }
+
+/* ---- Scanner page: download card for the Chrome extension ---- */
+.sc-dl { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.sc-dl-text { flex: 1 1 320px; min-width: 0; }
+.sc-dl-text h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.sc-dl-text p { margin: 0; font-size: 13.5px; }
+.sc-dl .btn { flex-shrink: 0; }

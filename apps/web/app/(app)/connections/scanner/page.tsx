@@ -8,6 +8,8 @@ import { ensureCategories } from "@/lib/trends";
 import { DeleteOlderButton, DeleteScanButton } from "@/components/trends/explorer";
 import { tiktokApiReady } from "@/lib/tiktok-adlib";
 import { ClearRequests } from "@/components/trends/clear-requests";
+import { BrandMark } from "@/components/brand/brand-mark";
+import extension from "../../../../../extension/manifest.json";
 
 export const metadata = { title: "Scanner · acezilla" };
 export const dynamic = "force-dynamic";
@@ -49,11 +51,19 @@ export default async function ScannerPage() {
         <div className="stat"><b className="tabnum">{int((snaps ?? []).length)}</b><span>Recent scans stored</span></div>
         <div className="stat"><b>{tiktokApiReady() ? "TikTok ads: API" : "TikTok ads: Chrome"}</b><span>{tiktokApiReady() ? "Official Commercial Content API, runs on the server" : "Add TikTok API keys in Vercel to skip the puzzle check"}</span></div>
       </div>
+      <div className="panel sc-dl">
+        <BrandMark size={52} />
+        <div className="sc-dl-text">
+          <h3>acezilla market scanner <span className="badge tabnum" style={{ marginLeft: 0 }}>v{extension.version}</span></h3>
+          <p className="muted">The Chrome extension that reads shops, ad libraries, Google Trends and forums for you. Download it, unzip it, then in Chrome open <code>chrome://extensions</code>, turn on Developer mode and press <b>Load unpacked</b> on the <code>acezilla-scanner</code> folder. Updating: remove the old one first, or load the new folder over it.</p>
+        </div>
+        <a className="btn" href="/downloads/acezilla-scanner.zip" download>Download for Chrome</a>
+      </div>
       <div className="panel">
         <h3>Set up</h3>
         <ol className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 14, display: "flex", flexDirection: "column", gap: 4 }}>
-          <li>Install the extension from the <code>apps/extension</code> folder (Chrome › Extensions › Developer mode › Load unpacked).</li>
-          <li>Make a token below and paste it, with <b>{process.env.NEXT_PUBLIC_APP_URL ?? "https://acezilla.vercel.app"}</b>, into the extension (click its dragon icon › Connection settings). A purple ! on the icon means a site is waiting for you.</li>
+          <li>Download the extension above, unzip it and load the <code>acezilla-scanner</code> folder in Chrome (Extensions › Developer mode › Load unpacked).</li>
+          <li>Make a token below and paste it, with <b>{process.env.NEXT_PUBLIC_APP_URL ?? "https://acezilla.pl"}</b>, into the extension (click its dragon icon › Connection settings). A purple ! on the icon means a site is waiting for you.</li>
           <li>Search in <Link className="link" href="/trends/explore">Market research</Link>. The extension runs the searches slowly while Chrome is open; it stops and asks you when a site shows a consent box or a check.</li>
         </ol>
         <ScannerControls hasToken={hasToken} canWrite categories={cats.map((c) => ({ id: c.id, name: c.name, keywords: c.keywords }))} />
