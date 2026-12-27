@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { matchesNiche, pickComplaintSearches, type CustomerVoice, type ForumThread, type OwnVoice } from "@acezilla/models";
 import { complaintSearches, youtubeVoice } from "@/lib/signals";
+import { marketFor } from "@/lib/market";
 
 /**
  * Everything buyers say about a niche, gathered for one AI market analysis: complaint searches and YouTube comments are
@@ -10,9 +11,10 @@ import { complaintSearches, youtubeVoice } from "@/lib/signals";
  */
 export async function loadCustomerVoice(supabase: SupabaseClient, workspaceId: string, keywords: string[]): Promise<CustomerVoice> {
   const main = keywords[0] ?? "";
+  const m = await marketFor(supabase, workspaceId);
   const [searches, yt, ownRes, forumRes] = await Promise.all([
-    complaintSearches(keywords).catch(() => [] as string[][]),
-    youtubeVoice(main).catch(() => ({ videos: [], comments: [] })),
+    complaintSearches(keywords, m).catch(() => [] as string[][]),
+    youtubeVoice(main, 6, 30, m).catch(() => ({ videos: [], comments: [] })),
     supabase.from("customer_voice").select("platform,kind,product,rating,positive,body,at").eq("workspace_id", workspaceId).order("at", { ascending: false }).limit(1000),
     supabase.from("market_snapshot").select("keyword,offers,scanned_at").eq("workspace_id", workspaceId).eq("marketplace", "forums").in("keyword", keywords.map((k) => k.toLowerCase())).order("scanned_at", { ascending: false }).limit(10),
   ]);

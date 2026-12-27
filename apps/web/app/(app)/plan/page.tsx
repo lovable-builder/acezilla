@@ -3,7 +3,8 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { CHANNEL_NAME, isHeatNiche, simulateAds, type AdChannel } from "@acezilla/models";
 import { MonteCarloView } from "@/components/plan/monte-carlo";
-import { polandForecast, todayPL } from "@/lib/weather";
+import { marketForecast, todayPL } from "@/lib/weather";
+import { marketOf } from "@acezilla/models";
 import { WeatherCard } from "@/components/trends/weather-card";
 import { buildPlanContext, econQuery, loadAnalysis, loadMediaPlan, parseScope, planFor, readEconomics, scopeKey, type Scope } from "@/lib/media-plan";
 import { AnalysisCard, BudgetAdviceBar, Campaigns, Forecast, Glossary, MoneyStory, Ranking, platformStatus } from "@/components/plan/views";
@@ -42,7 +43,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
 
   const input = readEconomics(sp, ctx);
   const heat = isHeatNiche(ctx.signals.keywords, ctx.label);
-  const [ai, saved, forecastDays] = await Promise.all([loadAnalysis(supabase, current.id, scope), loadMediaPlan(supabase, current.id, scope), heat ? polandForecast() : Promise.resolve([])]);
+  const [ai, saved, forecastDays] = await Promise.all([loadAnalysis(supabase, current.id, scope), loadMediaPlan(supabase, current.id, scope), heat ? marketForecast(marketOf(current.country)) : Promise.resolve([])]);
   const { scores, budget, forecast, signals, advice, testOnly, aiSkip, monthly, phase, aiBudget, useAi } = planFor(ctx, sp, input, ai?.analysis ?? null);
   const e = input.econ;
   // Links keep the AI switch; the budget stays out of them when the AI chose it.

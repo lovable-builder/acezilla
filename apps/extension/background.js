@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon.pl', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums (Elektroda, Wykop, Reddit)', ceneo: 'Ceneo', google_trends: 'Google Trends' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -70,7 +70,7 @@ async function poll() {
       await status(`Scanning "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}…`)
       started(r.id)
       lastAt[r.marketplace] = Date.now()
-      const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor')
+      const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor', r.country || 'PL')
       if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
       if (out.blocked) {
         await report(r.id, false, `${NAMES[r.marketplace] || 'Allegro'} asked for a check (${out.reason}). Scanner paused for 30 minutes.`)
@@ -107,7 +107,15 @@ function waitForLoad(tabId) {
   })
 }
 
-async function scan(keyword, marketplace, competitor = false) {
+// What changes per market (acezilla sends the country with each search). Readers run inside the page, so they get these as arguments.
+const MARKET = {
+  PL: { google: 'www.google.pl', hl: 'pl', amazon: 'www.amazon.pl', ali: 'pl.aliexpress.com', forums: ['elektroda.pl', 'wykop.pl', 'reddit.com'] },
+  DE: { google: 'www.google.de', hl: 'de', amazon: 'www.amazon.de', ali: 'de.aliexpress.com', forums: ['gutefrage.net', 'computerbase.de', 'reddit.com'] },
+}
+
+async function scan(keyword, marketplace, competitor = false, country = 'PL') {
+  const M = MARKET[country] ? country : 'PL'
+  const C = MARKET[M]
   const amazon = marketplace === 'amazon'
   const ali = marketplace === 'aliexpress'
   const aliSlug = keyword.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '')
@@ -117,24 +125,24 @@ async function scan(keyword, marketplace, competitor = false) {
   const ttWords = keyword.trim().split(/\s+/).filter((w) => w.length >= 4)
   const ttTerm = (competitor && ttWords.length ? ttWords.join(' ') : keyword.trim()).slice(0, 50)
   const PAGES = {
-    meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=PL&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
-    google_ads: [`https://adstransparency.google.com/?region=PL&domain=${q}`, readGoogleAds],
-    google_search: [`https://www.google.pl/search?q=${q}&hl=pl&gl=pl&pws=0`, readGoogleSearchAds],
-    forums: [`https://www.google.pl/search?q=${encodeURIComponent(`${keyword} (site:elektroda.pl OR site:wykop.pl OR site:reddit.com)`)}&hl=pl&gl=pl&pws=0&num=30`, readForums],
+    meta_ads: [`https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=${M}&q=${q}&search_type=keyword_unordered&media_type=all`, readMeta],
+    google_ads: [`https://adstransparency.google.com/?region=${M}&domain=${q}`, readGoogleAds],
+    google_search: [`https://${C.google}/search?q=${q}&hl=${C.hl}&gl=${M.toLowerCase()}&pws=0`, readGoogleSearchAds],
+    forums: [`https://${C.google}/search?q=${encodeURIComponent(`${keyword} (${C.forums.map((f) => `site:${f}`).join(' OR ')})`)}&hl=${C.hl}&gl=${M.toLowerCase()}&pws=0&num=30`, readForums],
     ceneo: [`https://www.ceneo.pl/;szukaj-${encodeURIComponent(keyword.trim()).replace(/%20/g, '+')}`, readCeneo],
-    tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=PL&period=30', readTikTok],
-    tiktok_ads: [`https://library.tiktok.com/ads?region=PL&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
+    tiktok: ['https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en?countryCode=${M}&period=30', readTikTok],
+    tiktok_ads: [`https://library.tiktok.com/ads?region=${M}&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
     // Google Trends blocks acezilla's server often; from your own browser it answers. The page is only the place to ask from.
-    google_trends: ['https://trends.google.com/trends/?geo=PL', readTrends],
+    google_trends: [`https://trends.google.com/trends/?geo=${M}`, readTrends],
   }
   const page = PAGES[marketplace]
-  const url = page ? page[0] : amazon ? `https://www.amazon.pl/s?k=${encodeURIComponent(keyword)}`
-    : ali ? `https://pl.aliexpress.com/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=PL` // only offers shipped from Poland: what a Polish buyer competes with
+  const url = page ? page[0] : amazon ? `https://${C.amazon}/s?k=${encodeURIComponent(keyword)}`
+    : ali ? `https://${C.ali}/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=${M}` // only offers shipped from inside the market: what a local buyer compares with
     : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
   const tab = await chrome.tabs.create({ url, active: false })
   const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
   const readOnce = async () => {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : marketplace === 'google_trends' ? [keyword] : [], world: ali ? 'MAIN' : 'ISOLATED' })
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : marketplace === 'google_trends' ? [keyword, M, C.hl] : amazon ? [C.amazon] : ali ? [C.ali] : marketplace === 'forums' ? [C.forums] : [], world: ali ? 'MAIN' : 'ISOLATED' })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   }
   // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
@@ -249,7 +257,7 @@ async function googleDates(tabId, offers) {
 // Runs inside one Google ad page. Self-contained. English: "First shown: Oct 29, 2026"; Polish: "Pierwsze wyświetlenie: 29 paź 2026".
 function readGoogleCreative() {
   const text = (document.body && document.body.innerText) || ''
-  if (/unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true }
+  if (/unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr|captcha/i.test(text.slice(0, 4000))) return { blocked: true }
   const MONTHS = { sty: 0, lut: 1, mar: 2, kwi: 3, maj: 4, cze: 5, lip: 6, sie: 7, wrz: 8, paź: 9, paz: 9, lis: 10, gru: 11, jan: 0, feb: 1, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 }
   const at = (label) => {
     const m = text.match(new RegExp(label + '\\s*:?\\s*(?:(\\d{1,2})\\s+([A-Za-ząćęłńóśźż]{3,})\\.?\\s+(\\d{4})|([A-Za-z]{3,})\\.?\\s+(\\d{1,2}),?\\s+(\\d{4}))', 'i'))
@@ -320,14 +328,14 @@ function readListing() {
 
 // Runs inside the Amazon.pl page. Self-contained. Amazon.pl shows no "bought last month" figure, so `sold` carries the review count,
 // which is a running total (kind "total"): the radar uses how fast it grows between scans.
-function readAmazon() {
+function readAmazon(host = 'www.amazon.pl') {
   const text = (document.body && document.body.innerText) || ''
-  if (document.querySelector('form[action*="validateCaptcha"]') || /Enter the characters you see|Wpisz znaki, które widzisz|Przepraszamy, musimy sprawdzić|Sorry, we just need to make sure/i.test(text.slice(0, 3000))) {
+  if (document.querySelector('form[action*="validateCaptcha"]') || /Enter the characters you see|Wpisz znaki, które widzisz|Przepraszamy, musimy sprawdzić|Sorry, we just need to make sure|Geben Sie die Zeichen unten ein|Klicke auf die Schaltfläche unten/i.test(text.slice(0, 3000))) {
     return { blocked: true, reason: 'captcha', offers: [], offerTotal: null }
   }
   const num = (s) => parseFloat(s.replace(/[\s\u00a0\u202f.]/g, '').replace(',', '.'))
-  const totalM = text.match(/z\s+(?:ponad\s+)?([\d\s\u00a0]+)\s+wynik/i) || text.match(/of\s+(?:over\s+)?([\d,]+)\s+results/i)
-  const offerTotal = totalM ? parseInt(totalM[1].replace(/[\s\u00a0,]/g, ''), 10) : null
+  const totalM = text.match(/z\s+(?:ponad\s+)?([\d\s\u00a0]+)\s+wynik/i) || text.match(/von\s+(?:über\s+)?([\d.]+)\s+Ergebnis/i) || text.match(/of\s+(?:over\s+)?([\d,]+)\s+results/i)
+  const offerTotal = totalM ? parseInt(totalM[1].replace(/[\s\u00a0,.]/g, ''), 10) : null
   const offers = []
   for (const card of document.querySelectorAll('div[data-component-type="s-search-result"][data-asin]')) {
     const id = card.getAttribute('data-asin')
@@ -336,18 +344,18 @@ function readAmazon() {
     const frac = card.querySelector('.a-price .a-price-fraction')
     let price = null
     if (whole) { const w = whole.textContent.replace(/[^\d]/g, ''); const f = frac ? frac.textContent.replace(/[^\d]/g, '') : '00'; price = parseFloat(w + '.' + (f || '00')) }
-    const revEl = card.querySelector('a[aria-label$="ocen(y)"], a[aria-label$="ocena"], a[aria-label$="ocen"], a[aria-label$="ratings"]')
+    const revEl = card.querySelector('a[aria-label$="ocen(y)"], a[aria-label$="ocena"], a[aria-label$="ocen"], a[aria-label$="ratings"], a[aria-label$="Bewertungen"], a[aria-label$="Bewertung"]')
     const revNum = revEl ? parseInt((revEl.getAttribute('aria-label') || '').replace(/[^\d]/g, ''), 10) : null
     const t = (card.innerText || '').replace(/\s+/g, ' ')
     const h2 = card.querySelector('h2')
-    const rateEl = card.querySelector('[aria-label*=" z 5"], [aria-label*="out of 5"], .a-icon-alt')
+    const rateEl = card.querySelector('[aria-label*=" z 5"], [aria-label*=" von 5"], [aria-label*="out of 5"], .a-icon-alt')
     const rateM = ((rateEl && (rateEl.getAttribute('aria-label') || rateEl.textContent)) || '').match(/([1-5][,.]\d)/)
     const img = card.querySelector('img.s-image')
     offers.push({
-      url: `https://www.amazon.pl/dp/${id}`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
+      url: `https://${host}/dp/${id}`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
       id, name: ((h2 && h2.innerText) || '').trim().slice(0, 120), price: Number.isFinite(price) ? price : null,
       sold: Number.isFinite(revNum) ? revNum : null, soldKind: Number.isFinite(revNum) ? 'total' : null,
-      reviews: Number.isFinite(revNum) ? revNum : null, sponsored: /Sponsorowane|Sponsored/i.test(t),
+      reviews: Number.isFinite(revNum) ? revNum : null, sponsored: /Sponsorowane|Sponsored|Gesponsert/i.test(t),
     })
     if (offers.length >= 48) break
   }
@@ -356,9 +364,9 @@ function readAmazon() {
 
 // Runs inside the AliExpress page. Self-contained. Each card is one link to /item/<id>.html and shows "N sprzedano" / "N sold",
 // a running total of orders (kind "total"), so the radar uses how fast it grows between scans.
-function readAliExpress() {
+function readAliExpress(host = 'pl.aliexpress.com') {
   const text = (document.body && document.body.innerText) || ''
-  if (/punish|captcha|_____tmd_____/i.test(location.href) || document.querySelector('#nocaptcha, .nc_wrapper, iframe[src*="captcha"]') || /Przesuń suwak|slide to verify|Sorry, we have detected unusual traffic/i.test(text.slice(0, 3000))) {
+  if (/punish|captcha|_____tmd_____/i.test(location.href) || document.querySelector('#nocaptcha, .nc_wrapper, iframe[src*="captcha"]') || /Przesuń suwak|slide to verify|Schieberegler|Sorry, we have detected unusual traffic/i.test(text.slice(0, 3000))) {
     return { blocked: true, reason: 'slider check', offers: [], offerTotal: null }
   }
   // 1) The page ships its results as data (window._dida_config_). This works even when Chrome has not drawn the cards,
@@ -375,7 +383,7 @@ function readAliExpress() {
         const img = it.image && it.image.imgUrl ? (it.image.imgUrl.startsWith('//') ? 'https:' + it.image.imgUrl : it.image.imgUrl) : ''
         const ev = it.evaluation || {}
         return {
-          id: String(it.productId), url: `https://pl.aliexpress.com/item/${it.productId}.html`, image: img,
+          id: String(it.productId), url: `https://${host}/item/${it.productId}.html`, image: img,
           name: String((it.title && (it.title.displayTitle || it.title.seoTitle)) || '').slice(0, 120),
           price: sp && typeof sp.minPrice === 'number' ? sp.minPrice : null,
           sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? 'total' : null,
@@ -397,7 +405,7 @@ function readAliExpress() {
     const m = (a.getAttribute('href') || '').match(/\/item\/(\d{6,})\.html/)
     if (!m || seen.has(m[1])) continue
     const t = (a.innerText || '').replace(/\s+/g, ' ')
-    const soldM = t.match(/([\d\s\u00a0.,]+)\s*(tys\.?|k)?\s*\+?\s*(?:sprzedano|sprzedanych|sold)/i)
+    const soldM = t.match(/([\d\s\u00a0.,]+)\s*(tys\.?|k)?\s*\+?\s*(?:sprzedano|sprzedanych|sold|verkauft)/i)
     let priceM = t.match(/(\d{1,3}(?:[\s\u00a0\u202f]\d{3})*(?:,\d{1,2})?)\s*zł/i) || t.match(/PLN\s*(\d[\d\s,.]*)/i)
     if (priceM) currency = 'PLN'
     else if ((priceM = t.match(/US\s?\$\s*(\d[\d,]*(?:\.\d{1,2})?)/))) { currency = 'USD'; priceM = [priceM[0], priceM[1].replace(/,/g, '')] }
@@ -410,7 +418,7 @@ function readAliExpress() {
     const rateM = t.match(/(?:sprzedano|sold)\s*([1-5][.,]\d)\s*\((\d{1,7})\)/i) || t.match(/\b([1-5][.,]\d)\s*\((\d{1,7})\)/)
     const img = a.querySelector('img')
     offers.push({
-      url: `https://pl.aliexpress.com/item/${m[1]}.html`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
+      url: `https://${host}/item/${m[1]}.html`, image: img ? img.getAttribute('src') || '' : '', rating: rateM ? parseFloat(rateM[1].replace(',', '.')) : null,
       id: m[1], name: (((title && (title.getAttribute('title') || title.innerText)) || t).trim()).slice(0, 120),
       price: priceM ? num(priceM[1]) : null, sold: Number.isFinite(sold) ? sold : null, soldKind: Number.isFinite(sold) ? 'total' : null,
       reviews: rateM ? parseInt(rateM[2], 10) : null, sponsored: /Reklama|\bAd\b|Sponsored/i.test(t),
@@ -465,7 +473,7 @@ async function readMeta() {
     const started = dates[0] ? dates[0].v : null
     const ended = dates[1] && /^\s*[-–—]\s*$/.test(seg.slice(dates[0].end, dates[1].at)) ? dates[1].v : null
     const lines = seg.split('\n').map((l) => l.trim()).filter(Boolean)
-    const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored)$/i.test(l))
+    const sp = lines.findIndex((l) => /^(Sponsorowane|Sponsored|Gesponsert)$/i.test(l))
     const name = sp > 0 ? lines[sp - 1] : ''
     // The ad's own words (after "Sponsored"), so the app can keep only ads that really talk about the keyword.
     const body = (sp >= 0 ? lines.slice(sp + 1) : lines.slice(1)).filter((l) => !/^(Zobacz szczegóły reklamy|See ad details|Zobacz podsumowanie|See summary details|Ta reklama ma wiele wersji|This ad has multiple versions|Otwórz menu rozwijane|Open drop-down|Platformy|Platforms|Aktywne|Active|Nieaktywne|Inactive|Kup teraz|Shop now|Dowiedz się więcej|Learn more|Wyślij wiadomość|Send message)$/i.test(l)).join(' ').slice(0, 300)
@@ -478,7 +486,7 @@ async function readMeta() {
 // Google Ads Transparency Center: how many ads a competitor's website has in Poland, and which advertiser accounts run them.
 function readGoogleAds() {
   const text = (document.body && document.body.innerText) || ''
-  if (/unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  if (/unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
   let total = null
   const m = text.match(/~?\s*([\d\s\u00a0.,]+)\s*(tys\.?|K|mln|M)?\s*(?:reklam\w*|ads)\b/i)
   if (m && /\d/.test(m[1])) { const s = m[1].trim(); total = m[2] ? Math.round(parseFloat(s.replace(/[\s\u00a0]/g, '').replace(',', '.')) * (/^(tys|k)/i.test(m[2]) ? 1e3 : 1e6)) : parseInt(s.replace(/[^\d]/g, ''), 10) }
@@ -506,9 +514,9 @@ function readGoogleAds() {
 // Reads only what is on the page. A check page or the cookie banner stops it: the person answers those, never the scanner.
 function readGoogleSearchAds() {
   const text = (document.body && document.body.innerText) || ''
-  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
-  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google/i.test(text.slice(0, 2000))) {
-    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open google.pl in Chrome, choose an option yourself, then press Retry.' }
+  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google|Bevor Sie zu Google weitergehen/i.test(text.slice(0, 2000))) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open Google (google.pl or google.de) in Chrome, choose an option yourself, then press Retry.' }
   }
   const hostOf = (href) => {
     try {
@@ -521,7 +529,7 @@ function readGoogleSearchAds() {
   const boxes = new Set(document.querySelectorAll('[data-text-ad], .pla-unit, [data-pla-slot-pos], #tads, #tadsb, #bottomads, .commercial-unit-desktop-top, .commercial-unit-desktop-rhs'))
   for (const el of document.querySelectorAll('span, div')) {
     const t = (el.textContent || '').trim()
-    if ((t === 'Sponsorowane' || t === 'Sponsored') && el.closest) { const box = el.closest('[data-hveid], [jscontroller]'); if (box) boxes.add(box) }
+    if ((t === 'Sponsorowane' || t === 'Sponsored' || t === 'Gesponsert') && el.closest) { const box = el.closest('[data-hveid], [jscontroller]'); if (box) boxes.add(box) }
   }
   const offers = []
   const seen = new Set()
@@ -616,11 +624,11 @@ async function readTikTokAds(keyword) {
 }
 
 // Google results limited to the Polish forums and Reddit: the threads people open about a product, with Google's snippet.
-function readForums() {
+function readForums(sites = ['elektroda.pl', 'wykop.pl', 'reddit.com']) {
   const text = (document.body && document.body.innerText) || ''
-  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
-  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google/i.test(text.slice(0, 2000))) {
-    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open google.pl in Chrome, choose an option yourself, then press Retry.' }
+  if (/\/sorry\//.test(location.pathname) || /unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr|captcha/i.test(text.slice(0, 4000))) return { blocked: true, reason: 'Google check page', offers: [], offerTotal: null }
+  if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google|Bevor Sie zu Google weitergehen/i.test(text.slice(0, 2000))) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open Google (google.pl or google.de) in Chrome, choose an option yourself, then press Retry.' }
   }
   const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36) }
   const offers = []
@@ -628,12 +636,13 @@ function readForums() {
   for (const h3 of document.querySelectorAll('#search a h3, #rso a h3')) {
     const a = h3.closest('a')
     const href = a && a.href
-    if (!href || !/^https:\/\/([a-z0-9-]+\.)*(elektroda\.pl|wykop\.pl|reddit\.com)\//i.test(href) || seen.has(href)) continue
+    const siteRe = new RegExp(`^https://([a-z0-9-]+\\.)*(${sites.map((x) => x.replace(/\./g, '\\.')).join('|')})/`, 'i')
+    if (!href || !siteRe.test(href) || seen.has(href)) continue
     seen.add(href)
     const block = a.closest('[data-hveid], .g, .MjjYud') || a.parentElement
     const snip = block ? ([...block.querySelectorAll('.VwiC3b, [data-sncf], [style*="-webkit-line-clamp"]')].map((x) => x.innerText).join(' ') || '') : ''
     const site = new URL(href).hostname.replace(/^www\./, '')
-    const date = (snip.match(/(\d{1,2})\s+(sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru)[a-ząćęłńóśźż]*\s+(\d{4})/i) || [])[0] || null
+    const date = (snip.match(/(\d{1,2})\s+(sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru)[a-ząćęłńóśźż]*\s+(\d{4})/i) || snip.match(/(\d{1,2})\.\s?(Jan|Feb|März|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez)[a-zä]*\.?\s+(\d{4})/i) || snip.match(/\b\d{1,2}\.\d{1,2}\.\d{4}\b/) || [])[0] || null
     offers.push({ id: hash(href), name: h3.innerText.trim().slice(0, 120), url: href, text: snip.replace(/\s+/g, ' ').trim().slice(0, 300), site, when: date, price: null, sold: null, sponsored: false })
     if (offers.length >= 30) break
   }
@@ -669,22 +678,22 @@ function readCeneo() {
 
 // Google Trends: 5 years of weekly search interest in Poland for one keyword, asked from the Trends page in your own browser
 // (same calls the page itself makes). Returns the points; acezilla's server turns them into the weekly series.
-async function readTrends(keyword) {
+async function readTrends(keyword, geo = 'PL', hl = 'pl') {
   const sleepIn = (ms) => new Promise((r) => setTimeout(r, ms))
   const text = (document.body && document.body.innerText) || ''
-  if (location.hostname.startsWith('consent.') || location.pathname.startsWith('/sorry') || /unusual traffic|nietypowy ruch/i.test(text)) {
+  if (location.hostname.startsWith('consent.') || location.pathname.startsWith('/sorry') || /unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr/i.test(text)) {
     return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google Trends needs you: accept or solve the check in the open tab, then press Continue' }
   }
   const json = (t) => JSON.parse(t.slice(t.indexOf('{')))
-  const req = JSON.stringify({ comparisonItem: [{ keyword, geo: 'PL', time: 'today 5-y' }], category: 0, property: '' })
+  const req = JSON.stringify({ comparisonItem: [{ keyword, geo, time: 'today 5-y' }], category: 0, property: '' })
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const ex = await fetch(`/trends/api/explore?hl=pl&tz=-60&req=${encodeURIComponent(req)}`, { credentials: 'include' })
+      const ex = await fetch(`/trends/api/explore?hl=${hl}&tz=-60&req=${encodeURIComponent(req)}`, { credentials: 'include' })
       if (ex.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
       if (!ex.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${ex.status}` }
       const w = (json(await ex.text()).widgets || []).find((x) => x.id === 'TIMESERIES')
       if (!w) return { blocked: false, offers: [], offerTotal: 0, trend: [] }
-      const d = await fetch(`/trends/api/widgetdata/multiline?hl=pl&tz=-60&req=${encodeURIComponent(JSON.stringify(w.request))}&token=${encodeURIComponent(w.token)}`, { credentials: 'include' })
+      const d = await fetch(`/trends/api/widgetdata/multiline?hl=${hl}&tz=-60&req=${encodeURIComponent(JSON.stringify(w.request))}&token=${encodeURIComponent(w.token)}`, { credentials: 'include' })
       if (d.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
       if (!d.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${d.status}` }
       const rows = ((json(await d.text()).default || {}).timelineData || []).slice(0, 400)

@@ -1348,3 +1348,11 @@ html:not([data-theme="dark"]) .sc-stage {
   border: 1px solid rgba(255,255,255,.95);
   box-shadow: 0 30px 60px -34px rgba(79,70,229,.45), 0 1px 0 rgba(255,255,255,1) inset, 0 0 0 1px rgba(79,70,229,.08);
 }
+
+/* ---- Market flags (sidebar, under the workspace): which country every research page reads ---- */
+.mk-switch { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; margin-top: 6px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface2); border: 1px solid var(--line); }
+.mk-flag { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink2); font: 600 12.5px/1 var(--font-ui), system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.mk-flag:hover:not(.on) { color: var(--ink); }
+.mk-flag.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+.mk-flag:disabled { cursor: progress; }
+.mk-emoji { font-size: 15px; line-height: 1; }

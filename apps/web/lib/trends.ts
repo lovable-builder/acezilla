@@ -8,6 +8,7 @@ import { weeklySoldGain, weeklyLevel, nicheHashtagViews, monthlyToWeekly, type S
 import { fetchKeywordVolumes, listGoogleAdAccounts, refreshGoogleAccessToken, type KeywordVolume } from "@acezilla/connectors";
 import { decryptToken } from "@/lib/crypto";
 import { googleSuggestions, googleTrendsWeekly, newsWeekly, youtubeWeekly } from "@/lib/signals";
+import { marketFor } from "@/lib/market";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadAdRows, loadOrders, loadVatRate } from "@/lib/data";
 
@@ -21,6 +22,16 @@ const SEED = [
   { slug: "other-led", name: "Other electronics & LED", keywords: ["taśma led", "żarówka led", "lampa led", "led strip"], wiki: ["LED_lamp", "Light-emitting_diode"], launch: null },
 ] as const;
 
+/** The same four niches for Germany: what German shoppers type. */
+const SEED_DE: Record<string, string[]> = {
+  "ceiling-fans": ["deckenventilator", "deckenventilator mit licht", "ceiling fan"],
+  "gaming-lighting": ["gaming beleuchtung", "gaming led", "rgb gaming", "gamer"],
+  "tv-ambient": ["tv hintergrundbeleuchtung", "ambilight", "tv backlight", "led tv beleuchtung"],
+  "other-led": ["led streifen", "led lampe", "led birne", "led strip"],
+};
+/** The starter niches in a market's language (Germany gets German keywords). */
+export const seedNiches = (country: string) => SEED.map((s) => ({ slug: s.slug, name: s.name, keywords: country === "DE" ? SEED_DE[s.slug] ?? [...s.keywords] : [...s.keywords], wiki_articles: [...s.wiki], launch_date: s.launch }));
+
 const FALLBACK_SLUG = "other-led";
 const WEEKS = 26;
 
@@ -29,8 +40,9 @@ export async function ensureCategories(supabase: SupabaseClient, workspaceId: st
   const read = async () => ((await supabase.from("categories").select("id,slug,name,keywords,wiki_articles,launch_date").eq("workspace_id", workspaceId).order("created_at")).data ?? []) as Category[];
   const have = await read();
   if (have.length) return have;
+  const market = await marketFor(supabase, workspaceId);
   await createAdminClient().from("categories").upsert(
-    SEED.map((s) => ({ workspace_id: workspaceId, slug: s.slug, name: s.name, keywords: s.keywords, wiki_articles: s.wiki, launch_date: s.launch })),
+    seedNiches(market.code).map((s) => ({ workspace_id: workspaceId, ...s })),
     { onConflict: "workspace_id,slug", ignoreDuplicates: true },
   );
   return read();
@@ -205,6 +217,7 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
   const from = addWeeks(lastWeek, -(WEEKS + 12));
   const classify = classifier(cats);
   const adRows = await loadAdRows(admin, workspaceId);
+  const market = await marketFor(admin, workspaceId);
 
   // TikTok trending hashtags are read for all of Poland at once, not per niche; each niche picks the hashtags that match its keywords.
   const { data: tt } = await admin.from("market_snapshot").select("week,offers").eq("workspace_id", workspaceId).eq("marketplace", "tiktok").order("scanned_at").limit(500);
@@ -219,9 +232,9 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
     const kw = c.keywords.filter((k) => /\s/.test(k) || k.length > 5);
     const [wiki, trends, news, yt] = await Promise.all([
       c.wiki_articles.length ? wikipediaWeekly(c.wiki_articles, from, addWeeks(lastWeek, 1)) : Promise.resolve(new Map() as Series),
-      googleTrendsWeekly(kw),
-      newsWeekly(kw, lastWeek),
-      youtubeWeekly(kw, lastWeek),
+      googleTrendsWeekly(kw, market),
+      newsWeekly(kw, lastWeek, market),
+      youtubeWeekly(kw, lastWeek, market),
     ]);
     const own = ownAdsWeekly(adRows, c.id, classify);
     const { data: snaps } = await admin.from("market_snapshot").select("keyword,week,scanned_at,offers,marketplace,offer_total").eq("workspace_id", workspaceId).eq("category_id", c.id).order("scanned_at").limit(3000);
@@ -238,7 +251,7 @@ export async function runTrendJob(workspaceId: string): Promise<{ categories: nu
     }
     bySource = { google_keywords: searchDemand, allegro_market: allegro, amazon_pl: amazon, aliexpress: ali, meta_ad_library: meta, tiktok_trends: tiktok, wikipedia_views: wiki, google_trends: trends, news_pl: news, youtube: yt, tiktok_own_ads: own };
     const inputs = (Object.entries(bySource) as [SignalSource, Series][]).map(([source, series]) => ({ source, series })).filter((i) => i.series.size > 0);
-    const suggestions = kw[0] ? await googleSuggestions(kw[0]) : [];
+    const suggestions = kw[0] ? await googleSuggestions(kw[0], market) : [];
     const hist = scoreHistory(inputs, lastWeek);
     if (!hist.length) continue;
     await admin.from("trend_scores").upsert(hist.map((h) => ({ workspace_id: workspaceId, category_id: c.id, week: h.week, composite_score: h.score, direction: h.direction, confidence: h.confidence, sources_used: h.sources.length, rationale: { sources: h.sources } })), { onConflict: "category_id,week" });

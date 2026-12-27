@@ -3,8 +3,8 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders, todayUtc } from "@/lib/data";
 import { loadBestSellers } from "@/lib/best-sellers";
-import { demandStats, isHeatNiche, shiftDate, weatherAdvice, type KeywordDemand } from "@acezilla/models";
-import { polandForecast, todayPL } from "@/lib/weather";
+import { demandStats, isHeatNiche, shiftDate, weatherAdvice, marketOf, type KeywordDemand } from "@acezilla/models";
+import { marketForecast, todayPL } from "@/lib/weather";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
@@ -28,7 +28,7 @@ export default async function Overview() {
     loadBestSellers(supabase, current.id, 30),
     supabase.from("budget_recommendations").select("id,platform,suggested_shift_pct,rationale,status,categories(name)").eq("workspace_id", current.id).eq("status", "draft").order("created_at", { ascending: false }).limit(20),
     supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
-    polandForecast(),
+    marketForecast(marketOf(current.country)),
     supabase.from("keyword_check").select("keyword,demand,tracked,checked_at").eq("workspace_id", current.id).order("tracked", { ascending: false }).order("checked_at", { ascending: false }).limit(8),
   ]);
   const { data: radar } = await supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape")

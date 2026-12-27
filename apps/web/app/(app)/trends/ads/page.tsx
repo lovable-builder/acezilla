@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { marketOf } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { AD_MARKETS, AD_PLATFORMS, loadCompetitorAds, PLATFORM_NAME, type AdPlatform, type CompetitorAd } from "@/lib/competitor-ads";
+import { AD_PLATFORMS, loadCompetitorAds, PLATFORM_NAME, type AdPlatform, type CompetitorAd } from "@/lib/competitor-ads";
 import { int } from "@/lib/format";
 
 export const metadata = { title: "Competitor ads · acezilla" };
@@ -84,7 +85,6 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
         <label htmlFor="ca-filters" className="bs-toggle btn btn-sm btn-ghost">Filters{active > 0 ? ` (${active} on)` : ""}</label>
         <div className="bs-panel">
         <div className="bs-grid">
-          <label>Market<select name="market" defaultValue="PL">{AD_MARKETS.map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}<option disabled>More markets later</option></select></label>
           <label>Niche<select name="niche" defaultValue={cat?.slug ?? ""}><option value="">All niches</option>{cats.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}</select></label>
           <label>Found for keyword<select name="kw" defaultValue={kw ?? ""}><option value="">All keywords ({keywords.length})</option>{keywords.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
           <label>Sort by<select name="sort" defaultValue={sort}>{Object.entries(SORTS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -92,7 +92,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
           <label>Seen in the last<select name="days" defaultValue={String(days)}><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option><option value="365">a year</option></select></label>
         </div>
         <div className="bs-foot">
-          <span className="muted">Ad libraries are read for Poland only for now.</span>
+          <span className="muted">Ad libraries are read for {marketOf(current.country).name}. Switch the flag at the top to see another market.</span>
           <div className="inline-actions">
             {active > 0 && <Link href={`/trends/ads${platform ? `?p=${platform}` : ""}`} className="btn btn-sm btn-ghost">Clear {active} filter{active === 1 ? "" : "s"}</Link>}
             <button className="btn btn-sm" type="submit">Apply filters</button>

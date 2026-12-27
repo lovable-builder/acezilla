@@ -1,4 +1,5 @@
 import "server-only";
+import { marketFor } from "@/lib/market";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { tiktokAdvertiserMatches, tiktokTerm, weekStart } from "@acezilla/models";
 import { adlibToken, searchAdlib, TikTokAdlibError } from "@acezilla/connectors";
@@ -28,13 +29,14 @@ export async function runTikTokApiScans(admin: SupabaseClient, ws: string, limit
   if (!tiktokApiReady()) return { done: 0, failed: 0 };
   const { data: queue } = await admin.from("scan_request").select("id,keyword,category_id,competitor,search_term").eq("workspace_id", ws).eq("marketplace", "tiktok_ads").eq("status", "pending").order("created_at").limit(limit);
   let done = 0; let failed = 0;
+  const m = await marketFor(admin, ws);
   for (const r of queue ?? []) {
     const now = new Date().toISOString();
     // Claim it only if nobody else did in the meantime.
     const { data: got } = await admin.from("scan_request").update({ status: "claimed", claimed_at: now, started_at: now }).eq("id", r.id).eq("status", "pending").select("id");
     if (!got?.length) continue;
     try {
-      const res = await searchAdlib(await token(), { term: tiktokTerm(String(r.search_term || r.keyword)), country: "PL", days: 90, limit: 50 });
+      const res = await searchAdlib(await token(), { term: tiktokTerm(String(r.search_term || r.keyword)), country: m.code, days: 90, limit: 50 });
       // A Market research keyword keeps every ad returned; a competitor lookup keeps only ads whose advertiser really matches.
       const offers = res.ads.filter((a) => !r.competitor || tiktokAdvertiserMatches(String(r.keyword), a.advertiser)).map((a) => ({
         id: a.id, name: a.advertiser || "TikTok advertiser", price: null, sold: daysSince(a.firstShown), kind: null, reviews: null, sponsored: true,

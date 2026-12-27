@@ -10,6 +10,6 @@ export async function GET(req: Request) {
   if (!secret) return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 500 });
   if (req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const admin = createAdminClient();
-  const { data } = await admin.from("workspace").select("id");
-  return NextResponse.json(await runRadar(admin, (data ?? []).map((w) => w.id as string)));
+  const { data } = await admin.from("workspace").select("id,country");
+  return NextResponse.json(await runRadar(admin, (data ?? []).map((w) => ({ id: w.id as string, country: (w.country as string | null) ?? null }))));
 }

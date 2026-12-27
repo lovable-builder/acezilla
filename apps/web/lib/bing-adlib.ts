@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { weekStart } from "@acezilla/models";
+import { marketFor } from "@/lib/market";
 import { BING_COUNTRY, BingAdlibError, bingAdDetails, bingAdIsForDomain, bingAdUrl, bingSimplerTerms, searchBingAds, searchBingAdvertisers, type BingAd } from "@acezilla/connectors";
 import { asDomain, looksLikeWebsite } from "@/lib/domain";
 
@@ -20,16 +21,16 @@ export function bingAdvertiserMatches(typed: string, advertiser: string): boolea
 }
 
 /** What a competitor lookup finds: a website's own ads (by its links), or a company's ads (by advertiser name). */
-async function competitorAds(typed: string): Promise<{ ads: BingAd[]; total: number }> {
+async function competitorAds(typed: string, country: number): Promise<{ ads: BingAd[]; total: number }> {
   const domain = looksLikeWebsite(typed) ? asDomain(typed) : null;
   if (domain) {
-    const r = await searchBingAds({ text: domain, country: BING_COUNTRY.PL, limit: 24 });
+    const r = await searchBingAds({ text: domain, country, limit: 24 });
     const ads = r.ads.filter((a) => bingAdIsForDomain(a, domain));
     return { ads, total: ads.length };
   }
   const advertisers = (await searchBingAdvertisers(typed)).filter((a) => bingAdvertiserMatches(typed, a.name)).slice(0, 3);
   const found: BingAd[] = [];
-  for (const a of advertisers) for (const ad of (await searchBingAds({ advertiserId: a.id, country: BING_COUNTRY.PL, limit: 24 })).ads) if (!found.some((x) => x.id === ad.id)) found.push(ad);
+  for (const a of advertisers) for (const ad of (await searchBingAds({ advertiserId: a.id, country, limit: 24 })).ads) if (!found.some((x) => x.id === ad.id)) found.push(ad);
   return { ads: found, total: found.length };
 }
 
@@ -37,6 +38,8 @@ async function competitorAds(typed: string): Promise<{ ads: BingAd[]; total: num
 export async function runBingScans(admin: SupabaseClient, ws: string, limit = 10): Promise<{ done: number; failed: number }> {
   const { data: queue } = await admin.from("scan_request").select("id,keyword,category_id,competitor,search_term").eq("workspace_id", ws).eq("marketplace", "bing_ads").eq("status", "pending").order("created_at").limit(limit);
   let done = 0; let failed = 0;
+  const m = await marketFor(admin, ws);
+  const country = BING_COUNTRY[m.code];
   for (const r of queue ?? []) {
     const now = new Date().toISOString();
     const { data: got } = await admin.from("scan_request").update({ status: "claimed", claimed_at: now, started_at: now }).eq("id", r.id).eq("status", "pending").select("id");
@@ -44,18 +47,18 @@ export async function runBingScans(admin: SupabaseClient, ws: string, limit = 10
     try {
       const keyword = String(r.keyword);
       let res: { ads: BingAd[]; total: number };
-      if (r.competitor) res = await competitorAds(String(r.competitor));
+      if (r.competitor) res = await competitorAds(String(r.competitor), country);
       else {
-        res = await searchBingAds({ text: String(r.search_term || keyword), country: BING_COUNTRY.PL, limit: 24 });
+        res = await searchBingAds({ text: String(r.search_term || keyword), country, limit: 24 });
         // No ads: Microsoft needs every word as written, so try the first two words, then the first word (ads count for the keyword).
         for (const simpler of r.search_term ? [] : bingSimplerTerms(keyword)) {
           if (res.ads.length) break;
-          res = await searchBingAds({ text: simpler, country: BING_COUNTRY.PL, limit: 24 });
+          res = await searchBingAds({ text: simpler, country, limit: 24 });
         }
       }
       // Run dates for the first ads (one request each); the rest keep only what the list gives.
       const details = new Map<string, Awaited<ReturnType<typeof bingAdDetails>>>();
-      for (const a of res.ads.slice(0, DETAILS_FOR)) details.set(a.id, await bingAdDetails(a.id).catch(() => null));
+      for (const a of res.ads.slice(0, DETAILS_FOR)) details.set(a.id, await bingAdDetails(a.id, m.name).catch(() => null));
       const offers = res.ads.map((a) => {
         const d = details.get(a.id) ?? null;
         const until = d?.ended ? Date.parse(`${d.ended}T00:00:00Z`) : Date.now();

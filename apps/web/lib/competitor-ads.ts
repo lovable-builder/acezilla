@@ -5,7 +5,7 @@ export type AdPlatform = "meta_ads" | "tiktok_ads" | "google_ads" | "bing_ads";
 export const AD_PLATFORMS: AdPlatform[] = ["meta_ads", "tiktok_ads", "google_ads", "bing_ads"];
 export const PLATFORM_NAME: Record<AdPlatform, string> = { meta_ads: "Meta", tiktok_ads: "TikTok", google_ads: "Google", bing_ads: "Bing" };
 /** Markets the ad libraries are read for. Only Poland for now; more join this list later. */
-export const AD_MARKETS = [{ code: "PL", name: "Poland" }] as const;
+export const AD_MARKETS = [{ code: "PL", name: "Poland" }, { code: "DE", name: "Germany" }] as const;
 
 export interface CompetitorAd {
   platform: AdPlatform; id: string; advertiser: string; url: string | null; started: string | null; ended: string | null; daysRunning: number | null;

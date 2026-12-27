@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { workspaceForToken } from "@/lib/scanner";
+import { scannerFamily, workspaceForToken } from "@/lib/scanner";
+import { marketOf, sourceAvailable } from "@acezilla/models";
 import { tiktokApiReady } from "@/lib/tiktok-adlib";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +10,7 @@ const BATCH = 6;
 /** Stuck claims are put back at most every 5 minutes per server instance, not on every check-in (each one was a logged write). */
 const RESET_EVERY_MS = 5 * 60_000;
 const lastReset = new Map<string, number>();
-type QueueRow = { id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string; competitor: string | null; search_term: string | null };
+type QueueRow = { id: string; workspace_id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string; competitor: string | null; search_term: string | null };
 
 /**
  * What you searched in Market research (no niche) goes before the background niche scans, oldest first within each.
@@ -30,27 +31,36 @@ export async function GET(req: Request) {
   const ws = await workspaceForToken(req);
   if (!ws) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
   const admin = createAdminClient();
+  // One token serves the shop workspace and its market workspaces (Germany research); each job says which country it is for.
+  const family = await scannerFamily(ws);
+  const [maj = 0, min = 0, pat = 0] = (req.headers.get("x-acezilla-scanner") ?? "0").split(".").map((n) => Number(n) || 0);
+  const version = maj * 1e6 + min * 1e3 + pat;
+  // Scanners before 0.9.8 only know Polish sites: they get Polish jobs only.
+  const ids = [...family].filter(([, c]) => version >= 9008 || c === "PL").map(([id]) => id);
   // ?peek=1 only checks that the token works and how many searches are waiting. Nothing is claimed.
   if (new URL(req.url).searchParams.get("peek") === "1") {
-    const { count } = await admin.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("status", "pending");
+    const { count } = await admin.from("scan_request").select("id", { count: "exact", head: true }).in("workspace_id", ids).eq("status", "pending");
     return NextResponse.json({ ok: true, waiting: count ?? 0 });
   }
   // A claim that was never finished (Chrome closed mid-scan) goes back in the queue.
   if (Date.now() - (lastReset.get(ws) ?? 0) > RESET_EVERY_MS) {
     lastReset.set(ws, Date.now());
-    await admin.from("scan_request").update({ status: "pending", claimed_at: null }).eq("workspace_id", ws).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
+    await admin.from("scan_request").update({ status: "pending", claimed_at: null }).in("workspace_id", ids).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
   }
   // With the TikTok API configured, TikTok scans are done on the server, so Chrome never gets them.
-  let q = admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at,competitor,search_term").eq("workspace_id", ws).eq("status", "pending");
+  let q = admin.from("scan_request").select("id,workspace_id,keyword,marketplace,category_id,created_at,competitor,search_term").in("workspace_id", ids).eq("status", "pending");
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
   // Bing ads come from Microsoft's public library on the server; Chrome never gets them.
   q = q.neq("marketplace", "bing_ads");
   // Google Trends jobs only go to scanners that can read Trends (0.9.7+); an older one would open the wrong page.
-  const [maj = 0, min = 0, pat = 0] = (req.headers.get("x-acezilla-scanner") ?? "0").split(".").map((n) => Number(n) || 0);
-  if (maj * 1e6 + min * 1e3 + pat < 9007) q = q.neq("marketplace", "google_trends");
+  if (version < 9007) q = q.neq("marketplace", "google_trends");
   const { data: queue } = await q.order("created_at").limit(60);
-  const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
-  const ids = picked.map((r) => r.id);
-  if (ids.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", ids);
-  return NextResponse.json({ requests: picked.map(({ id, keyword, marketplace, competitor, search_term }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword" })), more: (queue ?? []).length > picked.length });
+  // A shop that does not exist in the job's market (Allegro or Ceneo for Germany) is answered here instead of opened.
+  const all = (queue ?? []) as QueueRow[];
+  const wrong = all.filter((r) => !sourceAvailable(r.marketplace, marketOf(family.get(r.workspace_id))));
+  if (wrong.length) await admin.from("scan_request").update({ status: "failed", error: "This shop is not in this market", completed_at: new Date().toISOString() }).in("id", wrong.map((r) => r.id));
+  const picked = pickBatch(all.filter((r) => !wrong.includes(r)), BATCH);
+  const claim = picked.map((r) => r.id);
+  if (claim.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", claim);
+  return NextResponse.json({ requests: picked.map(({ id, workspace_id, keyword, marketplace, competitor, search_term }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword", country: marketOf(family.get(workspace_id)).code })), more: all.length - wrong.length > picked.length });
 }

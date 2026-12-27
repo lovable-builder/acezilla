@@ -7,17 +7,20 @@ import { NAV, TABS, itemFor } from "./nav";
 import { Icon } from "./icon";
 import { ThemeToggle } from "./theme-toggle";
 import { WorkspaceSwitcher } from "./workspace-switcher";
+import { MarketSwitcher, type MarketChoice } from "./market-switcher";
 
 interface Props {
   children: React.ReactNode;
-  workspaces: { id: string; name: string }[];
+  workspaces: { id: string; name: string; market_of: string | null }[];
   currentId: string | null;
+  markets: MarketChoice[];
+  market: string;
   email: string | null;
   /** Pages that have data; entries that need data and are not listed are hidden. */
   present: string[];
 }
 
-export function Shell({ children, workspaces, currentId, email, present }: Props) {
+export function Shell({ children, workspaces, currentId, markets, market, email, present }: Props) {
   const path = usePathname();
   const here = itemFor(path);
   const shown = new Set(present);
@@ -47,7 +50,7 @@ export function Shell({ children, workspaces, currentId, email, present }: Props
       {open && <button type="button" className="az-scrim" aria-label="Close menu" onClick={() => setOpen(false)} />}
       <aside id="az-side" className={`az-side${open ? " open" : ""}`} aria-label="Main">
         <Link href="/dashboard" className="az-brand"><BrandMark size={26} /><span>acezilla</span></Link>
-        {currentId && <div className="az-ws"><WorkspaceSwitcher workspaces={workspaces} currentId={currentId} /></div>}
+        {currentId && <div className="az-ws"><WorkspaceSwitcher workspaces={workspaces} currentId={currentId} /><MarketSwitcher markets={markets} active={market} /></div>}
         <nav className="az-nav">
           {groups.map((g) => (
             <div key={g.label} className="az-group">

@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
+import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords, parseVerdict, POLISH_KW_SCHEMA, POLISH_KW_SYSTEM, surelyPolish, forMarket, marketOf, sourceAvailable, VERDICT_SCHEMA, VERDICT_SYSTEM, type KeywordDemand } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
@@ -9,6 +9,7 @@ import { fetchDemand, likeExact, loadKeywordMarket, normKeyword, settleDemand } 
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
+import { marketFor } from "@/lib/market";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
 import { runBingScans } from "@/lib/bing-adlib";
 import { asDomain, looksLikeWebsite, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
@@ -32,12 +33,13 @@ const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e insta
  */
 export async function toPolishKeyword(raw: string): Promise<{ ok: true; polish: string; alternatives: string[]; translated: boolean } | { ok: false; message: string }> {
   try {
-    await requireWriter();
+    const { workspace } = await requireWriter();
     const keyword = normKeyword(raw);
     if (keyword.length < 2) return { ok: false, message: "Type a keyword first." };
-    if (surelyPolish(keyword)) return { ok: true, polish: keyword, alternatives: [], translated: false };
+    const m = marketOf(workspace.country);
+    if (m.code === "PL" ? surelyPolish(keyword) : m.letters.test(keyword)) return { ok: true, polish: keyword, alternatives: [], translated: false };
     try {
-      const r = await getLlm().generateJson({ system: POLISH_KW_SYSTEM, user: JSON.stringify({ keyword }), schema: POLISH_KW_SCHEMA as unknown as JsonSchema, maxOutputTokens: 400, temperature: 0, validate: parsePolishKeywords });
+      const r = await getLlm(m).generateJson({ system: POLISH_KW_SYSTEM, user: JSON.stringify({ keyword }), schema: POLISH_KW_SCHEMA as unknown as JsonSchema, maxOutputTokens: 400, temperature: 0, validate: parsePolishKeywords });
       if (r.language === "pl" || r.polish === keyword) return { ok: true, polish: keyword, alternatives: [], translated: false };
       return { ok: true, polish: normKeyword(r.polish), alternatives: r.alternatives.map(normKeyword).filter((a) => a.length >= 2), translated: true };
     } catch { return { ok: true, polish: keyword, alternatives: [], translated: false }; }
@@ -53,10 +55,11 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
     const admin = createAdminClient();
     const { count } = await admin.from("keyword_check").select("*", { count: "exact", head: true }).eq("workspace_id", workspace.id).gte("checked_at", new Date(Date.now() - 86400e3).toISOString());
     if ((count ?? 0) >= 60) return { ok: false, message: "60 checks today is the limit. Try again tomorrow." };
-    const demand = await settleDemand(admin, workspace.id, keyword, await fetchDemand(keyword));
+    const m = marketOf(workspace.country);
+    const demand = await settleDemand(admin, workspace.id, keyword, await fetchDemand(keyword, m));
     const { data, error } = await admin.from("keyword_check").upsert({ workspace_id: workspace.id, keyword, demand, verdict: null, checked_at: new Date().toISOString() }, { onConflict: "workspace_id,keyword" }).select("id").single();
     if (error) throw new Error(error.message);
-    const pick = SCAN_MARKETS.filter((m) => markets.includes(m));
+    const pick = forMarket(SCAN_MARKETS, m).filter((x) => markets.includes(x));
     if (pick.length) {
       const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
       const busy = new Set((waiting ?? []).filter((w) => !w.competitor).map((w) => `${w.marketplace}|${String(w.keyword).toLowerCase()}`));
@@ -81,7 +84,7 @@ export async function writeVerdict(id: string): Promise<R> {
     const { market, products } = await loadKeywordMarket(supabase, workspace.id, row.keyword as string);
     const potential = keywordPotential(stats, market, demand);
     try {
-      const verdict = await getLlm().generateJson({ system: VERDICT_SYSTEM, user: buildVerdictPrompt(row.keyword as string, stats, potential, demand, market, products.map((p) => ({ title: p.name, pieces: p.units, price: p.price, market: p.market }))), schema: VERDICT_SCHEMA as unknown as JsonSchema, maxOutputTokens: 1500, temperature: 0.3, validate: parseVerdict });
+      const verdict = await getLlm(marketOf(workspace.country)).generateJson({ system: VERDICT_SYSTEM, user: buildVerdictPrompt(row.keyword as string, stats, potential, demand, market, products.map((p) => ({ title: p.name, pieces: p.units, price: p.price, market: p.market }))), schema: VERDICT_SCHEMA as unknown as JsonSchema, maxOutputTokens: 1500, temperature: 0.3, validate: parseVerdict });
       await createAdminClient().from("keyword_check").update({ verdict: { ...verdict, score: potential.score, at: new Date().toISOString() } }).eq("id", id).eq("workspace_id", workspace.id);
     } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
     revalidatePath("/trends/explore");
@@ -180,7 +183,8 @@ export async function rescanKeyword(rawKeyword: string, markets: string[]): Prom
   try {
     const { workspace } = await requireWriter();
     const keyword = normKeyword(rawKeyword);
-    const pick = SCAN_MARKETS.filter((m) => markets.includes(m));
+    const m = marketOf(workspace.country);
+    const pick = forMarket(SCAN_MARKETS, m).filter((x) => markets.includes(x));
     if (keyword.length < 2 || !pick.length) return { ok: false, message: "Nothing to scan." };
     const admin = createAdminClient();
     const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", workspace.id).in("status", ["pending", "claimed"]);
@@ -229,6 +233,9 @@ const MAX_WAITING = 40;
 /** Queues scans, skipping the ones already waiting. A row with `competitor` is a competitor lookup; without, a keyword scan. */
 async function queueRows(ws: string, rows: { keyword: string; marketplace: string; category_id: string | null; competitor?: string | null }[]): Promise<{ queued: number; full: boolean }> {
   const admin = createAdminClient();
+  // Shops that do not exist in this workspace's market (Allegro and Ceneo outside Poland) are never queued.
+  const market = await marketFor(admin, ws);
+  rows = rows.filter((r) => sourceAvailable(r.marketplace, market));
   const { data: waiting } = await admin.from("scan_request").select("keyword,marketplace,competitor").eq("workspace_id", ws).in("status", ["pending", "claimed"]);
   const key = (m: string, k: string, c: string | null | undefined) => `${m}|${k.toLowerCase()}|${c ?? ""}`;
   const busy = new Set((waiting ?? []).map((w) => key(String(w.marketplace), String(w.keyword), w.competitor as string | null)));
@@ -291,7 +298,7 @@ export async function addBrand(raw: string): Promise<R> {
     const { count } = await admin.from("brand_watch").select("brand", { count: "exact", head: true }).eq("workspace_id", workspace.id);
     if ((count ?? 0) >= 10) return { ok: false, message: "Up to 10 brands can be watched." };
     await admin.from("brand_watch").upsert({ workspace_id: workspace.id, brand }, { onConflict: "workspace_id,brand", ignoreDuplicates: true });
-    await queueRows(workspace.id, BRAND_SOURCES.map((marketplace) => ({ keyword: normKeyword(brand), marketplace, category_id: null })));
+    await queueRows(workspace.id, (marketOf(workspace.country).code === "PL" ? BRAND_SOURCES : (["amazon", "forums"] as const)).map((marketplace) => ({ keyword: normKeyword(brand), marketplace, category_id: null })));
     revalidatePath("/trends/explore");
     return { ok: true, message: `Watching ${brand}: checked on Allegro, Ceneo and the forums now, then every week.` };
   } catch (e) { return fail(e, "Could not add the brand"); }

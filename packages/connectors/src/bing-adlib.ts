@@ -5,7 +5,7 @@
  */
 const BASE = "https://adlibrary.api.bingads.microsoft.com/api/v1";
 /** Microsoft's own country numbers (not ISO). */
-export const BING_COUNTRY = { PL: 151 } as const;
+export const BING_COUNTRY = { PL: 151, DE: 72 } as const;
 
 export class BingAdlibError extends Error {
   constructor(message: string, readonly status?: number) { super(message); }

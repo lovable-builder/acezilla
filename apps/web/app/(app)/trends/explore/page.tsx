@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Suspense } from "react";
 import { KeywordSearchFromUrl } from "@/components/trends/explorer-url";
-import { calibrationFrom, classifyRise, demandStats, forecastTerm, forumThemes, keywordPotential, parseVerdict, radarTiming, type ForecastStats, type KeywordDemand } from "@acezilla/models";
+import { calibrationFrom, classifyRise, demandStats, forecastTerm, forumThemes, keywordPotential, marketOf, parseVerdict, radarTiming, type ForecastStats, type KeywordDemand } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { classifier, ensureCategories } from "@/lib/trends";
 import { likeExact, loadKeywordMarket } from "@/lib/explorer";
@@ -17,7 +17,7 @@ import { ScanProgress, type ScanRow } from "@/components/trends/scan-progress";
 import { ScoreRing } from "@/components/trends/marks";
 import { ago, int, money } from "@/lib/format";
 import { BrandsTab, NichesTab } from "@/components/trends/research-tabs";
-import { polandTempHistory } from "@/lib/weather";
+import { marketTempHistory } from "@/lib/weather";
 import { forecastClip, type ForecastClip } from "@/lib/forecast-clip";
 import { KeywordForecast } from "@/components/trends/keyword-forecast";
 import { ForumMotion } from "@/components/trends/forum-motion";
@@ -33,6 +33,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
   const view = view0 === "niches" || view0 === "brands" ? view0 : "keywords";
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
+  const mk = marketOf(current.country);
+  const searchMarket = { code: mk.code, name: mk.name, adjective: mk.adjective, shops: [...mk.shops], defaults: [...mk.defaultShops], forums: mk.forums.map((f) => f.replace(/\.(pl|de|net|com)$/, "").replace(/^./, (c) => c.toUpperCase())).join(", ") };
   const { data: queueRows } = await supabase.from("scan_request").select("status").eq("workspace_id", current.id).in("status", ["pending", "claimed", "failed"]).limit(2000);
   const waiting = (queueRows ?? []).filter((r) => r.status !== "failed").length;
   const failed = (queueRows ?? []).length - waiting;
@@ -51,7 +53,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       loadKeywordMarket(supabase, current.id, keyword),
       supabase.from("scan_request").select("marketplace,status,error,started_at,created_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("created_at", { ascending: false }).limit(24),
       supabase.from("market_snapshot").select("marketplace,cards,offer_total,scanned_at").eq("workspace_id", current.id).is("competitor", null).ilike("keyword", likeExact(keyword)).order("scanned_at", { ascending: false }).limit(24),
-      trend.length >= 30 ? polandTempHistory().catch(() => []) : Promise.resolve([]),
+      trend.length >= 30 ? marketTempHistory(marketOf(current.country)).catch(() => []) : Promise.resolve([]),
       trend.length >= 30 ? supabase.from("radar_model").select("stats").eq("workspace_id", current.id).maybeSingle() : Promise.resolve({ data: null }),
       // Competitors already looked up, so their "Research" button just opens the result instead of scanning again.
       supabase.from("market_snapshot").select("competitor").eq("workspace_id", current.id).not("competitor", "is", null).limit(1000),
@@ -137,7 +139,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
 
         {/* At a glance: one tile per question, each one leads to its section below. */}
         <div className="az-kpis kx-kpis">
-          <div className="az-kpi" title="How often Poland searched this on Google in the last 12 weeks, on a 0–100 scale where 100 is the busiest week of the last 5 years.">
+          <div className="az-kpi" title={`How often ${mk.name} searched this on Google in the last 12 weeks, on a 0–100 scale where 100 is the busiest week of the last 5 years.`}>
             <span>Google interest, last 12 weeks</span>
             {stats.recent === null ? <b className="az-kpi-none">No Google data</b> : <b className="tabnum">{`${Math.round(stats.recent)}/100`}</b>}
             <small className="muted">{stats.recent === null ? "Google Trends sent nothing this time" : stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small>
@@ -152,8 +154,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
             {best && best.topPieces !== null ? <b className="tabnum">{`${int(best.topPieces)} pcs`}</b> : <b className="az-kpi-none">Waiting</b>}
             <small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small>
           </div>
-          <div className="az-kpi" title="Ads for this keyword running now in the Meta, TikTok and Bing ad libraries for Poland.">
-            <span>Ads running in Poland</span>
+          <div className="az-kpi" title={`Ads for this keyword running now in the Meta, TikTok and Bing ad libraries for ${mk.name}.`}>
+            <span>Ads running in {mk.name}</span>
             {noAds ? <b className="az-kpi-none">Not scanned</b> : <b className="tabnum">{int((market.metaAds ?? 0) + (market.tiktokAds ?? 0) + (market.bingAds ?? 0))}</b>}
             <small className="muted tabnum">{noAds ? "scan Meta, TikTok or Bing ads to see" : `Meta ${market.metaAds ?? "—"} · TikTok ${market.tiktokAds ?? "—"} · Bing ${market.bingAds ?? "—"}`}</small>
           </div>
@@ -171,9 +173,9 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         {scanBusy && scanCard}
 
         <section className="kx-sec" id="demand">
-          <div className="kx-sec-head"><span className="kx-sec-n">01</span><div><h2>Demand: do people search for it?</h2><p>Google searches in Poland over 5 years, the season, and what comes next.</p></div></div>
+          <div className="kx-sec-head"><span className="kx-sec-n">01</span><div><h2>Demand: do people search for it?</h2><p>Google searches in {mk.name} over 5 years, the season, and what comes next.</p></div></div>
           <section className="card">
-            <div className="az-card-head"><h3>Google searches in Poland, last 5 years</h3>{stats.growthPct !== null && <span className={`az-delta ${stats.growthPct >= 0 ? "up" : "down"}`}>{stats.growthPct >= 0 ? "▲" : "▼"} {Math.abs(stats.growthPct)}% vs a year ago</span>}</div>
+            <div className="az-card-head"><h3>Google searches in {mk.name}, last 5 years</h3>{stats.growthPct !== null && <span className={`az-delta ${stats.growthPct >= 0 ? "up" : "down"}`}>{stats.growthPct >= 0 ? "▲" : "▼"} {Math.abs(stats.growthPct)}% vs a year ago</span>}</div>
             <TrendChart points={demand.trend ?? []} />
             {stats.monthly.length >= 12 && (
               <div className="az-season">
@@ -190,7 +192,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           )}
           {related.length > 0 && (
             <section className="card">
-              <div className="az-card-head"><h3>What Poland types after “{keyword}”</h3><small className="muted">click one to check it too</small></div>
+              <div className="az-card-head"><h3>What {mk.name} types after “{keyword}”</h3><small className="muted">click one to check it too</small></div>
               <div className="az-tagcloud">
                 {related.map((s) => <Link key={s} href={`/trends/explore?q=${encodeURIComponent(s)}`} className="az-tagchip"><b>{s}</b></Link>)}
               </div>
@@ -219,9 +221,9 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           {(market.googleBidders || (market.tiktokAds ?? 0) > 0 || (market.bingAds ?? null) !== null || market.metaAds !== null) && (
             <div className="az-kpis">
               {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? <>{market.googleBidders.sites.slice(0, 4).map((d, i) => <span key={d}>{i ? ", " : ""}{d} <RunCompetitorButton advertiser={d} site={d} known={known.has(competitorQuery(d, d).toLowerCase())} /></span>)}</> : "no sponsored results on google.pl"}</small></div>}
-              {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
-              {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
-              {(market.bingAds ?? null) !== null && <div className="az-kpi"><span>Bing ads in Poland</span><b className="tabnum">{int(market.bingAds!)}</b><small className="muted">search ads on Bing and Copilot (Microsoft&apos;s EU ad library)</small></div>}
+              {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in {mk.name}</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
+              {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in {mk.name}</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
+              {(market.bingAds ?? null) !== null && <div className="az-kpi"><span>Bing ads in {mk.name}</span><b className="tabnum">{int(market.bingAds!)}</b><small className="muted">search ads on Bing and Copilot (Microsoft&apos;s EU ad library)</small></div>}
             </div>
           )}
           {ads.length > 0 ? (
@@ -263,7 +265,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         </section>
 
         <section className="kx-sec" id="buyers">
-          <div className="kx-sec-head"><span className="kx-sec-n">04</span><div><h2>What buyers say</h2><p>Questions and threads on Polish forums: what people worry about before they buy.</p></div></div>
+          <div className="kx-sec-head"><span className="kx-sec-n">04</span><div><h2>What buyers say</h2><p>Questions and threads on {mk.adjective} forums: what people worry about before they buy.</p></div></div>
           {forums.length > 0 ? (
             <section className="card">
               <div className="az-card-head"><h3>What people ask on forums</h3><small className="muted">Elektroda, Wykop and Reddit, via Google · {int(forums.length)} threads</small></div>
@@ -357,11 +359,11 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         <div>
           <div className="eyebrow">Intelligence</div>
           <h1 className="page">Market research</h1>
-          <p className="sub">Type a product keyword. You get 5 years of Google demand in Poland, real sales on Allegro, AliExpress and Amazon.pl, who advertises on Meta, TikTok, Google and Bing, and an AI verdict. To look up a company or a website, use <Link className="link" href="/competitors">Competitor research</Link>.</p>
+          <p className="sub">Type a product keyword. You get 5 years of Google demand in {mk.name}, real sales on {mk.code === "PL" ? "Allegro, AliExpress and Amazon.pl" : "Amazon.de and AliExpress"}, who advertises on Meta, TikTok, Google and Bing, and an AI verdict. To look up a company or a website, use <Link className="link" href="/competitors">Competitor research</Link>.</p>
         </div>
         <Link href="/connections/scanner" className="btn btn-sm btn-ghost">{waiting || failed ? <span className="tabnum">Scanner: {int(waiting)} waiting{failed ? ` · ${int(failed)} failed` : ""}</span> : "Scanner"}</Link>
       </header>
-      <Suspense fallback={null}><KeywordSearchFromUrl /></Suspense>
+      <Suspense fallback={null}><KeywordSearchFromUrl market={searchMarket} /></Suspense>
       <div className="az-seg" role="tablist" aria-label="Research view">
         {tabs.map(([id, label, href]) => <Link key={id} href={href} role="tab" aria-selected={view === id} className={view === id ? "on" : ""} scroll={false}>{label}</Link>)}
       </div>

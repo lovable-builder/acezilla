@@ -28,18 +28,27 @@ const LIBRARIES = [
  * The Market research search box: product keywords only. Every source (Allegro, AliExpress, Amazon, Ceneo, Meta, TikTok,
  * Google search ads, forums) is searched by the keyword. Competitors are looked up on their own page, Competitor research.
  */
-export function KeywordSearch({ initial = "" }: { initial?: string }) {
+/** The country the search runs in (the sidebar flag): which shops exist there and what its people are called. */
+export interface SearchMarket { code: string; name: string; adjective: string; shops: string[]; defaults: string[]; forums: string }
+const PL_MARKET: SearchMarket = { code: "PL", name: "Poland", adjective: "Polish", shops: ["allegro", "amazon", "aliexpress", "ceneo"], defaults: ["allegro", "aliexpress", "ceneo"], forums: "Elektroda, Wykop, Reddit" };
+const SHOP_IDS = new Set(["allegro", "amazon", "aliexpress", "ceneo"]);
+
+export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: string; market?: SearchMarket }) {
   const [q, setQ] = useState(initial);
-  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "bing_ads", "forums"]);
+  const de = market.code === "DE";
+  const SOURCES = MARKETS.filter((m) => !SHOP_IDS.has(m.id) || market.shops.includes(m.id)).map((m) =>
+    m.id === "amazon" && de ? { ...m, label: "Amazon.de" } : m.id === "aliexpress" ? { ...m, label: `AliExpress (ships from ${market.code})` } : m.id === "forums" ? { ...m, label: `Forums (${market.forums})` } : m);
+  const storeKey = market.code === "PL" ? "az-scan-markets" : `az-scan-markets-${market.code}`;
+  const [markets, setMarkets] = useState<string[]>([...market.defaults, "meta_ads", "google_search", "bing_ads", "forums"]);
   // Remember which sites you like to scan. Bing (free, runs on the server) is ticked once for lists saved before it existed.
   useEffect(() => { try {
-    const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null");
+    const v = JSON.parse(localStorage.getItem(storeKey) ?? "null");
     if (!Array.isArray(v)) return;
-    const known = v.filter((x) => MARKETS.some((m) => m.id === x));
-    if (!localStorage.getItem("az-scan-bing")) { localStorage.setItem("az-scan-bing", "1"); if (!known.includes("bing_ads")) { known.push("bing_ads"); localStorage.setItem("az-scan-markets", JSON.stringify(known)); } }
+    const known = v.filter((x) => SOURCES.some((m) => m.id === x));
+    if (market.code === "PL" && !localStorage.getItem("az-scan-bing")) { localStorage.setItem("az-scan-bing", "1"); if (!known.includes("bing_ads")) { known.push("bing_ads"); localStorage.setItem(storeKey, JSON.stringify(known)); } }
     setMarkets(known);
-  } catch { /* ignore */ } }, []);
-  const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem("az-scan-markets", JSON.stringify(next)); } catch { /* ignore */ } return next; });
+  } catch { /* ignore */ } }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem(storeKey, JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const router = useRouter();
@@ -61,7 +70,7 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
     setMsg(null);
     if (site) return;
     start(async () => {
-      setStep("Finding the Polish search words…");
+      setStep(`Finding the ${market.adjective} search words…`);
       const t = await toPolishKeyword(q);
       if (!t.ok) { setStep(null); setMsg(t.message); return; }
       if (t.translated) { setPl({ from: q.trim(), to: t.polish, alts: t.alternatives }); setQ(t.polish); }
@@ -73,19 +82,19 @@ export function KeywordSearch({ initial = "" }: { initial?: string }) {
     <form onSubmit={go} className="az-search">
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A product keyword in Polish or English (ceiling fan, wentylator sufitowy)" aria-label="Product keyword" maxLength={80} autoFocus />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={de ? "A product keyword in German or English (ceiling fan, Deckenventilator)" : "A product keyword in Polish or English (ceiling fan, wentylator sufitowy)"} aria-label="Product keyword" maxLength={80} autoFocus />
         <button className="btn" disabled={pending || q.trim().length < 2 || site}>{pending ? (step ? "Translating…" : "Reading 5 years of Google…") : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
         <span className="muted">Search this keyword on:</span>
-        {MARKETS.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
+        {SOURCES.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
       </div>
       {site && <p className="flash" role="status">That looks like a website. Market research searches product keywords; to see a company&apos;s ads, <Link className="link" href={`/competitors?q=${encodeURIComponent(q.trim())}`}>search it in Competitor research</Link>.</p>}
       {pl && (
         <div className="az-pl" role="status">
-          <span>You typed <b>“{pl.from}”</b>. Poland searches <b>“{pl.to}”</b>, so that is what was checked.</span>
+          <span>You typed <b>“{pl.from}”</b>. {market.name} searches <b>“{pl.to}”</b>, so that is what was checked.</span>
           {pl.alts.length > 0 && (
-            <span className="az-pl-alts"><span className="muted">Other Polish searches:</span>
+            <span className="az-pl-alts"><span className="muted">Other {market.adjective} searches:</span>
               {pl.alts.map((a) => <button key={a} type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => checkAlt(a)}>{a}</button>)}
             </span>
           )}

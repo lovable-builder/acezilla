@@ -35,3 +35,22 @@ export async function workspaceForToken(req: Request): Promise<string | null> {
   if (Date.now() - last > 8 * 60_000) await admin.from("scanner_token").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
   return data.workspace_id as string;
 }
+
+/**
+ * The workspaces one scanner token serves: the token's workspace, the shop workspace it belongs to and that shop's market
+ * workspaces (e.g. its Germany research), with each one's country. One Chrome scanner then reads every market.
+ */
+const families = new Map<string, { m: Map<string, string>; at: number }>();
+export async function scannerFamily(ws: string): Promise<Map<string, string>> {
+  // Kept 5 minutes per server instance: the scanner checks in every minute (a new market shows up within 5 minutes).
+  const hit = families.get(ws);
+  if (hit && Date.now() - hit.at < TOKEN_TTL_MS) return hit.m;
+  const admin = createAdminClient();
+  const { data: me } = await admin.from("workspace").select("id,market_of").eq("id", ws).maybeSingle();
+  const root = (me?.market_of as string | null) ?? ws;
+  const { data } = await admin.from("workspace").select("id,country").or(`id.eq.${root},market_of.eq.${root}`);
+  const out = new Map<string, string>((data ?? []).map((w) => [w.id as string, (w.country as string | null) ?? "PL"]));
+  if (!out.has(ws)) out.set(ws, "PL");
+  families.set(ws, { m: out, at: Date.now() });
+  return out;
+}

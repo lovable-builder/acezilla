@@ -3,9 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ALERT_LEVELS, CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, RADAR_CATEGORIES, RADAR_WINDOWS, aggregateHits, buildClassifyPrompt, classifyRise, parseClassify,
   calibrationFrom, emptyStats, forecastTerm, mergeStats, radarLevel, radarRank, scoreForecast,
+  MARKETS, marketOf, type Market,
   type ForecastStats, type RadarForecast, type RadarWindow, type RiseShape, type RisingHit, type TermHits,
 } from "@acezilla/models";
-import { polandTempHistory } from "@/lib/weather";
+import { marketTempHistory } from "@/lib/weather";
+import { marketFor } from "@/lib/market";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { googleTrends5y, trendsCookie, trendsRising } from "@/lib/signals";
@@ -17,8 +19,8 @@ const SHAPES_PER_RUN = 30;
 const SHAPE_FRESH_DAYS = 3;
 
 /** One sweep of Google's rising searches over every radar category and window. Stops early when Google blocks us. */
-export async function sweepGoogle(deadline: number): Promise<{ hits: RisingHit[]; asked: number; failed: number }> {
-  const cookie = await trendsCookie();
+export async function sweepGoogle(deadline: number, m: Market = MARKETS.PL): Promise<{ hits: RisingHit[]; asked: number; failed: number }> {
+  const cookie = await trendsCookie(m);
   if (!cookie) return { hits: [], asked: 0, failed: 1 };
   const hits: RisingHit[] = [];
   let asked = 0, failed = 0, inARow = 0;
@@ -26,7 +28,7 @@ export async function sweepGoogle(deadline: number): Promise<{ hits: RisingHit[]
     for (const c of RADAR_CATEGORIES) {
       if (Date.now() > deadline || inARow >= 4) return { hits, asked, failed };
       asked++;
-      try { hits.push(...(await trendsRising(cookie, c.id, window))); inARow = 0; }
+      try { hits.push(...(await trendsRising(cookie, c.id, window, m))); inARow = 0; }
       catch { failed++; inARow++; await sleep(4000); }
       await sleep(1100);
     }
@@ -55,6 +57,7 @@ export async function watchedTerms(admin: SupabaseClient, ws: string): Promise<{
 /** Stores one sweep for a workspace, sorts new terms with the AI, reads the 5-year shape of the strongest, and sets alert levels. */
 export async function scoreRadar(admin: SupabaseClient, ws: string, hits: RisingHit[], deadline: number) {
   const day = today();
+  const market = await marketFor(admin, ws);
   // 1. Today's hits (one row per term, window and category; the highest growth wins).
   const rows = new Map<string, { workspace_id: string; term: string; day: string; time_window: RadarWindow; category_id: number; growth: number; breakout: boolean }>();
   for (const h of hits) {
@@ -95,7 +98,7 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
   for (let i = 0; i < Math.min(todo.length, 360) && Date.now() < deadline - 25000; i += 60) {
     const batch = todo.slice(i, i + 60);
     try {
-      const out = await getLlm().generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0, validate: parseClassify });
+      const out = await getLlm(market).generateJson({ system: CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, niches), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0, validate: parseClassify });
       const got = new Map(out.map((c) => [c.term, c]));
       // One write per batch (not one per term): every row has the same columns, so it is a single upsert.
       const rows = batch.map((term) => {
@@ -121,16 +124,16 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
     .filter((t) => byTerm.get(t.term)?.product === true && (stale(byTerm.get(t.term)?.shape_at) || noForecast(t)))
     .sort((a, b) => alertOrder(a) - alertOrder(b) || Number(noForecast(b)) - Number(noForecast(a)) || b.bestGrowth - a.bestGrowth)
     .slice(0, SHAPES_PER_RUN);
-  // The forecaster: weather history for Poland, and what earlier forecasts got wrong (the workspace's track record).
+  // The forecaster: weather history for the market, and what earlier forecasts got wrong (the workspace's track record).
   const [temps, { data: modelRow }] = needShape.length
-    ? await Promise.all([polandTempHistory(), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()])
+    ? await Promise.all([marketTempHistory(market), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()])
     : [[], { data: null }];
   let stats: ForecastStats = (modelRow?.stats as ForecastStats | null) ?? emptyStats();
   const calib = calibrationFrom(stats);
   let scored = false;
   for (const t of needShape) {
     if (Date.now() > deadline - 15000) break;
-    const series = await googleTrends5y(t.term);
+    const series = await googleTrends5y(t.term, market);
     if (series.size) {
       const old = (byTerm.get(t.term)?.shape as RiseShape | null)?.forecast as RadarForecast | null | undefined;
       if (old?.weeks?.length) { stats = mergeStats(stats, scoreForecast(old, series)); scored = true; }
@@ -161,13 +164,19 @@ export async function scoreRadar(admin: SupabaseClient, ws: string, hits: Rising
   return { stored: rows.size, terms: agg.length, classified, shaped, alerts };
 }
 
-/** The whole daily run: one Google sweep, then scoring for every workspace. */
-export async function runRadar(admin: SupabaseClient, workspaceIds: string[], budgetMs = 270000) {
+/** The whole daily run: one Google sweep per market the workspaces research (the sweep time is shared), then scoring for every workspace. */
+export async function runRadar(admin: SupabaseClient, workspaces: { id: string; country: string | null }[], budgetMs = 270000) {
   const deadline = Date.now() + budgetMs;
-  const sweep = await sweepGoogle(deadline - 90000);
-  const out: Record<string, unknown> = { asked: sweep.asked, failed: sweep.failed, hits: sweep.hits.length };
-  for (const ws of workspaceIds) {
-    try { out[ws] = await scoreRadar(admin, ws, sweep.hits, deadline); } catch (e) { out[ws] = { error: e instanceof Error ? e.message : "failed" }; }
+  const markets = [...new Set(workspaces.map((w) => marketOf(w.country).code))].map((c) => MARKETS[c]);
+  const sweepEnd = deadline - 90000;
+  const sweeps = new Map<string, Awaited<ReturnType<typeof sweepGoogle>>>();
+  for (const [i, m] of markets.entries()) {
+    const share = (sweepEnd - Date.now()) / (markets.length - i);
+    sweeps.set(m.code, await sweepGoogle(Date.now() + share, m));
+  }
+  const out: Record<string, unknown> = Object.fromEntries([...sweeps].map(([c, s]) => [c, { asked: s.asked, failed: s.failed, hits: s.hits.length }]));
+  for (const w of workspaces) {
+    try { out[w.id] = await scoreRadar(admin, w.id, sweeps.get(marketOf(w.country).code)?.hits ?? [], deadline); } catch (e) { out[w.id] = { error: e instanceof Error ? e.message : "failed" }; }
   }
   return out;
 }
@@ -184,13 +193,14 @@ export async function backfillForecasts(admin: SupabaseClient, ws: string, deadl
   const todo = (data ?? [])
     .sort((a, b) => order(String(a.level)) - order(String(b.level)) || Number(!!b.fits) - Number(!!a.fits) || Number(b.rank ?? 0) - Number(a.rank ?? 0));
   if (!todo.length) return { done: 0, missing: 0, blocked: false };
-  const [temps, { data: modelRow }] = await Promise.all([polandTempHistory(), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()]);
+  const market = await marketFor(admin, ws);
+  const [temps, { data: modelRow }] = await Promise.all([marketTempHistory(market), admin.from("radar_model").select("stats").eq("workspace_id", ws).maybeSingle()]);
   let stats: ForecastStats = (modelRow?.stats as ForecastStats | null) ?? emptyStats();
   const calib = calibrationFrom(stats);
   let done = 0, empty = 0, scored = false;
   for (const r of todo.slice(0, max)) {
     if (Date.now() > deadline - 10000 || empty >= 4) break;
-    const series = await googleTrends5y(r.term as string);
+    const series = await googleTrends5y(r.term as string, market);
     if (!series.size) { empty++; await sleep(3000); continue; }
     empty = 0;
     const old = (r.shape as RiseShape | null)?.forecast as RadarForecast | null | undefined;

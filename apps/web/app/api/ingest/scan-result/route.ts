@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { adMentions, adSearchTerm, parseTrendsWeekly, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
 import { likeExact } from "@/lib/explorer";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { workspaceForToken } from "@/lib/scanner";
+import { scannerFamily, workspaceForToken } from "@/lib/scanner";
 import { asDomain, brandOf } from "@/lib/domain";
 
 export const dynamic = "force-dynamic";
@@ -32,13 +32,16 @@ async function toPln(currency: string): Promise<number | null> {
 
 /** The browser scanner hands back what it saw for one keyword. Everything is checked and clamped: this endpoint is open to anyone holding a token. */
 export async function POST(req: Request) {
-  const ws = await workspaceForToken(req);
-  if (!ws) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+  const tokenWs = await workspaceForToken(req);
+  if (!tokenWs) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
   let body: Record<string, unknown>;
   try { body = (await req.json()) as Record<string, unknown>; } catch { return NextResponse.json({ error: "Bad JSON" }, { status: 400 }); }
   const admin = createAdminClient();
   const requestId = typeof body.requestId === "string" ? body.requestId : "";
-  const { data: request } = await admin.from("scan_request").select("id,keyword,category_id,status,marketplace,competitor,search_term").eq("id", requestId).eq("workspace_id", ws).maybeSingle();
+  // The job may belong to one of the token's market workspaces (Germany research); results are saved there.
+  const family = await scannerFamily(tokenWs);
+  const { data: request } = await admin.from("scan_request").select("id,workspace_id,keyword,category_id,status,marketplace,competitor,search_term").eq("id", requestId).in("workspace_id", [...family.keys()]).maybeSingle();
+  const ws = (request?.workspace_id as string | undefined) ?? tokenWs;
   if (!request) return NextResponse.json({ error: "Unknown request" }, { status: 404 });
   if (request.status === "done") return NextResponse.json({ ok: true });
   // The scanner opened the page: the app shows it as "scanning now".

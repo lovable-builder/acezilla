@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Shell } from "@/components/shell/shell";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { loadPresence } from "@/lib/presence";
+import { MARKETS, marketOf } from "@acezilla/models";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -11,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [claims, present] = await Promise.all([supabase.auth.getClaims(), current ? loadPresence(current.id) : Promise.resolve([])]);
   const email = (claims.data?.claims?.email as string | undefined) ?? null;
   return (
-    <Shell workspaces={workspaces} currentId={current?.id ?? null} email={email} present={present}>
+    <Shell workspaces={workspaces} currentId={current?.id ?? null} markets={Object.values(MARKETS).map(({ code, flag, name }) => ({ code, flag, name }))} market={marketOf(current?.country).code} email={email} present={present}>
       {children}
     </Shell>
   );

@@ -51,7 +51,7 @@ export async function runRadarNow(): Promise<R> {
       after(async () => { await scoreRadar(createAdminClient(), workspace.id, [], Date.now() + 270000); });
       return { ok: true, message: "Google was asked less than 3 hours ago, so this finishes sorting and reading history for today's finds. Reload in about 3 minutes." };
     }
-    after(async () => { await runRadar(createAdminClient(), [workspace.id], 270000); });
+    after(async () => { await runRadar(createAdminClient(), [{ id: workspace.id, country: workspace.country }], 270000); });
     return { ok: true, message: "Started. New finds appear in about 3 minutes; reload the page then." };
   } catch (e) { return fail(e, "Could not start the radar"); }
 }
