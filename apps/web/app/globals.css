@@ -498,7 +498,7 @@ p.cx-bad { color: var(--neg); } p.cx-warn { color: var(--warn); }
 /* Several marketplace logos side by side in one connector card (the browser scanner). */
 .cx-logo:has(.logo-row) { width: auto; }
 .logo-row { display: flex; gap: 6px; }
-.logo-word { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line2); display: grid; place-items: center; font-weight: 800; font-size: 13px; letter-spacing: -0.02em; flex-shrink: 0; }
+.logo-tile { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line2); display: grid; place-items: center; font-weight: 800; font-size: 13px; letter-spacing: -0.02em; flex-shrink: 0; }
 
 /* =====================================================================================================================
    acezilla 2 — design system. Calm neutral surfaces, one indigo accent, Geist type, 1px hairlines with soft depth,
