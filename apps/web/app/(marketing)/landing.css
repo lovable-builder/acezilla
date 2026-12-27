@@ -156,3 +156,31 @@ html { scroll-behavior: smooth; }
 .lp-define h2 { font-size: clamp(24px, 3.2vw, 34px); }
 .lp-define p { margin: 14px auto 0; color: var(--ink2); font-size: 18px; line-height: 1.65; }
 .lp-faq summary h3 { margin: 0; font-size: inherit; font-weight: inherit; letter-spacing: inherit; line-height: inherit; }
+
+/* ---- scroll story (components/landing/scroll-story.tsx): the clip is pinned and scrolling plays it ---- */
+.lp-story { position: relative; height: 520vh; background: var(--bg); }
+.lp-story-pin { position: sticky; top: 64px; min-height: calc(100vh - 64px); display: flex; align-items: center; padding: 24px 0; }
+.lp-story-grid { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 40px; align-items: center; width: 100%; }
+.lp-story-copy ol { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lp-story-copy li { padding: 10px 14px; border-left: 3px solid var(--line); opacity: .45; transition: opacity 250ms ease-out, border-color 250ms ease-out; }
+.lp-story-copy li.past { opacity: .7; border-color: var(--accent-soft); }
+.lp-story-copy li.on { opacity: 1; border-color: var(--accent); }
+.lp-story-copy h3 { font-size: 17px; }
+.lp-story-copy li p { margin: 4px 0 0; font-size: 14px; color: var(--ink2); display: none; }
+.lp-story-copy li.on p { display: block; }
+.lp-story-stage { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .45); }
+.lp-story-stage .lp-caption { margin: 0; padding: 8px 14px 12px; }
+.lp-story-bar { height: 4px; background: var(--surface2); }
+.lp-story-bar i { display: block; height: 100%; background: var(--accent); transition: width 250ms ease-out; }
+@media (max-width: 900px) {
+  .lp-story { height: 600vh; }
+  .lp-story-pin { top: 56px; align-items: flex-start; padding-top: 12px; }
+  .lp-story-grid { grid-template-columns: 1fr; gap: 12px; }
+  .lp-story-copy li { display: none; padding: 4px 0 4px 12px; }
+  .lp-story-copy li.on { display: block; }
+  .lp-story-stage { max-width: 420px; width: 100%; margin: 0 auto; }
+}
+.lp-story-still { height: auto; }
+.lp-story-still .lp-story-pin { position: static; }
+.lp-story-still .lp-story-copy li { opacity: 1; display: block; }
+.lp-story-still .lp-story-copy li p { display: block; }

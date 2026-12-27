@@ -1325,3 +1325,9 @@ a.az-kpi.kx-kpi-link:hover { border-color: color-mix(in oklab, var(--accent) 45%
 .nc-confirm { flex-wrap: wrap; font-size: 13px; color: var(--ink2); }
 .nc-danger { background: var(--neg); border-color: var(--neg); color: var(--bg); }
 .trend-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Overview carousels (Remotion, components/motion/slide-carousel.tsx) */
+.sc-wrap { display: flex; flex-direction: column; gap: 8px; }
+.sc-bar { display: flex; align-items: center; gap: 8px; }
+.sc-bar .btn { min-width: 34px; font-size: 16px; line-height: 1; }
+.sc-open { margin-left: auto; }

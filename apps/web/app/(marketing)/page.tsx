@@ -6,6 +6,7 @@ import { BrandLogo } from "@/components/brand/logo";
 import { NavActions } from "@/components/landing/nav-actions";
 import { ProductPreview } from "@/components/landing/product-preview";
 import { Reveal } from "@/components/landing/reveal";
+import { ScrollStory } from "@/components/landing/scroll-story";
 import { CONTACT_EMAIL, SITE } from "@/lib/legal";
 import hub from "./assets/hub.jpg";
 import control from "./assets/control-room.jpg";
@@ -73,7 +74,7 @@ export default function Landing() {
       <header className="lp-nav">
         <Link href="/" className="lp-brand"><BrandMark size={34} /><span className="logo-word">acezilla</span></Link>
         <nav className="lp-links" aria-label="Sections">
-          <a href="#how">How it works</a><a href="#features">Features</a><a href="#trust">Trust</a><a href="#faq">FAQ</a>
+          <a href="#see-it">See it work</a><a href="#how">How it works</a><a href="#features">Features</a><a href="#trust">Trust</a><a href="#faq">FAQ</a>
         </nav>
         <div className="lp-nav-cta">
           <NavActions />
@@ -90,7 +91,7 @@ export default function Landing() {
           <p className="lp-lede">acezilla connects your shop, Allegro and your ad platforms, shows what is really working, and prepares your next move. It never changes a live campaign: you make the changes yourself.</p>
           <div className="lp-cta-row">
             <Link href="/login?mode=signup" className="lp-btn lp-btn-accent lp-btn-lg">Get started</Link>
-            <a href="#how" className="lp-btn lp-btn-outline lp-btn-lg">See how it works</a>
+            <a href="#see-it" className="lp-btn lp-btn-outline lp-btn-lg">See it work</a>
           </div>
           <ul className="lp-trustline">
             <li>Read-only connections</li><li>Suggest-only AI</li><li>Delete your data any time</li>
@@ -103,6 +104,9 @@ export default function Landing() {
         <Reveal><ProductPreview /></Reveal>
         <p className="lp-caption">The acezilla command center, shown with sample data.</p>
       </section>
+
+      {/* ---------- scroll story: the app's own Remotion scenes, played by scrolling ---------- */}
+      <ScrollStory />
 
       {/* ---------- platforms ---------- */}
       <section className="lp-wrap lp-platforms-strip">
