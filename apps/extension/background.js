@@ -8,7 +8,7 @@ const SWITCH_MS = [2000, 5000] // pause when the next search is on a different s
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
-const REFUSED_MS = 6 * 60 * 60 * 1000 // a site that refuses automated reading (Amazon's error page) is skipped this long
+const REFUSED_MS = 60 * 60 * 1000 // a site that refuses automated reading (Amazon's error page) is skipped this long
 const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
@@ -77,7 +77,7 @@ async function poll() {
       started(r.id)
       lastAt[r.marketplace] = Date.now()
       const { refusedUntil = {} } = await chrome.storage.local.get('refusedUntil') // the service worker sleeps, so this lives in storage
-      if ((refusedUntil[r.marketplace] || 0) > Date.now()) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace} refused automated reading earlier today, so it is skipped for a few hours. The other sites still run.`); continue }
+      if ((refusedUntil[r.marketplace] || 0) > Date.now()) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace} refused the page less than an hour ago, so it is skipped for now. Open the site once yourself in Chrome, then press Retry later.`); continue }
       const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor', r.country || 'PL')
       if (out.refused) { await chrome.storage.local.set({ refusedUntil: { ...refusedUntil, [r.marketplace]: Date.now() + REFUSED_MS } }); await report(r.id, false, out.error); await status(out.error); continue }
       if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
@@ -342,7 +342,7 @@ function readAmazon(host = 'www.amazon.pl') {
   // Amazon's refusal page ("Tut uns Leid! ... technischer Fehler" / "Przepraszamy ... błąd"): it blocks automated reading.
   // Not a check you can solve, so only this site is skipped for a while; the other sites keep running.
   if (!document.querySelector('div[data-component-type="s-search-result"]') && /Tut uns Leid|technischer Fehler aufgetreten|Coś poszło nie tak|wystąpił błąd techniczny|Sorry! Something went wrong/i.test(text.slice(0, 2000))) {
-    return { blocked: false, refused: true, offers: [], offerTotal: null, error: `${host.replace(/^www\./, '')} refused the page (it blocks automated reading). Skipped for 6 hours; the other sites still run.` }
+    return { blocked: false, refused: true, offers: [], offerTotal: null, error: `${host.replace(/^www\./, '')} refused the page. Open ${host.replace(/^www\./, '')} once yourself in Chrome (choose a cookie option, do one search), then press Retry in about an hour. The other sites still run.` }
   }
   if (document.querySelector('form[action*="validateCaptcha"]') || /Enter the characters you see|Wpisz znaki, które widzisz|Przepraszamy, musimy sprawdzić|Sorry, we just need to make sure|Geben Sie die Zeichen unten ein|Klicke auf die Schaltfläche unten/i.test(text.slice(0, 3000))) {
     return { blocked: true, reason: 'captcha', offers: [], offerTotal: null }
