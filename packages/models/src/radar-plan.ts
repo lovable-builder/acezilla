@@ -172,7 +172,7 @@ export function forecastTiming(f: RadarForecast, kind: RiseShape["kind"], today:
     }
     if (orderBy < today) {
       return { ...base, kind: "upcoming", peak, riseFrom: rise, orderBy, stockBy, contentFrom: late(contentFrom), adsFrom,
-        note: `Demand should start rising around ${fmt(rise)} and top around ${fmt(peak)}. Too late to import by sea: buy from a Polish or EU supplier so stock is in by ${fmt(stockBy)}.` };
+        note: `Demand should start rising around ${fmt(rise)} and top around ${fmt(peak)}. Too late to import by sea: buy from a local or EU supplier so stock is in by ${fmt(stockBy)}.` };
     }
     return { ...base, kind: "upcoming", peak, riseFrom: rise, orderBy, stockBy, contentFrom, adsFrom,
       note: `Demand should start rising around ${fmt(rise)} and top around ${fmt(peak)}${f.liftPct !== null ? ` (+${f.liftPct}% on now)` : ""}. Order imported stock by ${fmt(orderBy)}.` };

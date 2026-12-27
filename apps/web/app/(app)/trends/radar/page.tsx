@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ALERT_LEVELS, RADAR_CATEGORIES, categoryHeat, parseRadarAnalysis, parseRadarBrief, radarTiming, trackRecord, type ForecastStats, type RadarLevel } from "@acezilla/models";
+import { ALERT_LEVELS, RADAR_CATEGORIES, marketOf, categoryHeat, parseRadarAnalysis, parseRadarBrief, radarTiming, trackRecord, type ForecastStats, type RadarLevel } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
 import { AnalysisBlock, BriefBody, CAT, ForecastChart, HeatBars, LevelTag, TimingLine, fmtDay, growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
@@ -21,6 +21,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const onlyFit = fit === "1";
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
+  const mk = marketOf(current.country);
   const canWrite = true; // actions check the role again (requireWriter)
   const [{ data }, { data: briefRow }, { data: modelRow }] = await Promise.all([
     supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape,analysis,analysis_at,updated_at")
@@ -74,7 +75,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         <div>
           <div className="eyebrow">Intelligence</div>
           <h1 className="page">Trend radar</h1>
-          <p className="sub">What the Polish market starts to want before you watch it. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories, keeps real products, tells a new trend from the normal season, and says when stock, content and ads have to be ready.</p>
+          <p className="sub">What the {mk.adjective} market starts to want before you watch it. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories, keeps real products, tells a new trend from the normal season, and says when stock, content and ads have to be ready.</p>
         </div>
         {canWrite && <RunRadarButton />}
       </header>
@@ -158,7 +159,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
                   </div>
                   <p className="rd-why">{radarWhy(r)}</p>
                   {t && r.product && <TimingLine t={t} />}
-                  {analysis && <AnalysisBlock a={analysis} at={r.analysis_at ?? null} />}
+                  {analysis && <AnalysisBlock a={analysis} at={r.analysis_at ?? null} shop={mk.mainShop} />}
                 </div>
                 <div className="rd-chart">
                   {r.shape?.forecast && r.shape.points?.length ? <><ForecastChart points={r.shape.points} f={r.shape.forecast} width={180} height={48} /><small className="muted">last 12 months · forecast next 12 (shaded: 8 in 10 chance)</small></>
@@ -181,7 +182,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
           <Link className="btn btn-ghost" href={href({ n: String(shown + PAGE) })} scroll={false}>Show {Math.min(PAGE, rows.length - shown)} more</Link>
         </div>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more Poland searches the term than in the period before: it shows interest taking off, not units sold. Dates come from each find's own forecast: a model fitted on its 5 years of Google interest that knows the season, Polish shopping days (Easter and Black Friday on their real dates, Christmas, Mother's Day, Communions, back to school, All Saints'), how warm or cold weeks moved it, and its recent trend. The radar forecasts the strongest finds it reads each morning by itself; tick any other find and press “Forecast selected” to forecast it (each one reads 5 years of Google history, so only what you tick is read). Every time a find is read again, the earlier forecast is scored against what happened and the model corrects its bias and band. Stock in a week before demand starts rising, imported stock ordered 6 weeks before that, content 3 weeks ahead, ads from the week before. “Watch it” moves a find to Market research and scans Allegro, AliExpress, Ceneo, Meta ads and Google ads for it every week.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Growth is Google&apos;s own figure for how much more {mk.name} searches the term than in the period before: it shows interest taking off, not units sold. Dates come from each find's own forecast: a model fitted on its 5 years of Google interest that knows the season, the big shopping days (Easter and Black Friday on their real dates, Christmas, Mother&apos;s Day, back to school and more), how warm or cold weeks moved it, and its recent trend. The radar forecasts the strongest finds it reads each morning by itself; tick any other find and press “Forecast selected” to forecast it (each one reads 5 years of Google history, so only what you tick is read). Every time a find is read again, the earlier forecast is scored against what happened and the model corrects its bias and band. Stock in a week before demand starts rising, imported stock ordered 6 weeks before that, content 3 weeks ahead, ads from the week before. “Watch it” moves a find to Market research and scans {mk.code === "PL" ? "Allegro, AliExpress, Ceneo" : "AliExpress"}, Meta ads and Google ads for it every week.</p>
     </>
   );
 }

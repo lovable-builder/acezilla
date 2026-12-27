@@ -7,11 +7,13 @@ import { normKeyword } from "@/lib/explorer";
 import { ago, int } from "@/lib/format";
 import { BrandForm, DeleteCompetitorButton, RemoveBrand, ScanNicheButton } from "./explorer";
 import { ScanProgress, type ScanRow } from "./scan-progress";
+import { marketFor } from "@/lib/market";
 
 const LIB_NAME: Record<string, string> = { google_ads: "Google ads", meta_ads: "Meta ads", tiktok_ads: "TikTok ads", bing_ads: "Bing ads" };
 
 /** Competitors: every company or website you looked up (separately from Market research), and for the chosen one its ads. */
 export async function CompetitorsTab({ supabase, ws, selected }: { supabase: SupabaseClient; ws: string; selected: string | null }) {
+  const place = (await marketFor(supabase, ws)).name;
   const [{ data: reqs }, { data: snaps }, { ads }] = await Promise.all([
     supabase.from("scan_request").select("keyword,marketplace,status,error,created_at,started_at,competitor").eq("workspace_id", ws).not("competitor", "is", null).order("created_at", { ascending: false }).limit(600),
     supabase.from("market_snapshot").select("keyword,marketplace,competitor,cards,offer_total,scanned_at").eq("workspace_id", ws).not("competitor", "is", null).order("scanned_at", { ascending: false }).limit(600),
@@ -41,7 +43,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
     return (
       <section className="card az-empty">
         <h3>No competitor looked up yet</h3>
-        <p className="muted">Type a competitor&apos;s company name (for example Rofhaus) or website (for example lampy.pl) in the box above. A website is looked up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library for Poland; a company name on Meta and TikTok.</p>
+        <p className="muted">Type a competitor&apos;s company name (for example Rofhaus) or website (for example lampy.pl) in the box above. A website is looked up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library for {place}; a company name on Meta and TikTok.</p>
       </section>
     );
   }
@@ -72,16 +74,16 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
           <div className="kx-actions"><Link className="btn btn-sm btn-ghost" href={`/trends/ads?q=${encodeURIComponent(site ? brandOf(w) : w)}`}>Open in Competitor ads</Link></div>
         </header>
         <div className="az-kpis">
-          {site && <div className="az-kpi"><span>Google ads</span><b className="tabnum">{int(count("google_ads"))}</b><small className="muted">Ads Transparency, Poland</small></div>}
+          {site && <div className="az-kpi"><span>Google ads</span><b className="tabnum">{int(count("google_ads"))}</b><small className="muted">Ads Transparency, {place}</small></div>}
           <div className="az-kpi"><span>Meta ads</span><b className="tabnum">{int(count("meta_ads"))}</b><small className="muted">{site ? "ads that mention the website" : "ads found by the name"}</small></div>
           <div className="az-kpi"><span>TikTok ads</span><b className="tabnum">{int(count("tiktok_ads"))}</b><small className="muted">EU ad library</small></div>
-          <div className="az-kpi"><span>Bing ads</span><b className="tabnum">{int(count("bing_ads"))}</b><small className="muted">Bing & Copilot, Poland</small></div>
+          <div className="az-kpi"><span>Bing ads</span><b className="tabnum">{int(count("bing_ads"))}</b><small className="muted">Bing & Copilot, {place}</small></div>
           <div className="az-kpi"><span>Longest running</span><b className="tabnum">{longest?.daysRunning != null ? `${int(longest.daysRunning)} days` : "—"}</b><small className="muted">{longest ? `${PLATFORM_NAME[longest.platform]} · an ad kept this long usually pays` : "no ads read yet"}</small></div>
         </div>
         <ScanProgress rows={scanRows} keyword={w} competitor={{ site, terms: lib.map((x) => x.term) }} />
         <section className="card">
           <div className="az-card-head"><h3>Their ads</h3><small className="muted tabnum">{int(mine.length)} read</small></div>
-          {mine.length === 0 ? <p className="muted">No ads read yet. Results arrive while Chrome is open; an empty result means the libraries show no ads for Poland.</p> : (
+          {mine.length === 0 ? <p className="muted">No ads read yet. Results arrive while Chrome is open; an empty result means the libraries show no ads for {place}.</p> : (
             <table className="t ca-table">
               <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th><th className="ca-opt" /></tr></thead>
               <tbody>

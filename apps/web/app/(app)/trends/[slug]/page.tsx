@@ -92,7 +92,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
       {ads.length > 0 && <section className="card"><h3>Ads running the longest</h3><AdList rows={ads} country={current.country} /></section>}
 
       <div className="grid2">
-        {suggestions.length > 0 && <section className="card"><h3>What Poland types into Google</h3><div className="tags">{suggestions.map((k) => <span key={k} className="tag">{k}</span>)}</div></section>}
+        {suggestions.length > 0 && <section className="card"><h3>What {current.country === "DE" ? "Germany" : "Poland"} types into Google</h3><div className="tags">{suggestions.map((k) => <span key={k} className="tag">{k}</span>)}</div></section>}
         <section className="card"><h3>Tracked words</h3><NicheWords id={c.id} keywords={c.keywords} /></section>
       </div>
 

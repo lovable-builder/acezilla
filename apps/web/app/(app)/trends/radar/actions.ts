@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { backfillForecasts, runRadar, scoreRadar, watchedTerms } from "@/lib/radar";
-import { RADAR_ANALYSIS_SCHEMA, RADAR_ANALYSIS_SYSTEM, RADAR_BRIEF_SCHEMA, RADAR_BRIEF_SYSTEM, buildRadarAnalysisPrompt, buildRadarBriefPrompt, parseRadarAnalysis, parseRadarBrief, radarTiming, type RiseShape } from "@acezilla/models";
+import { RADAR_ANALYSIS_SCHEMA, RADAR_ANALYSIS_SYSTEM, RADAR_BRIEF_SCHEMA, RADAR_BRIEF_SYSTEM, buildRadarAnalysisPrompt, buildRadarBriefPrompt, marketOf, parseRadarAnalysis, parseRadarBrief, radarTiming, type RiseShape } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { getLlm } from "@/lib/llm";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
@@ -82,7 +82,7 @@ export async function analyseRadarTerm(term: string): Promise<R> {
     const today = todayIso();
     const { niches } = await watchedTerms(admin, workspace.id);
     try {
-      const analysis = await getLlm().generateJson({
+      const analysis = await getLlm(marketOf(workspace.country)).generateJson({
         system: RADAR_ANALYSIS_SYSTEM, schema: RADAR_ANALYSIS_SCHEMA as unknown as JsonSchema, maxOutputTokens: 3000, temperature: 0.3, validate: parseRadarAnalysis,
         user: buildRadarAnalysisPrompt({ term: r.term as string, en: (r.en as string | null) ?? null, category: (r.product_category as string | null) ?? null, fitsShop: (r.fits as boolean | null) ?? null, level: r.level as string, growthPct: Number(r.best_growth), breakout: !!r.breakout, windows: (r.windows as string[]) ?? [], shape: shape ? { kind: shape.kind, growthPct: shape.growthPct, vsNormal: shape.vsNormal, yoyPct: shape.yoyPct, peakMonth: shape.peakMonth } : null, timing: radarTiming(shape, today), today, sellerNiches: niches }),
       });
@@ -109,7 +109,7 @@ export async function writeRadarBrief(): Promise<R> {
     });
     const { niches } = await watchedTerms(admin, workspace.id);
     try {
-      const brief = await getLlm().generateJson({ system: RADAR_BRIEF_SYSTEM, user: buildRadarBriefPrompt(finds, niches, today), schema: RADAR_BRIEF_SCHEMA as unknown as JsonSchema, maxOutputTokens: 4000, temperature: 0.3, validate: parseRadarBrief });
+      const brief = await getLlm(marketOf(workspace.country)).generateJson({ system: RADAR_BRIEF_SYSTEM, user: buildRadarBriefPrompt(finds, niches, today), schema: RADAR_BRIEF_SCHEMA as unknown as JsonSchema, maxOutputTokens: 4000, temperature: 0.3, validate: parseRadarBrief });
       await admin.from("radar_brief").insert({ workspace_id: workspace.id, brief });
     } catch (e) { return { ok: false, message: friendlyAiError(e) }; }
     revalidatePath("/trends/radar");

@@ -82,14 +82,14 @@ export function ForecastChart({ points, f, width = 220, height = 56 }: { points:
 
 const VERDICT: Record<RadarAnalysis["verdict"], string> = { go: "Worth stocking", test: "Test a small batch", skip: "Skip" };
 /** The AI analysis of one find, folded. */
-export function AnalysisBlock({ a, at }: { a: RadarAnalysis; at: string | null }) {
+export function AnalysisBlock({ a, at, shop = "Allegro" }: { a: RadarAnalysis; at: string | null; shop?: string }) {
   return (
     <details className="rd-analysis">
       <summary><span className={`rd-verdict rd-v-${a.verdict}`}>{VERDICT[a.verdict]}</span> AI analysis{at ? <small className="muted"> · {D(at.slice(0, 10))}</small> : null}</summary>
       <div className="rd-an-grid">
         <div><h4>What it is</h4><p>{a.summary}</p><h4>Who buys it</h4><p>{a.buyers}</p><h4>Timing</h4><p>{a.timing}</p><h4>Sourcing</h4><p>{a.sourcing}</p></div>
         <div>
-          {a.titles.length > 0 && <><h4>Listing titles (Allegro / shop)</h4><ul>{a.titles.map((x) => <li key={x}>{x}</li>)}</ul></>}
+          {a.titles.length > 0 && <><h4>Listing titles ({shop} / shop)</h4><ul>{a.titles.map((x) => <li key={x}>{x}</li>)}</ul></>}
           {a.content.length > 0 && <><h4>Video ideas</h4><ul>{a.content.map((x) => <li key={x}>{x}</li>)}</ul></>}
           {a.bundle.length > 0 && <><h4>Sell it with</h4><p>{a.bundle.join(", ")}</p></>}
           {a.risks.length > 0 && <><h4>Risks</h4><ul>{a.risks.map((x) => <li key={x}>{x}</li>)}</ul></>}

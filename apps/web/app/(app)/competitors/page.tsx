@@ -18,7 +18,7 @@ export default async function CompetitorResearch({ searchParams }: { searchParam
         <div>
           <div className="eyebrow">Intelligence</div>
           <h1 className="page">Competitor research</h1>
-          <p className="sub">Type a competitor&apos;s company name or website to see their ads in Poland. A website is looked up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library; a company name on Meta and TikTok. Product keywords go in Market research.</p>
+          <p className="sub">Type a competitor&apos;s company name or website to see their ads in {current.country === "DE" ? "Germany" : "Poland"}. A website is looked up on Google Ads Transparency, the Meta Ad Library and the TikTok Ad Library; a company name on Meta and TikTok. Product keywords go in Market research.</p>
         </div>
         <Link href="/connections/scanner" className="btn btn-sm btn-ghost">Scanner</Link>
       </header>

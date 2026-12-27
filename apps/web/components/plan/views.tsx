@@ -324,7 +324,7 @@ export function AnalysisCard({ a, day, currency, aiBudget, used }: { a: MediaAna
             {any && <div className="mb-ai-grid">{boxes.map(([t, l]) => (
               <div key={t}><span className="muted">{t}</span>{l.length ? <ul>{l.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="muted">Nothing in the data.</p>}</div>
             ))}</div>}
-            <small className="muted">From Google complaint searches, comments under the top Polish YouTube videos, and your own reviews, Allegro ratings and returns.</small>
+            <small className="muted">From Google complaint searches, comments under the top local YouTube videos, and your own reviews, marketplace ratings and returns.</small>
           </div>
         );
       })()}

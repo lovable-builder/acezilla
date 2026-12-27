@@ -133,7 +133,7 @@ export default async function MediaPlanPage({ searchParams }: { searchParams: Pr
 
       <section className="card az-ai">
         <div className="az-ai-head">
-          <div><h3>Campaigns</h3><p className="muted">{saved ? `Written ${saved.day} for ${int(saved.monthly)} ${cur}/month, ${saved.phase}.` : "The AI turns the ranking and split above into campaigns: structure, Polish keywords, audiences, creative angles, bidding, and scale/stop rules tied to your break-even."}</p></div>
+          <div><h3>Campaigns</h3><p className="muted">{saved ? `Written ${saved.day} for ${int(saved.monthly)} ${cur}/month, ${saved.phase}.` : "The AI turns the ranking and split above into campaigns: structure, keywords in the local language, audiences, creative angles, bidding, and scale/stop rules tied to your break-even."}</p></div>
           <div className="inline-actions">
             {budget.lines.length > 0 && <WritePlanButton scope={key} monthly={monthly} phase={phase} econ={{ ...eq, ...keepAi }} label={saved ? (stale ? "Rewrite for this budget" : "Rewrite campaigns") : "Write campaigns with AI"} />}
             <a className="btn btn-ghost" href={`/api/plan/brief?${new URLSearchParams({ s: key, ...bq, p: phase, ...eq, ...keepAi }).toString()}`}>Download .md</a>

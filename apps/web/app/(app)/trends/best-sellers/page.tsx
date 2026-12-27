@@ -115,7 +115,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
 
       {tags.length > 0 && !active && (
         <section className="card">
-          <h3>Trending on TikTok in Poland</h3>
+          <h3>Trending on TikTok in {current.country === "DE" ? "Germany" : "Poland"}</h3>
           <div className="az-tagcloud">
             {tags.map((t) => <a key={t.id} href={t.url ?? undefined} target="_blank" rel="noopener noreferrer nofollow" className="az-tagchip"><b>{t.name || t.id}</b>{t.views ? <span className="tabnum">{int(t.views)} views</span> : null}</a>)}
           </div>

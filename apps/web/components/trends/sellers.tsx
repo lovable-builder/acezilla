@@ -34,7 +34,7 @@ export function SellerList({ rows, currency, showKeyword = true, country }: { ro
 
 /** Ads that have been running the longest are usually the ones making money for the advertiser. */
 export function AdList({ rows, country }: { rows: SellerRow[]; country?: string }) {
-  if (!rows.length) return <p className="muted">No ads read yet. Tick “Meta ads running in Poland” when you scan, or add competitor websites for Google.</p>;
+  if (!rows.length) return <p className="muted">No ads read yet. Tick “Meta ads” when you scan, or add competitor websites for Google.</p>;
   return (
     <ol className="sellers">
       {rows.map((r) => (

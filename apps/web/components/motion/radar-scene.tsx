@@ -10,7 +10,7 @@ export const RADAR_WIDE: [number, number] = [960, 300];
 export const RADAR_NARROW: [number, number] = [420, 540];
 
 const STAGES: Record<RadarMode, string[]> = {
-  run: ["Asking Google what Poland searches more", "Keeping the real products (AI)", "Reading 5 years of history", "Forecasting season, holidays and weather"],
+  run: ["Asking Google what people search more", "Keeping the real products (AI)", "Reading 5 years of history", "Forecasting season, holidays and weather"],
   forecast: ["Reading 5 years of Google history", "Fitting season, holidays, weather and trend", "Testing it on the last 26 weeks", "Dating order, stock, content and ads"],
 };
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -59,7 +59,7 @@ export function RadarSweepScene({ mode, found, forecasted, target, terms, stage 
         <circle cx={C.x} cy={C.y} r={5} fill="var(--accent)" />
       </svg>
       <div style={{ position: "absolute", ...list, display: "flex", flexDirection: "column", gap: 10 }}>
-        <div style={{ fontSize: 15, fontWeight: 700 }}>{mode === "run" ? "The radar is reading the Polish market" : "Building the forecasts you picked"}</div>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>{mode === "run" ? "The radar is reading the market" : "Building the forecasts you picked"}</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {stages.map((s, i) => {
             const on = i === cur, past = mode === "run" && i < cur;
