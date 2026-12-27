@@ -73,7 +73,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
       const snap = (snaps ?? []).find((n) => n.marketplace === r.marketplace && n.scanned_at >= (r.created_at as string));
       scanRows.push({ marketplace: r.marketplace as string, label: MARKET_NAME[r.marketplace as Market] ?? String(r.marketplace), status: r.status as ScanRow["status"], startedAt: (r.started_at as string | null) ?? null, error: (r.error as string | null) ?? null, read: snap ? Number(snap.cards) : null, total: snap?.offer_total === null || snap?.offer_total === undefined ? null : Number(snap.offer_total) });
     }
-    const ORDER = ["allegro", "aliexpress", "amazon", "ceneo", "meta_ads", "tiktok_ads", "google_search", "forums", "google_ads", "tiktok"];
+    const ORDER = ["allegro", "aliexpress", "amazon", "ceneo", "meta_ads", "tiktok_ads", "google_search", "bing_ads", "forums", "google_ads", "tiktok"];
     scanRows.sort((a, b) => ORDER.indexOf(a.marketplace) - ORDER.indexOf(b.marketplace));
     const lastScan = (snaps ?? [])[0]?.scanned_at as string | undefined;
     const verdictAt = (sel.verdict as { at?: string } | null)?.at;
@@ -104,7 +104,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <div className="az-kpi"><span>Google interest, last 12 weeks</span><b className="tabnum">{stats.recent === null ? "—" : `${Math.round(stats.recent)}/100`}</b><small className="muted">{stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small></div>
           <div className="az-kpi"><span>Growth vs a year ago</span><b className={`tabnum ${stats.growthPct === null ? "" : stats.growthPct >= 0 ? "pos" : "neg"}`}>{stats.growthPct === null ? "—" : `${stats.growthPct >= 0 ? "+" : ""}${stats.growthPct}%`}</b><small className="muted">{stats.peakMonth !== null ? `peaks in ${monthName(stats.peakMonth)}` : "not enough history"}</small></div>
           <div className="az-kpi"><span>Best marketplace</span><b className="tabnum">{best && best.topPieces !== null ? `${int(best.topPieces)} pcs` : "—"}</b><small className="muted">{best ? `top 5 sold on ${MARKET_NAME[best.market as Market] ?? best.market}` : "waiting for the scan"}</small></div>
-          <div className="az-kpi"><span>Ads running in Poland</span><b className="tabnum">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "—" : int((market.metaAds ?? 0) + (market.tiktokAds ?? 0))}</b><small className="muted">{market.metaAds === null && (market.tiktokAds ?? null) === null ? "scan Meta or TikTok ads to see" : `Meta ${market.metaAds ?? "—"} · TikTok ${market.tiktokAds ?? "—"}`}</small></div>
+          <div className="az-kpi"><span>Ads running in Poland</span><b className="tabnum">{market.metaAds === null && (market.tiktokAds ?? null) === null && (market.bingAds ?? null) === null ? "—" : int((market.metaAds ?? 0) + (market.tiktokAds ?? 0) + (market.bingAds ?? 0))}</b><small className="muted">{market.metaAds === null && (market.tiktokAds ?? null) === null && (market.bingAds ?? null) === null ? "scan Meta, TikTok or Bing ads to see" : `Meta ${market.metaAds ?? "—"} · TikTok ${market.tiktokAds ?? "—"} · Bing ${market.bingAds ?? "—"}`}</small></div>
         </div>
 
         {clip && (
@@ -170,6 +170,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
               ))}
               {market.googleBidders && <div className="az-kpi"><span>Google search ads</span><b className="tabnum">{int(market.googleBidders.count)} shops bid</b><small className="muted">{market.googleBidders.sites.length ? <>{market.googleBidders.sites.slice(0, 4).map((d, i) => <span key={d}>{i ? ", " : ""}<Link className="link" href={`/competitors?q=${encodeURIComponent(d)}`} title="Look this shop up in Competitor research">{d}</Link></span>)}</> : "no sponsored results on google.pl"}</small></div>}
               {(market.tiktokAds ?? 0) > 0 && <div className="az-kpi"><span>TikTok ads in Poland</span><b className="tabnum">{int(market.tiktokAds!)}</b><small className="muted">ads in TikTok&apos;s EU ad library</small></div>}
+              {(market.bingAds ?? null) !== null && <div className="az-kpi"><span>Bing ads in Poland</span><b className="tabnum">{int(market.bingAds!)}</b><small className="muted">search ads on Bing and Copilot (Microsoft&apos;s EU ad library)</small></div>}
               {market.metaAds !== null && <div className="az-kpi"><span>Meta ads in Poland</span><b className="tabnum">{int(market.metaAds)}</b><small className="muted">active ads for this keyword</small></div>}
             </div>
           </section>
@@ -177,14 +178,14 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
 
         {ads.length > 0 && (
           <section className="card">
-            <div className="az-card-head"><h3>Who advertises “{keyword}”</h3><small className="muted tabnum">{int(ads.length)} ads read on Meta and TikTok · {int(new Set(ads.map((a) => a.advertiser)).size)} advertisers · longest running first</small></div>
+            <div className="az-card-head"><h3>Who advertises “{keyword}”</h3><small className="muted tabnum">{int(ads.length)} ads read on Meta, TikTok and Bing · {int(new Set(ads.map((a) => a.advertiser)).size)} advertisers · longest running first</small></div>
             <table className="t ca-table">
               <thead><tr><th>Advertiser</th><th style={{ textAlign: "left" }}>Platform</th><th style={{ textAlign: "left" }} className="ca-opt">What the ad says</th><th style={{ textAlign: "left" }} className="ca-opt">Shown since</th><th className="num">Days running</th><th className="ca-opt" /></tr></thead>
               <tbody>
                 {ads.slice(0, 40).map((a) => (
                   <tr key={`${a.platform}-${a.id}`}>
                     <td><b>{a.advertiser}</b></td>
-                    <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{a.platform === "meta_ads" ? "Meta" : "TikTok"}</span></td>
+                    <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{a.platform === "meta_ads" ? "Meta" : a.platform === "bing_ads" ? "Bing" : "TikTok"}</span></td>
                     <td style={{ textAlign: "left", maxWidth: 360 }} className="ca-opt"><small className="muted">{a.text ? (a.text.length > 140 ? `${a.text.slice(0, 140)}…` : a.text) : "—"}</small></td>
                     <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}</td>
                     <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>

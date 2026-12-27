@@ -8,7 +8,7 @@ import { ago, int } from "@/lib/format";
 import { BrandForm, DeleteCompetitorButton, RemoveBrand, ScanNicheButton } from "./explorer";
 import { ScanProgress, type ScanRow } from "./scan-progress";
 
-const LIB_NAME: Record<string, string> = { google_ads: "Google ads", meta_ads: "Meta ads", tiktok_ads: "TikTok ads" };
+const LIB_NAME: Record<string, string> = { google_ads: "Google ads", meta_ads: "Meta ads", tiktok_ads: "TikTok ads", bing_ads: "Bing ads" };
 
 /** Competitors: every company or website you looked up (separately from Market research), and for the chosen one its ads. */
 export async function CompetitorsTab({ supabase, ws, selected }: { supabase: SupabaseClient; ws: string; selected: string | null }) {
@@ -66,7 +66,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
         <header className="kx-head">
           <div className="kx-title">
             <h2 className="az-kw">{w}</h2>
-            <p className="muted">{site ? <>TikTok is searched by advertiser name “{brandOf(w)}”; Google and Meta by the website.</> : <>Searched by company name on Meta and TikTok. Type their website too to see their Google ads.</>}</p>
+            <p className="muted">{site ? <>TikTok is searched by advertiser name “{brandOf(w)}”; Google, Meta and Bing by the website.</> : <>Searched by company name on Meta, TikTok and Bing. Type their website too to see their Google ads.</>}</p>
           </div>
           <div className="kx-actions"><Link className="btn btn-sm btn-ghost" href={`/trends/ads?q=${encodeURIComponent(site ? brandOf(w) : w)}`}>Open in Competitor ads</Link></div>
         </header>
@@ -74,6 +74,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
           {site && <div className="az-kpi"><span>Google ads</span><b className="tabnum">{int(count("google_ads"))}</b><small className="muted">Ads Transparency, Poland</small></div>}
           <div className="az-kpi"><span>Meta ads</span><b className="tabnum">{int(count("meta_ads"))}</b><small className="muted">{site ? "ads that mention the website" : "ads found by the name"}</small></div>
           <div className="az-kpi"><span>TikTok ads</span><b className="tabnum">{int(count("tiktok_ads"))}</b><small className="muted">EU ad library</small></div>
+          <div className="az-kpi"><span>Bing ads</span><b className="tabnum">{int(count("bing_ads"))}</b><small className="muted">Bing & Copilot, Poland</small></div>
           <div className="az-kpi"><span>Longest running</span><b className="tabnum">{longest?.daysRunning != null ? `${int(longest.daysRunning)} days` : "—"}</b><small className="muted">{longest ? `${PLATFORM_NAME[longest.platform]} · an ad kept this long usually pays` : "no ads read yet"}</small></div>
         </div>
         <ScanProgress rows={scanRows} keyword={w} competitor={{ site, terms: lib.map((x) => x.term) }} />

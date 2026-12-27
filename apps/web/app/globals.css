@@ -895,6 +895,7 @@ table.t tbody tr:hover td { background: var(--surface2); }
 .ca-meta_ads { background: color-mix(in oklab, var(--accent) 14%, var(--surface)); }
 .ca-tiktok_ads { background: color-mix(in oklab, var(--ink) 10%, var(--surface)); }
 .ca-google_ads { background: color-mix(in oklab, var(--pos) 14%, var(--surface)); }
+.ca-bing_ads { background: color-mix(in oklab, var(--warn) 14%, var(--surface)); }
 .ca-pages { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }
 
 /* Sales rows: five columns on a desktop; on a phone the niche on top, the two weeks side by side, then the change. */

@@ -10,13 +10,20 @@ import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
 import { runTikTokApiScans, tiktokApiReady } from "@/lib/tiktok-adlib";
+import { runBingScans } from "@/lib/bing-adlib";
 import { asDomain, looksLikeWebsite, NICHE_SOURCES, STALE_DAYS, termFor, WEBSITE_LIBRARIES, type WebsiteLibrary } from "@/lib/domain";
 
-/** With TikTok API keys set, TikTok scans are answered on the server right after the response instead of waiting for Chrome. */
-const tiktokNow = (ws: string, rows: { marketplace: string }[]) => { if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined)); };
+/**
+ * Scans the server answers itself, right after the response instead of waiting for Chrome: Bing ads always (Microsoft's
+ * library is public and free), TikTok ads when the TikTok API keys are set.
+ */
+const tiktokNow = (ws: string, rows: { marketplace: string }[]) => {
+  if (tiktokApiReady() && rows.some((r) => r.marketplace === "tiktok_ads")) after(() => runTikTokApiScans(createAdminClient(), ws).then(() => undefined));
+  if (rows.some((r) => r.marketplace === "bing_ads")) after(() => runBingScans(createAdminClient(), ws).then(() => undefined));
+};
 
 type R = { ok: true; id?: string; message?: string } | { ok: false; message: string };
-const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "ceneo", "meta_ads", "tiktok_ads", "google_search", "forums"] as const;
+const SCAN_MARKETS = ["allegro", "amazon", "aliexpress", "ceneo", "meta_ads", "tiktok_ads", "google_search", "bing_ads", "forums"] as const;
 const fail = (e: unknown, fallback: string): R => ({ ok: false, message: e instanceof Error ? e.message : fallback });
 
 /**
@@ -243,7 +250,7 @@ export async function checkCompetitor(raw: string, libraries: string[]): Promise
     if (typed.length < 2) return { ok: false, message: "Type a company name or a website." };
     const domain = looksLikeWebsite(typed) ? asDomain(typed) : null;
     const libs = WEBSITE_LIBRARIES.filter((l) => libraries.includes(l) && (domain || l !== "google_ads"));
-    if (!libs.length) return { ok: false, message: domain ? "Tick at least one ad library." : "Google's ad library only searches by website. Tick Meta or TikTok, or type their website." };
+    if (!libs.length) return { ok: false, message: domain ? "Tick at least one ad library." : "Google's ad library only searches by website. Tick Meta, TikTok or Bing, or type their website." };
     const id = domain ?? typed.toLowerCase();
     await queueRows(workspace.id, libs.map((l: WebsiteLibrary) => ({ keyword: domain ? termFor(l, domain) : normKeyword(typed), marketplace: l, category_id: null, competitor: id })));
     revalidatePath("/competitors");

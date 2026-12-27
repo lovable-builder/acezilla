@@ -18,8 +18,8 @@ export async function fetchDemand(keyword: string): Promise<KeywordDemand> {
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
-/** One ad found for a keyword on Meta or TikTok: who runs it, what it says, since when, and the link to open it. */
-export type KeywordAd = { platform: "meta_ads" | "tiktok_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null };
+/** One ad found for a keyword on Meta, TikTok or Bing: who runs it, what it says, since when, and the link to open it. */
+export type KeywordAd = { platform: "meta_ads" | "tiktok_ads" | "bing_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null };
 
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
 export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[]; ads: KeywordAd[] }> {
@@ -36,6 +36,7 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   }
   const meta = latest.get("meta_ads");
   const tt = latest.get("tiktok_ads");
+  const bg = latest.get("bing_ads");
   const gs = latest.get("google_search");
   const googleBidders = gs ? { count: Number(gs.offer_total ?? 0), sites: ((gs.offers as Offer[] | null) ?? []).map((o) => o.id).slice(0, 8) } : null;
   // Price changes and stock-outs: the latest shop scan against the one before it (at least 2 days older).
@@ -49,12 +50,12 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   const fo = latest.get("forums");
   const forums = ((fo?.offers as { name?: string; text?: string; site?: string; url?: string | null; when?: string | null }[] | null) ?? []).filter((o) => o.name).map((o) => ({ title: o.name!, text: o.text ?? "", site: o.site ?? "", url: o.url ?? null, when: o.when ?? null }));
   // The ads themselves, not only their counts: longest running first (an ad kept running usually pays).
-  const ads: KeywordAd[] = (["meta_ads", "tiktok_ads"] as const).flatMap((platform) =>
+  const ads: KeywordAd[] = (["meta_ads", "tiktok_ads", "bing_ads"] as const).flatMap((platform) =>
     ((latest.get(platform)?.offers as (Offer & { text?: string })[] | null) ?? []).map((o) => ({ platform, id: o.id, advertiser: o.name || "Unknown advertiser", text: o.text ?? null, url: o.url ?? null, started: o.started ?? null, days: typeof o.sold === "number" ? o.sold : null })))
     .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
   return {
     watch, forums, ads,
-    market: { shops, googleBidders, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total) },
+    market: { shops, googleBidders, metaAds: meta?.offer_total === null || meta?.offer_total === undefined ? null : Number(meta.offer_total), tiktokAds: tt?.offer_total === null || tt?.offer_total === undefined ? null : Number(tt.offer_total), bingAds: bg?.offer_total === null || bg?.offer_total === undefined ? null : Number(bg.offer_total) },
     products: products.sort((a, b) => (b.units ?? -1) - (a.units ?? -1)),
     scanned: [...latest.keys()],
   };
@@ -75,7 +76,7 @@ export async function refreshTrackedKeywords(admin: SupabaseClient, ws: string):
     const keyword = t.keyword as string;
     try { const demand = await fetchDemand(keyword); await admin.from("keyword_check").update({ demand, checked_at: new Date().toISOString() }).eq("id", t.id); refreshed++; } catch { /* keep last week's demand */ }
     const { data: seen } = await admin.from("market_snapshot").select("marketplace").eq("workspace_id", ws).is("competitor", null).ilike("keyword", likeExact(keyword)).limit(50);
-    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "ceneo", "forums"].includes(m));
+    const sites = [...new Set((seen ?? []).map((x) => x.marketplace as string))].filter((m) => ["allegro", "aliexpress", "amazon", "meta_ads", "tiktok_ads", "google_search", "bing_ads", "ceneo", "forums"].includes(m));
     const rows = (sites.length ? sites : DEFAULT_RESCAN).filter((m) => !busy.has(`${m}|${keyword}`)).map((marketplace) => ({ workspace_id: ws, category_id: null, keyword, marketplace }));
     if (rows.length && busy.size + queued + rows.length <= 60) { await admin.from("scan_request").insert(rows); queued += rows.length; }
   }

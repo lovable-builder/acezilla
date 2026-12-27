@@ -14,12 +14,14 @@ const MARKETS = [
   { id: "meta_ads", label: "Meta ads" },
   { id: "tiktok_ads", label: "TikTok ads" },
   { id: "google_search", label: "Google search ads" },
+  { id: "bing_ads", label: "Bing & Copilot ads (free, no Chrome needed)" },
   { id: "forums", label: "Forums (Elektroda, Wykop, Reddit)" },
 ];
 const LIBRARIES = [
   { id: "google_ads", label: "Google Ads Transparency" },
   { id: "meta_ads", label: "Meta Ad Library" },
   { id: "tiktok_ads", label: "TikTok Ad Library" },
+  { id: "bing_ads", label: "Microsoft Ad Library (Bing & Copilot)" },
 ];
 
 /**
@@ -28,9 +30,15 @@ const LIBRARIES = [
  */
 export function KeywordSearch({ initial = "" }: { initial?: string }) {
   const [q, setQ] = useState(initial);
-  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "forums"]);
-  // Remember which sites you like to scan.
-  useEffect(() => { try { const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null"); if (Array.isArray(v)) setMarkets(v.filter((x) => MARKETS.some((m) => m.id === x))); } catch { /* ignore */ } }, []);
+  const [markets, setMarkets] = useState<string[]>(["allegro", "aliexpress", "ceneo", "meta_ads", "google_search", "bing_ads", "forums"]);
+  // Remember which sites you like to scan. Bing (free, runs on the server) is ticked once for lists saved before it existed.
+  useEffect(() => { try {
+    const v = JSON.parse(localStorage.getItem("az-scan-markets") ?? "null");
+    if (!Array.isArray(v)) return;
+    const known = v.filter((x) => MARKETS.some((m) => m.id === x));
+    if (!localStorage.getItem("az-scan-bing")) { localStorage.setItem("az-scan-bing", "1"); if (!known.includes("bing_ads")) { known.push("bing_ads"); localStorage.setItem("az-scan-markets", JSON.stringify(known)); } }
+    setMarkets(known);
+  } catch { /* ignore */ } }, []);
   const toggle = (id: string, on: boolean) => setMarkets((s) => { const next = on ? [...new Set([...s, id])] : s.filter((x) => x !== id); try { localStorage.setItem("az-scan-markets", JSON.stringify(next)); } catch { /* ignore */ } return next; });
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();

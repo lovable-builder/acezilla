@@ -1,8 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type Market = "allegro" | "amazon" | "aliexpress" | "meta_ads" | "google_ads" | "google_search" | "tiktok" | "tiktok_ads" | "ceneo" | "forums";
-export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", ceneo: "Ceneo", forums: "Forums" };
+export type Market = "allegro" | "amazon" | "aliexpress" | "meta_ads" | "google_ads" | "google_search" | "tiktok" | "tiktok_ads" | "bing_ads" | "ceneo" | "forums";
+export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", bing_ads: "Bing ads", ceneo: "Ceneo", forums: "Forums" };
 
 export interface SellerRow {
   market: Market; keyword: string; categoryId: string | null; id: string; name: string; url: string | null; image: string | null;
@@ -22,6 +22,7 @@ function fallbackUrl(market: Market, o: RawOffer): string | null {
   if (market === "aliexpress") return /^\d{6,}$/.test(o.id) ? `https://pl.aliexpress.com/item/${o.id}.html` : null;
   if (market === "meta_ads") return `https://www.facebook.com/ads/library/?id=${o.id}`;
   if (market === "tiktok_ads") return /^\d{8,}$/.test(o.id) ? `https://library.tiktok.com/ads/detail/?ad_id=${o.id}` : null;
+  if (market === "bing_ads") return /^\d{4,}$/.test(o.id) ? `https://adlibrary.ads.microsoft.com/ad/${o.id}` : null;
   if (market === "tiktok") return `https://www.tiktok.com/tag/${encodeURIComponent(o.id.replace(/^#/, ""))}`;
   return null;
 }

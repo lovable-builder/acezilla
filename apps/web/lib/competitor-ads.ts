@@ -1,9 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type AdPlatform = "meta_ads" | "tiktok_ads" | "google_ads";
-export const AD_PLATFORMS: AdPlatform[] = ["meta_ads", "tiktok_ads", "google_ads"];
-export const PLATFORM_NAME: Record<AdPlatform, string> = { meta_ads: "Meta", tiktok_ads: "TikTok", google_ads: "Google" };
+export type AdPlatform = "meta_ads" | "tiktok_ads" | "google_ads" | "bing_ads";
+export const AD_PLATFORMS: AdPlatform[] = ["meta_ads", "tiktok_ads", "google_ads", "bing_ads"];
+export const PLATFORM_NAME: Record<AdPlatform, string> = { meta_ads: "Meta", tiktok_ads: "TikTok", google_ads: "Google", bing_ads: "Bing" };
 /** Markets the ad libraries are read for. Only Poland for now; more join this list later. */
 export const AD_MARKETS = [{ code: "PL", name: "Poland" }] as const;
 
@@ -20,6 +20,7 @@ function link(p: AdPlatform, o: RawAd): string | null {
   if (o.url) return o.url;
   if (p === "meta_ads" && /^\d{6,}$/.test(o.id)) return `https://www.facebook.com/ads/library/?id=${o.id}`;
   if (p === "tiktok_ads" && /^\d{8,}$/.test(o.id)) return `https://library.tiktok.com/ads/detail/?ad_id=${o.id}`;
+  if (p === "bing_ads" && /^\d{4,}$/.test(o.id)) return `https://adlibrary.ads.microsoft.com/ad/${o.id}`;
   return null;
 }
 

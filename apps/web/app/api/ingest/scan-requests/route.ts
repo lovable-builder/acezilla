@@ -43,6 +43,8 @@ export async function GET(req: Request) {
   // With the TikTok API configured, TikTok scans are done on the server, so Chrome never gets them.
   let q = admin.from("scan_request").select("id,keyword,marketplace,category_id,created_at,competitor,search_term").eq("workspace_id", ws).eq("status", "pending");
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
+  // Bing ads come from Microsoft's public library on the server; Chrome never gets them.
+  q = q.neq("marketplace", "bing_ads");
   const { data: queue } = await q.order("created_at").limit(60);
   const picked = pickBatch((queue ?? []) as QueueRow[], BATCH);
   const ids = picked.map((r) => r.id);

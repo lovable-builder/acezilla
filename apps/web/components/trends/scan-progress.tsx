@@ -20,11 +20,11 @@ function handBack() { window.postMessage({ source: "acezilla", type: "hand-back"
  * Live scan progress for one keyword: a completion bar, one line per site, and what the scanner extension in this Chrome is doing
  * this second. The page refreshes itself until every site has finished.
  */
-const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "google_search", label: "Google search ads" }, { id: "ceneo", label: "Ceneo" }, { id: "forums", label: "Forums" }];
+const SITES: { id: string; label: string }[] = [{ id: "allegro", label: "Allegro" }, { id: "aliexpress", label: "AliExpress" }, { id: "amazon", label: "Amazon.pl" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "google_search", label: "Google search ads" }, { id: "bing_ads", label: "Bing ads" }, { id: "ceneo", label: "Ceneo" }, { id: "forums", label: "Forums" }];
 
 /** Competitor research: the ad libraries a company or website is looked up in (Google only by website). */
-const LIBRARIES: { id: string; label: string }[] = [{ id: "google_ads", label: "Google ads" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }];
-const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads"]);
+const LIBRARIES: { id: string; label: string }[] = [{ id: "google_ads", label: "Google ads" }, { id: "meta_ads", label: "Meta ads" }, { id: "tiktok_ads", label: "TikTok ads" }, { id: "bing_ads", label: "Bing ads" }];
+const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads", "bing_ads"]);
 
 /** `competitor` switches the card to Competitor research: it follows the lookups of one company or website instead of a keyword. */
 export function ScanProgress({ rows, keyword, competitor }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[] } }) {
