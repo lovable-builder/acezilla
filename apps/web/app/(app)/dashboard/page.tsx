@@ -38,7 +38,7 @@ export default async function Overview() {
   const radarAlerts = (radar ?? []) as RadarRow[];
   // Coming up: each occasion (shopping day or radar find) with its remaining steps, soonest next step first.
   const groups = new Map<string, PrepSlide>();
-  for (const e of await upcomingEvents(supabase, current.id, current.country, today, 90)) {
+  for (const e of await upcomingEvents(supabase, current.id, current.country, today, 200)) {
     const days = daysUntil(e.date, today);
     if (days < 0) continue;
     const k = `${e.source}:${e.subject}:${e.target ?? ""}`;
