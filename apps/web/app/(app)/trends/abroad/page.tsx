@@ -18,6 +18,17 @@ const pct = (v: number | null) => (v === null ? "—" : `${v >= 0 ? "+" : "−"}
 const day = (w: string) => new Date(`${w}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 /** The last three years: enough to see last year's season and this year's rise without squashing the lines. */
 const recent = (s: [string, number][]) => s.slice(-156);
+/** Google in the country the phrase is searched in, so you see the product shoppers there mean (photos for a quick look). */
+const HOST: Record<LeadGeo | "PL", { host: string; hl: string }> = { US: { host: "www.google.com", hl: "en" }, DE: { host: "www.google.de", hl: "de" }, PL: { host: "www.google.pl", hl: "pl" } };
+const google = (q: string, geo: LeadGeo | "PL", photos = false) => `https://${HOST[geo].host}/search?q=${encodeURIComponent(q)}&hl=${HOST[geo].hl}&gl=${geo.toLowerCase()}${photos ? "&udm=2" : ""}`;
+function G({ q, geo, bold = false }: { q: string; geo: LeadGeo | "PL"; bold?: boolean }) {
+  return (
+    <>
+      <a className="rd-google" href={google(q, geo)} target="_blank" rel="noopener noreferrer" title={`Search “${q}” on Google (${geo === "PL" ? "Poland" : GEO_NAME[geo]})`}>{bold ? <b>{q}</b> : q}<span aria-hidden="true"> ↗</span></a>
+      {" "}<a className="link ab-photos" href={google(q, geo, true)} target="_blank" rel="noopener noreferrer" title={`Photos of “${q}” on Google`}>photos</a>
+    </>
+  );
+}
 
 function Card({ it, twins, usual }: { it: AbroadItem; twins: Map<string, { phrase: string; source: string }>; usual: Awaited<ReturnType<typeof loadAbroad>>["usual"] }) {
   const b = it.best;
@@ -25,8 +36,8 @@ function Card({ it, twins, usual }: { it: AbroadItem; twins: Map<string, { phras
     <article className="card ab-card">
       <header className="ab-head">
         <div>
-          <h3>{it.keyword}</h3>
-          <p className="muted">{FLAG[b.geo]} In {GEO_NAME[b.geo]} as “{b.phrase}”</p>
+          <h3><G q={it.keyword} geo="PL" /></h3>
+          <p className="muted">{FLAG[b.geo]} In {GEO_NAME[b.geo]} as “<G q={b.phrase} geo={b.geo} />”</p>
         </div>
         <div className="ab-figs tabnum">
           <span><small>{GEO_NAME[b.geo]}</small><b className="pos">{pct(b.leadChange)}</b></span>
@@ -40,7 +51,7 @@ function Card({ it, twins, usual }: { it: AbroadItem; twins: Map<string, { phras
             <span className="muted">({b.arrival.basis === "own" && b.lag ? `this product has followed ${GEO_NAME[b.geo]} about ${b.lag.weeks} weeks later, match ${Math.round(b.lag.r * 100)}%` : `Poland is usually ${usual[b.geo]?.weeks} weeks behind ${GEO_NAME[b.geo]}, from ${usual[b.geo]?.from} products`})</span></li>
         ) : b.cls !== "already_here" && <li className="muted">No reliable delay yet: acezilla needs 2+ years of matching data or a few more products to learn it.</li>}
         <li>Room on Allegro: {it.allegro.offers === null ? <span className="muted">not scanned yet (<Link className="link" href={`/trends/explore?q=${encodeURIComponent(it.keyword)}`}>research it</Link>)</span> : <><b className="tabnum">{int(it.allegro.offers)}</b> offers{it.allegro.sponsored !== null && <span className="muted tabnum"> · {Math.round(it.allegro.sponsored * 100)}% sponsored</span>}</>}</li>
-        {it.readings.filter((r) => r.geo !== b.geo).map((r) => <li key={r.geo} className="muted">{FLAG[r.geo]} {GEO_NAME[r.geo]} (“{r.phrase}”): <span className="tabnum">{pct(r.leadChange)}</span> vs last year.</li>)}
+        {it.readings.filter((r) => r.geo !== b.geo).map((r) => <li key={r.geo} className="muted">{FLAG[r.geo]} {GEO_NAME[r.geo]} (“<G q={r.phrase} geo={r.geo} />”): <span className="tabnum">{pct(r.leadChange)}</span> vs last year.</li>)}
       </ul>
       <CompareChart lines={[
         { label: `🇵🇱 Poland · ${it.keyword}`, points: recent(it.series.pl), color: COLOR.PL },
@@ -111,7 +122,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
           {rest.length ? (
             <details><summary>{rest.length} keywords</summary>
               <table className="t"><thead><tr><th style={{ textAlign: "left" }}>Keyword</th><th>Abroad</th><th className="num">There vs last year</th><th className="num">Poland vs last year</th><th>Status</th></tr></thead>
-                <tbody>{rest.map((it) => <tr key={it.keyword}><td style={{ textAlign: "left" }}>{it.keyword}</td><td>{FLAG[it.best.geo]} “{it.best.phrase}”</td><td className="num tabnum">{pct(it.best.leadChange)}</td><td className="num tabnum">{it.best.plTooFew ? "too few" : pct(it.best.plChange)}</td><td>{it.best.cls === "already_here" ? "Already here" : "Not rising abroad"}</td></tr>)}</tbody>
+                <tbody>{rest.map((it) => <tr key={it.keyword}><td style={{ textAlign: "left" }}><G q={it.keyword} geo="PL" /></td><td>{FLAG[it.best.geo]} “<G q={it.best.phrase} geo={it.best.geo} />”</td><td className="num tabnum">{pct(it.best.leadChange)}</td><td className="num tabnum">{it.best.plTooFew ? "too few" : pct(it.best.plChange)}</td><td>{it.best.cls === "already_here" ? "Already here" : "Not rising abroad"}</td></tr>)}</tbody>
               </table>
             </details>
           ) : <p className="muted">—</p>}
@@ -121,7 +132,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
           {v.ideas.length ? (
             <ul className="ab-ideas">{v.ideas.map((i) => (
               <li key={`${i.geo}|${i.query}`}>
-                <span>{FLAG[i.geo]} <b>{i.query}</b> {i.breakout ? <span className="tag">Breakout</span> : i.value ? <span className="muted tabnum">+{int(i.value)}%</span> : null}<br /><small className="muted">rising near “{i.from}”</small></span>
+                <span>{FLAG[i.geo]} <G q={i.query} geo={i.geo} bold /> {i.breakout ? <span className="tag">Breakout</span> : i.value ? <span className="muted tabnum">+{int(i.value)}%</span> : null}<br /><small className="muted">rising near “{i.from}”</small></span>
                 <form action={researchIdea}><input type="hidden" name="query" value={i.query} /><PendingSubmit label="Research in Poland" pending="Translating…" className="btn btn-sm btn-ghost" /></form>
               </li>
             ))}</ul>

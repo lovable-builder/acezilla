@@ -1369,6 +1369,8 @@ html:not([data-theme="dark"]) .sc-stage {
 .rd-google { color: inherit; text-decoration: none; }
 .rd-google span { color: var(--ink3); font-size: 12px; transition: color 150ms ease-out; }
 .rd-google:hover b { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.rd-google:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.ab-photos { font-size: 12px; font-weight: 400; }
 .rd-google:hover span { color: var(--accent-ink); }
 
 
