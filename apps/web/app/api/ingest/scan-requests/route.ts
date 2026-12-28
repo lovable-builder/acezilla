@@ -81,5 +81,5 @@ export async function GET(req: Request) {
   const picked = pickBatch(all.filter((r) => !wrong.includes(r)), BATCH);
   const claim = picked.map((r) => r.id);
   if (claim.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", claim);
-  return NextResponse.json({ requests: picked.map(({ id, workspace_id, keyword, marketplace, competitor, search_term, geo }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword", country: geo ?? marketOf(family.get(workspace_id)).code, ...(geo && geo !== "PL" ? { related: true } : {}) })), more: all.length - wrong.length > picked.length });
+  return NextResponse.json({ requests: picked.map(({ id, workspace_id, keyword, marketplace, competitor, search_term, geo }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword", country: geo ?? marketOf(family.get(workspace_id)).code, ...(geo === "US" || geo === "GB" ? { related: true } : {}) })), more: all.length - wrong.length > picked.length });
 }

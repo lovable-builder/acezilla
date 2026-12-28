@@ -19,8 +19,8 @@ export async function GET(req: Request) {
     try { out[w.id as string] = await runTrendJob(w.id as string); } catch (e) { out[w.id as string] = { error: e instanceof Error ? e.message : "failed" }; }
     try { out[`${w.id as string}:tracked`] = await refreshTrackedKeywords(createAdminClient(), w.id as string); } catch (e) { out[`${w.id as string}:tracked`] = { error: e instanceof Error ? e.message : "failed" }; }
     try { out[`${w.id as string}:tiktok`] = await runTikTokApiScans(createAdminClient(), w.id as string, 25); } catch (e) { out[`${w.id as string}:tiktok`] = { error: e instanceof Error ? e.message : "failed" }; }
-    // Coming from abroad: only Polish shop workspaces whose Chrome scanner finished a job in the last two weeks (nobody else would read them).
-    if ((w.country ?? "PL") === "PL" && !w.market_of) {
+    // Coming from abroad: Polish and German workspaces (shop or market) whose Chrome scanner finished a job in the last two weeks (nobody else would read them).
+    if (["PL", "DE"].includes((w.country as string | null) ?? "PL")) {
       const { count } = await createAdminClient().from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", w.id).eq("status", "done").gte("completed_at", new Date(Date.now() - 14 * 86400000).toISOString());
       if (count) { try { out[`${w.id as string}:abroad`] = await queueAbroad(createAdminClient(), w.id as string); } catch (e) { out[`${w.id as string}:abroad`] = { error: e instanceof Error ? e.message : "failed" }; } }
     }

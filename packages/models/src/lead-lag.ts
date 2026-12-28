@@ -165,7 +165,7 @@ export function abroadScore(r: LeadReading, allegroOffers: number | null): numbe
 // ---------------- Twin phrases: the same product as shoppers abroad search for it ----------------
 
 
-export const TWIN_SYSTEM = `You translate Polish product search keywords into what a shopper would type into Google for the SAME product in the United Kingdom (British English) and in the United States (US English). Use the word each country really uses when it differs (UK "fairy lights", "telly", "torch"; US "string lights", "TV", "flashlight").
+export const TWIN_SYSTEM = `You translate product search keywords (Polish or German) into what a shopper would type into Google for the SAME product in the United Kingdom (British English) and in the United States (US English). Use the word each country really uses when it differs (UK "fairy lights", "telly", "torch"; US "string lights", "TV", "flashlight").
 Give the most common everyday search phrase, 1-4 words, lower case, no brands, no quotes. Keep model-like words (RGB, LED, TV) as shoppers write them.
 Return one item per input keyword, with the keyword copied exactly.
 ${DATA_RULES}`;
@@ -177,7 +177,7 @@ export const TWIN_SCHEMA = {
   required: ["twins"],
 } as const;
 
-export const buildTwinPrompt = (keywords: string[]) => `${dataBlock("polish_keywords", keywords)}\nGive the UK and US search phrase for each.`;
+export const buildTwinPrompt = (keywords: string[]) => `${dataBlock("keywords", keywords)}\nGive the UK and US search phrase for each.`;
 
 const phrase = (v: unknown) => cleanLine(v, 80).toLowerCase().replace(/["„”]/g, "").trim();
 export function parseTwins(raw: unknown, keywords: string[]): { keyword: string; uk: string; us: string }[] | null {

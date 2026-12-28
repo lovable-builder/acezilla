@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JsonSchema } from "@acezilla/llm";
 import {
   TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildTwinPrompt, marketLag, parseTwins, readLead,
-  type LeadGeo, type LeadReading, type PrepEvent, type PrepStep, type Weekly,
+  type LeadGeo, type LeadReading, type Market, type PrepEvent, type PrepStep, type Weekly,
 } from "@acezilla/models";
 import { takeAiQuota } from "@/lib/ai-guard";
 import { likeExact, normKeyword } from "@/lib/explorer";
@@ -12,8 +12,8 @@ import { marketFor } from "@/lib/market";
 import { ensureCategories, seedNiches } from "@/lib/trends";
 
 /**
- * Coming from abroad: Polish keywords (tracked ones and the niche keywords), the phrase shoppers in the US and the UK
- * use for the same product, five years of Google Trends there (read by the Chrome scanner), and the comparison with Poland.
+ * Coming from abroad: the home market's keywords (Poland or Germany; tracked ones and the niche keywords), the phrase shoppers in the US and the UK
+ * use for the same product, five years of Google Trends there (read by the Chrome scanner), and the comparison with home.
  * Read-only towards every platform: it only reads Google Trends and acezilla's own scans.
  */
 
@@ -22,7 +22,7 @@ export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", GB: "the UK" };
 const MAX_KEYWORDS = 25;
 const FRESH_DAYS = 7;
 
-/** The Polish keywords to watch: tracked research keywords first, then the niche keywords; Polish ones only, at most 25. */
+/** The keywords to watch: tracked research keywords first, then the niche keywords; English seed words left out, at most 25. */
 export async function abroadKeywords(db: SupabaseClient, ws: string): Promise<string[]> {
   const { data: tracked } = await db.from("keyword_check").select("keyword").eq("workspace_id", ws).eq("tracked", true).order("tracked_at", { ascending: false }).limit(MAX_KEYWORDS);
   const cats = await ensureCategories(db, ws);
@@ -53,20 +53,21 @@ export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: s
 }
 
 /**
- * Queues the Chrome scanner's Google Trends reads: each keyword in the US and the UK (its twin phrase), and in Poland when
- * acezilla has no Polish series yet. Skips reads younger than a week (unless forced) and ones already waiting.
+ * Queues the Chrome scanner's Google Trends reads: each keyword in the US and the UK (its twin phrase), and at home when
+ * acezilla has no home series yet. Skips reads younger than a week (unless forced) and ones already waiting.
  */
 export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number }> {
   const keywords = await abroadKeywords(admin, ws);
   if (!keywords.length) return { queued: 0, keywords: 0 };
   const twins = await ensureTwins(admin, ws, keywords);
+  const home = (await marketFor(admin, ws)).code;
   const [{ data: read }, { data: waiting }, { data: checks }] = await Promise.all([
     admin.from("abroad_trend").select("keyword,geo,read_at").eq("workspace_id", ws).in("keyword", keywords),
     admin.from("scan_request").select("keyword,geo").eq("workspace_id", ws).eq("marketplace", "google_trends").in("status", ["pending", "claimed"]),
     admin.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords),
   ]);
   const fresh = new Set((read ?? []).filter((r) => force ? false : Date.now() - Date.parse(String(r.read_at)) < FRESH_DAYS * 86400000).map((r) => `${r.keyword}|${r.geo}`));
-  const busy = new Set((waiting ?? []).map((w) => `${String(w.keyword).toLowerCase()}|${w.geo ?? "PL"}`));
+  const busy = new Set((waiting ?? []).map((w) => `${String(w.keyword).toLowerCase()}|${w.geo ?? home}`));
   const plSeries = new Map((checks ?? []).map((c) => [String(c.keyword), ((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? []]));
   const rows: Record<string, unknown>[] = [];
   for (const k of keywords) {
@@ -74,10 +75,10 @@ export async function queueAbroad(admin: SupabaseClient, ws: string, force = fal
       const phrase = twins.get(`${k}|${g}`);
       if (phrase && !fresh.has(`${k}|${g}`) && !busy.has(`${k}|${g}`)) rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", search_term: phrase, geo: g });
     }
-    // Poland needs its own five years too. A keyword you researched refreshes its Market research entry (geo null); any
-    // other keyword (niche list) is read with geo PL and kept in abroad_trend only, so it never appears in Market research.
-    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|PL`) && !fresh.has(`${k}|PL`)) {
-      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", ...(plSeries.has(k) ? {} : { search_term: k, geo: "PL" }) });
+    // Home needs its own five years too. A keyword you researched refreshes its Market research entry (geo null); any other
+    // keyword (niche list) is read with geo = home (PL / DE) and kept in abroad_trend only, so it never appears in Market research.
+    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|${home}`) && !fresh.has(`${k}|${home}`)) {
+      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", ...(plSeries.has(k) ? {} : { search_term: k, geo: home }) });
     }
   }
   const batch = rows.slice(0, 75);
@@ -102,23 +103,30 @@ export interface AbroadView {
   waiting: number;
   lastRead: string | null;
   ideas: AbroadIdea[];
+  /** The market the products should arrive in, and the shop whose offer count shows the room there. */
+  home: Market;
+  shop: { id: string; name: string };
 }
 
 /** Everything the page shows, worked out from acezilla's saved reads. */
 export async function loadAbroad(db: SupabaseClient, ws: string): Promise<AbroadView> {
   const keywords = await abroadKeywords(db, ws);
+  const home = await marketFor(db, ws);
+  const shopId = home.defaultShops[0] ?? "allegro";
+  const shop = { id: shopId, name: ({ allegro: "Allegro", aliexpress: "AliExpress", amazon: home.mainShop, ceneo: "Ceneo" } as Record<string, string>)[shopId] ?? shopId };
   const [{ data: twinRows }, { data: reads }, { data: checks }, { data: snaps }, { count: waiting }] = await Promise.all([
     db.from("keyword_twin").select("keyword,geo,phrase,source").eq("workspace_id", ws),
     db.from("abroad_trend").select("keyword,geo,phrase,trend,rising,read_at").eq("workspace_id", ws),
     db.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords.length ? keywords : ["-"]),
-    db.from("market_snapshot").select("keyword,offer_total,sponsored_share,scanned_at").eq("workspace_id", ws).eq("marketplace", "allegro").is("competitor", null).order("scanned_at", { ascending: false }).limit(500),
+    db.from("market_snapshot").select("keyword,offer_total,sponsored_share,scanned_at").eq("workspace_id", ws).eq("marketplace", shop.id).is("competitor", null).order("scanned_at", { ascending: false }).limit(500),
     db.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("marketplace", "google_trends").not("geo", "is", null).in("status", ["pending", "claimed"]),
   ]);
   const twins = new Map((twinRows ?? []).map((t) => [`${t.keyword}|${t.geo}`, { phrase: String(t.phrase), source: String(t.source) }]));
   const pl = new Map((checks ?? []).map((c) => [String(c.keyword), (((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? [])]));
-  // Polish series: your Market research entry first, else the PL read kept for this page only.
-  for (const r of reads ?? []) if (r.geo === "PL" && !(pl.get(String(r.keyword))?.length)) pl.set(String(r.keyword), (r.trend as Weekly) ?? []);
-  const abroad = new Map((reads ?? []).filter((r) => r.geo !== "PL").map((r) => [`${r.keyword}|${r.geo}`, { phrase: String(r.phrase), trend: (r.trend as Weekly) ?? [], rising: (r.rising as { query: string; value: number | null; breakout: boolean }[]) ?? [] }]));
+  // Home series: your Market research entry first, else the home read kept for this page only.
+  const isLead = (g: unknown) => (LEAD_GEOS as unknown[]).includes(g);
+  for (const r of reads ?? []) if (r.geo === home.code && !(pl.get(String(r.keyword))?.length)) pl.set(String(r.keyword), (r.trend as Weekly) ?? []);
+  const abroad = new Map((reads ?? []).filter((r) => isLead(r.geo)).map((r) => [`${r.keyword}|${r.geo}`, { phrase: String(r.phrase), trend: (r.trend as Weekly) ?? [], rising: (r.rising as { query: string; value: number | null; breakout: boolean }[]) ?? [] }]));
   const allegro = new Map<string, { offers: number | null; sponsored: number | null; at: string | null }>();
   for (const s of snaps ?? []) { const k = String(s.keyword).toLowerCase(); if (!allegro.has(k)) allegro.set(k, { offers: s.offer_total as number | null, sponsored: s.sponsored_share as number | null, at: s.scanned_at as string }); }
 
@@ -150,11 +158,11 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
     }
   }
   ideas.sort((x, y) => Number(y.breakout) - Number(x.breakout) || (y.value ?? 0) - (x.value ?? 0));
-  const lastRead = (reads ?? []).map((r) => String(r.read_at)).sort().pop() ?? null;
-  return { items, usual, twins, keywords, waiting: waiting ?? 0, lastRead, ideas: ideas.slice(0, 30) };
+  const lastRead = (reads ?? []).filter((r) => isLead(r.geo)).map((r) => String(r.read_at)).sort().pop() ?? null;
+  return { items, usual, twins, keywords, waiting: waiting ?? 0, lastRead, ideas: ideas.slice(0, 60), home, shop };
 }
 
-/** Whether a keyword already has a research entry (used by "Research in Poland"). */
+/** Whether a keyword already has a research entry. */
 export async function hasResearch(db: SupabaseClient, ws: string, keyword: string): Promise<boolean> {
   const { data } = await db.from("keyword_check").select("id").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(1);
   return !!data?.length;
@@ -172,11 +180,11 @@ export async function abroadEvents(db: SupabaseClient, wsId: string, from: strin
   const out: PrepEvent[] = [];
   for (const it of view.items.filter((i) => (i.best.cls === "rising_there_quiet_here" || i.best.cls === "on_its_way") && i.best.arrival).slice(0, top)) {
     const a = it.best.arrival!;
-    const base = { market: "PL" as const, source: "radar" as const, subject: `${it.keyword} (coming from ${GEO_NAME[it.best.geo]})`, emoji: "🌍", target: a.week, note: `Rising in ${GEO_NAME[it.best.geo]} as “${it.best.phrase}”, Poland still quiet.` };
+    const base = { market: view.home.code, source: "radar" as const, subject: `${it.keyword} (coming from ${GEO_NAME[it.best.geo]})`, emoji: "🌍", target: a.week, note: `Rising in ${GEO_NAME[it.best.geo]} as “${it.best.phrase}”, ${view.home.name} still quiet.` };
     const steps: [PrepStep, string][] = a.due ? [["order", today]] : [["order", plusDays(a.week, -42)], ["content", plusDays(a.week, -21)], ["ads", plusDays(a.week, -7)], ["peak", a.week]];
     for (const [step, date] of steps) {
       const at = date < today && !a.due ? null : date;
-      if (at && at >= from && at <= to) out.push({ ...base, key: `PL:a:${it.keyword}:${a.week.slice(0, 7)}:${step}`, step, date: at });
+      if (at && at >= from && at <= to) out.push({ ...base, key: `${view.home.code}:a:${it.keyword}:${a.week.slice(0, 7)}:${step}`, step, date: at });
     }
   }
   return out;

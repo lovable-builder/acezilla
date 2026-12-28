@@ -38,8 +38,8 @@ export async function upcomingEvents(db: SupabaseClient, wsId: string, country: 
       timing: radarTiming(r.shape as never, today), breakoutSince: ((r.alerted_at as string | null) ?? (r.first_seen as string | null) ?? null)?.slice(0, 10) ?? null,
     }));
   const holidays = holidayEvents(m.code, today, to);
-  // Coming from abroad (Polish shop workspaces only): the top arrivals from the US and Germany, as order/content/ads steps.
-  const abroad = m.code === "PL" ? await abroadEvents(db, wsId, from, to, today) : [];
+  // Coming from abroad: the top arrivals from the US and the UK, as order/content/ads steps.
+  const abroad = m.code === "PL" || m.code === "DE" ? await abroadEvents(db, wsId, from, to, today) : [];
   return [...holidays, ...radarEvents(m.code, finds, from, to), ...abroad].sort((a, b) => a.date.localeCompare(b.date));
 }
 

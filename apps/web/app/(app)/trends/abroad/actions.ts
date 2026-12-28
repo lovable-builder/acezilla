@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { forMarket, marketOf } from "@acezilla/models";
 import { normKeyword } from "@/lib/explorer";
 import { LEAD_GEOS, queueAbroad } from "@/lib/abroad";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -10,12 +11,11 @@ import { checkKeyword, toPolishKeyword } from "../explore/actions";
 const rethrow = (e: unknown) => { if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e; };
 function back(q: Record<string, string>): never { return redirect(`/trends/abroad?${new URLSearchParams(q)}`); }
 
-/** Asks the Chrome scanner to read Google Trends in the US and the UK (and Poland where missing) for the watched keywords now. */
+/** Asks the Chrome scanner to read Google Trends in the US and the UK (and at home where missing) for the watched keywords now. */
 export async function readAbroadNow() {
   let msg = "";
   try {
     const { workspace } = await requireWriter();
-    if (workspace.market_of) back({ error: "Coming from abroad works from the Poland view: switch to 🇵🇱 Poland." });
     const r = await queueAbroad(createAdminClient(), workspace.id, true);
     msg = r.keywords ? (r.queued ? `${r.queued} Google Trends reads queued for ${r.keywords} keywords. Keep Chrome open; the scanner reads them one by one.` : "Everything is already read or waiting in the scanner.") : "Track a keyword in Market research or add niche keywords first.";
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not queue the reads" }); }
@@ -23,7 +23,7 @@ export async function readAbroadNow() {
   back({ note: msg });
 }
 
-/** Your own phrase for how shoppers in DE / US search for this product; the old reading is dropped and read again. */
+/** Your own phrase for how shoppers in the US / UK search for this product; the old reading is dropped and read again. */
 export async function editTwin(form: FormData) {
   try {
     const { workspace } = await requireWriter();
@@ -40,14 +40,16 @@ export async function editTwin(form: FormData) {
   back({ note: "Saved. The scanner reads the new phrase next." });
 }
 
-/** A rising search from abroad, turned into the Polish phrase and checked in Market research. */
+/** A rising search from abroad, turned into the home market's phrase (Polish or German) and checked in Market research. */
 export async function researchIdea(form: FormData) {
   let id = "";
   try {
     const query = String(form.get("query") ?? "").slice(0, 80);
+    const { workspace } = await requireWriter();
+    const m = marketOf(workspace.country);
     const pl = await toPolishKeyword(query);
     if (!pl.ok) back({ error: pl.message });
-    const r = await checkKeyword(pl.polish, ["allegro", "ceneo", "aliexpress", "meta_ads", "tiktok_ads", "google_search"]);
+    const r = await checkKeyword(pl.polish, forMarket(["allegro", "ceneo", "aliexpress", "meta_ads", "tiktok_ads", "google_search"], m));
     if (!r.ok || !r.id) back({ error: r.message ?? "Could not start the research" });
     id = r.id;
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not start the research" }); }
