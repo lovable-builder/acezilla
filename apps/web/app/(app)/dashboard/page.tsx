@@ -10,6 +10,8 @@ import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
 import { MarketCarousel, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
 import type { MarketSlide, RadarSlide } from "@/components/motion/overview-scenes";
+import { upcomingEvents } from "@/lib/prep-alerts";
+import { STEP_LABEL, daysUntil } from "@acezilla/models";
 
 export const metadata = { title: "Overview · acezilla" };
 export const dynamic = "force-dynamic";
@@ -34,6 +36,7 @@ export default async function Overview() {
   const { data: radar } = await supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape")
     .eq("workspace_id", current.id).eq("product", true).eq("status", "new").in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", shiftDate(today, -7)).order("rank", { ascending: false }).limit(5);
   const radarAlerts = (radar ?? []) as RadarRow[];
+  const coming = (await upcomingEvents(supabase, current.id, current.country, today, 70)).filter((e) => e.step !== "peak" && daysUntil(e.date, today) >= 0).slice(0, 6);
   const heat = rows.map((r) => r.category).filter((c) => isHeatNiche(c.keywords, c.name));
   const cut = shiftDate(today, -30);
   const recent = orders.filter((o) => o.createdAt.slice(0, 10) > cut);
@@ -84,6 +87,23 @@ export default async function Overview() {
         <section className="card">
           <div className="az-card-head"><h3>Trend radar</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar finds</Link><Link className="link" href="/trends">All niches →</Link></span></div>
           <RadarCarousel slides={radarSlides} links={radarLinks} />
+        </section>
+      )}
+      {coming.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Coming up: get ready</h3><Link href="/workspace" className="link">Email alerts →</Link></div>
+          <ul className="prep-list">
+            {coming.map((e) => {
+              const n = daysUntil(e.date, today);
+              return (
+                <li key={e.key} className={`prep-item prep-${e.step}`}>
+                  <span className="prep-when tabular-nums">{n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${n} days`}</span>
+                  <span className="prep-what"><b>{e.emoji} {e.subject}</b><small className="muted">{STEP_LABEL[e.step]} by {e.date}{e.target && e.target !== e.date ? ` · for ${e.target}` : ""}</small></span>
+                  <Link className="link" href={e.source === "radar" ? "/trends/radar" : "/trends"}>{e.source === "radar" ? "Radar" : "Niches"} →</Link>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
       {marketSlides.length > 0 && (

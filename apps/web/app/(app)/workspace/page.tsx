@@ -1,7 +1,7 @@
 import { getWorkspaceContext } from "@/lib/workspace";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { createWorkspace, deleteWorkspace, updateWorkspace } from "./actions";
+import { createWorkspace, deleteWorkspace, updatePrepAlerts, updateWorkspace } from "./actions";
 
 const COUNTRIES: [string, string][] = [["PL", "Poland"], ["DE", "Germany"], ["CZ", "Czechia"], ["SK", "Slovakia"], ["HU", "Hungary"], ["RO", "Romania"], ["LT", "Lithuania"], ["GB", "United Kingdom"], ["FR", "France"], ["ES", "Spain"], ["IT", "Italy"], ["NL", "Netherlands"], ["SE", "Sweden"], ["US", "United States"], ["EG", "Egypt"], ["AE", "United Arab Emirates"], ["SA", "Saudi Arabia"]];
 
@@ -14,8 +14,10 @@ function CurrencySelect({ value }: { value: string }) {
 
 export default async function Workspaces({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
   const { notice, error } = await searchParams;
-  const { workspaces, current } = await getWorkspaceContext();
+  const { supabase, workspaces, current } = await getWorkspaceContext();
   if (!current) return <Card>No workspace found for this account.</Card>;
+  const { data: prepRow } = await supabase.from("workspace").select("prep_alerts").eq("id", current.id).maybeSingle();
+  const prepMode = (prepRow?.prep_alerts as string | undefined) ?? "both";
   return (
     <>
       <div>
@@ -38,6 +40,19 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
           <div className="sub" style={{ margin: 0, fontSize: 12 }}>Used to search the public ad libraries (Facebook, Google) for competitors in the right market.</div>
           <div className="sub" style={{ margin: 0, fontSize: 12 }}>All money in this workspace is shown in this currency. Pick the one your store and ad accounts use. Figures are not converted.</div>
           <div><Button>Save changes</Button></div>
+        </form>
+      </Card>
+
+      <Card style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
+        <b>Preparation emails</b>
+        <div className="sub" style={{ margin: 0, fontSize: 13 }}>Shopping days in this market and the trend radar&apos;s forecasts, emailed ahead of time with what to do: order stock, start content, turn on ads. Each market (flag) has its own setting.</div>
+        <form action={updatePrepAlerts} style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+          <select name="prep_alerts" className="field" defaultValue={prepMode} aria-label="Preparation emails">
+            <option value="both">Monday digest + instant when something is due</option>
+            <option value="weekly">Monday digest only</option>
+            <option value="off">Off</option>
+          </select>
+          <Button>Save</Button>
         </form>
       </Card>
 

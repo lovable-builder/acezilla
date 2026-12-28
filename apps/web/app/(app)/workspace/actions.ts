@@ -53,6 +53,21 @@ export async function updateWorkspace(formData: FormData) {
   back(`notice=${encodeURIComponent(notice)}`);
 }
 
+/** Sets this market workspace's preparation emails: both (digest + instant), weekly or off. */
+export async function updatePrepAlerts(formData: FormData) {
+  let notice: string;
+  try {
+    const { workspace } = await requireOrgAdmin();
+    const v = String(formData.get("prep_alerts") ?? "");
+    if (!["both", "weekly", "off"].includes(v)) throw new Error("Pick an option");
+    const { error } = await createAdminClient().from("workspace").update({ prep_alerts: v }).eq("id", workspace.id);
+    if (error) throw new Error(error.message);
+    notice = v === "off" ? "Preparation emails are off for this market." : "Preparation emails saved.";
+  } catch (e) { return fail(e); }
+  revalidatePath("/workspace");
+  back(`notice=${encodeURIComponent(notice)}`);
+}
+
 /** Creates another workspace in the same organization (a second store or a client) and switches to it. */
 export async function createWorkspace(formData: FormData) {
   let id: string;
