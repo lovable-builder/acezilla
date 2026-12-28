@@ -1370,3 +1370,8 @@ html:not([data-theme="dark"]) .sc-stage {
 .rd-google:hover b { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .rd-google:hover span { color: var(--accent-ink); }
 
+
+/* Overview: the animated pulse cards sit two per row on wide screens */
+.az-ov-grid { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+.az-ov-grid > .card { margin: 0; min-width: 0; }
+@media (min-width: 1100px) { .az-ov-grid { grid-template-columns: 1fr 1fr; } }

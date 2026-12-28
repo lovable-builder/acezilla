@@ -89,16 +89,18 @@ export default async function Overview() {
           <RadarCarousel slides={radarSlides} links={radarLinks} />
         </section>
       )}
-      {coming.length > 0 && (
-        <section className="card">
-          <div className="az-card-head"><h3>Coming up: get ready</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar</Link><Link href="/workspace" className="link">Email alerts →</Link></span></div>
-          <PrepPulse market={marketOf(current.country).name} moments={coming.map((e) => ({ key: e.key, emoji: e.emoji, subject: e.subject, step: e.step, stepLabel: STEP_LABEL[e.step], days: daysUntil(e.date, today), date: e.date, radar: e.source === "radar" }))} />
-        </section>
-      )}
       {marketSlides.length > 0 && (
         <section className="card">
           <div className="az-card-head"><h3>What sells in your markets</h3><span className="inline-actions"><Link className="link" href="/trends/explore">Market research</Link><Link href="/trends/best-sellers" className="link">All best sellers →</Link></span></div>
           <MarketCarousel slides={marketSlides} currency={current.currency} />
+        </section>
+      )}
+
+      <div className="az-ov-grid">
+      {coming.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Coming up: get ready</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar</Link><Link href="/workspace" className="link">Email alerts →</Link></span></div>
+          <PrepPulse market={marketOf(current.country).name} moments={coming.map((e) => ({ key: e.key, emoji: e.emoji, subject: e.subject, step: e.step, stepLabel: STEP_LABEL[e.step], days: daysUntil(e.date, today), date: e.date, radar: e.source === "radar" }))} />
         </section>
       )}
       {heat.length > 0 && ahead.length > 0 && (
@@ -107,7 +109,6 @@ export default async function Overview() {
           <WeatherPulse niches={heat.map((c) => c.name)} advice={advice.text} urgent={advice.action === "raise" || advice.action === "keep_high"} days={ahead} />
         </section>
       )}
-
       {orders.length > 0 && (
         <section className="card">
           <div className="az-card-head"><h3>Revenue, last 30 days</h3><Link href="/sales" className="link">Sales →</Link></div>
@@ -121,6 +122,7 @@ export default async function Overview() {
           <SeoPulse sites={seo.map((x) => ({ host: x.host, seo: x.scores!.seo, geo: x.scores!.geo, aeo: x.scores!.aeo }))} />
         </section>
       )}
+      </div>
 
     </>
   );

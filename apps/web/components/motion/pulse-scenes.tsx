@@ -9,6 +9,8 @@ import { Backdrop, cl, ease, glass, MONO, T } from "@/components/motion/brand";
 export const PULSE_FRAMES = 30 * 60 * 30; // half an hour
 export const PULSE_WIDE: [number, number] = [1120, 320];
 export const PULSE_NARROW: [number, number] = [480, 640];
+/** Half-width card for the two-column Overview on desktop. */
+export const PULSE_HALF: [number, number] = [640, 400];
 
 const NEG = "oklch(0.72 0.15 25)";
 const HOT = "oklch(0.80 0.13 75)";
@@ -32,22 +34,22 @@ export interface RevenueProps extends Record<string, unknown> {
 export function RevenueScene({ currency, revenue, revPct, orders, ordPct, aov, aovPct, daily }: RevenueProps) {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
-  const narrow = W < 700;
+  const mid = W >= 600 && W < 900, narrow = W < 600;
   const money = (v: number) => new Intl.NumberFormat("pl-PL", { style: "currency", currency, maximumFractionDigits: 0 }).format(v);
   const roll = (n: number) => n * interpolate(frame, [8, 60], [0, 1], { ...cl, easing: (t) => 1 - Math.pow(1 - t, 3) });
   const max = Math.max(1, ...daily);
   const best = daily.indexOf(max);
-  const chart = narrow ? { x: 28, y: 330, w: W - 56, h: 190 } : { x: 520, y: 58, w: W - 564, h: 200 };
+  const chart = narrow ? { x: 28, y: 330, w: W - 56, h: 190 } : mid ? { x: 300, y: 70, w: W - 328, h: 270 } : { x: 520, y: 58, w: W - 564, h: 200 };
   const bw = chart.w / Math.max(1, daily.length);
   const scan = (frame % 150) / 150; // a light sweep across the bars every 5 s
   return (
     <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
       <Backdrop frame={frame} W={W} H={H} dust={14} />
-      <div style={{ position: "absolute", left: narrow ? 28 : 44, top: narrow ? 28 : 40, width: narrow ? W - 56 : 440, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ position: "absolute", left: narrow || mid ? 28 : 44, top: narrow || mid ? 28 : 40, width: narrow ? W - 56 : mid ? 250 : 440, display: "flex", flexDirection: "column", gap: 10 }}>
         <Eyebrow><Live frame={frame} />Your shops · last 30 days</Eyebrow>
-        <div style={{ fontSize: narrow ? 46 : 56, fontWeight: 800, letterSpacing: "-0.04em", fontVariantNumeric: "tabular-nums", textShadow: "0 0 40px rgba(140,112,255,.35)" }}>{money(roll(revenue))}</div>
+        <div style={{ fontSize: narrow ? 46 : mid ? 38 : 56, fontWeight: 800, letterSpacing: "-0.04em", fontVariantNumeric: "tabular-nums", textShadow: "0 0 40px rgba(140,112,255,.35)" }}>{money(roll(revenue))}</div>
         <Delta v={revPct} f={frame} />
-        <div style={{ display: "flex", gap: 14, marginTop: 8 }}>
+        <div style={{ display: "flex", flexDirection: mid ? "column" : "row", gap: mid ? 10 : 14, marginTop: 8 }}>
           {[{ k: "Orders", v: Math.round(roll(orders)).toLocaleString("en-US"), d: ordPct }, { k: "Average order", v: money(roll(aov)), d: aovPct }].map((s, i) => {
             const p = spring({ frame: frame - 24 - i * 8, fps, config: { damping: 15 } });
             return (
@@ -94,11 +96,11 @@ export interface WeatherProps extends Record<string, unknown> { niches: string[]
 export function WeatherScene({ niches, advice, urgent, days }: WeatherProps) {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
-  const narrow = W < 700;
+  const mid = W >= 600 && W < 900, narrow = W < 600;
   const peak = Math.max(...days.map((d) => d.max));
   const heat = Math.max(0, Math.min(1, (peak - 10) / 20)); // 10 °C cold … 30 °C hot
-  const sun = { x: narrow ? W - 80 : 110, y: narrow ? 80 : H / 2, r: 34 + heat * 14 };
-  const area = narrow ? { x: 28, y: 300, w: W - 56, h: 220 } : { x: 600, y: 52, w: W - 644, h: 210 };
+  const sun = { x: narrow ? W - 80 : mid ? W - 74 : 110, y: narrow ? 80 : mid ? 70 : H / 2, r: (mid ? 22 : 34) + heat * (mid ? 8 : 14) };
+  const area = narrow ? { x: 28, y: 300, w: W - 56, h: 220 } : mid ? { x: 300, y: 130, w: W - 328, h: 250 } : { x: 600, y: 52, w: W - 644, h: 210 };
   const top = Math.max(30, peak), bottom = Math.min(0, ...days.map((d) => d.max));
   const X = (i: number) => area.x + (i + 0.5) * (area.w / Math.max(1, days.length));
   const Y = (v: number) => area.y + area.h - 34 - ((v - bottom) / Math.max(1, top - bottom)) * (area.h - 60);
@@ -132,10 +134,10 @@ export function WeatherScene({ niches, advice, urgent, days }: WeatherProps) {
           );
         })}
       </svg>
-      <div style={{ position: "absolute", left: narrow ? 28 : 200, top: narrow ? 28 : 46, width: narrow ? W - 150 : 370, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ position: "absolute", left: narrow || mid ? 28 : 200, top: narrow || mid ? 28 : 46, width: narrow ? W - 150 : mid ? 256 : 370, display: "flex", flexDirection: "column", gap: 10 }}>
         <Eyebrow>Weather · {niches.join(", ")}</Eyebrow>
-        <div style={{ fontSize: narrow ? 40 : 48, fontWeight: 800, letterSpacing: "-0.035em", color: heat > 0.65 ? HOT : T.ink, fontVariantNumeric: "tabular-nums" }}>up to {Math.round(peak * ease(frame, 6, 40))}°C</div>
-        <div style={{ ...glass, padding: "12px 14px", fontSize: 14.5, lineHeight: 1.45, color: T.ink, borderColor: urgent ? HOT : T.line2, boxShadow: urgent ? `0 0 30px rgba(255,190,90,.25), ${glass.boxShadow}` : glass.boxShadow, opacity: ease(frame, 30, 50), transform: `translateY(${(1 - ease(frame, 30, 50)) * 12}px)` }}>{advice}</div>
+        <div style={{ fontSize: narrow ? 40 : mid ? 38 : 48, fontWeight: 800, letterSpacing: "-0.035em", color: heat > 0.65 ? HOT : T.ink, fontVariantNumeric: "tabular-nums" }}>up to {Math.round(peak * ease(frame, 6, 40))}°C</div>
+        <div style={{ ...glass, padding: "12px 14px", fontSize: mid ? 13.5 : 14.5, lineHeight: 1.45, color: T.ink, borderColor: urgent ? HOT : T.line2, boxShadow: urgent ? `0 0 30px rgba(255,190,90,.25), ${glass.boxShadow}` : glass.boxShadow, opacity: ease(frame, 30, 50), transform: `translateY(${(1 - ease(frame, 30, 50)) * 12}px)` }}>{advice}</div>
         <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.08em" }}>OPEN-METEO · 6 BIGGEST CITIES · NEXT {days.length} DAYS</div>
       </div>
     </AbsoluteFill>
@@ -150,22 +152,23 @@ const RING: { k: "seo" | "geo" | "aeo"; label: string }[] = [{ k: "seo", label: 
 export function SeoScene({ sites }: SeoProps) {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
-  const narrow = W < 700;
-  const rows = sites.slice(0, narrow ? 3 : 3);
+  const mid = W >= 600 && W < 900, narrow = W < 600;
+  const rows = sites.slice(0, mid ? 2 : 3);
   const r = narrow ? 28 : 30;
   const color = (v: number) => (v >= 70 ? T.pos : v >= 45 ? HOT : NEG);
   return (
     <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
       <Backdrop frame={frame} W={W} H={H} dust={12} />
-      <div style={{ position: "absolute", inset: narrow ? "28px 28px" : "36px 44px", display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ position: "absolute", inset: narrow || mid ? "28px 28px" : "36px 44px", display: "flex", flexDirection: "column", gap: 14 }}>
         <Eyebrow>Search visibility · SEO, GEO, AEO</Eyebrow>
-        <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : `repeat(${rows.length}, 1fr)`, gap: 14 }}>
+        <div style={{ display: "grid", gridTemplateColumns: narrow || mid ? "1fr" : `repeat(${rows.length}, 1fr)`, gap: 14 }}>
           {rows.map((s, i) => {
             const p = spring({ frame: frame - 8 - i * 10, fps, config: { damping: 15 } });
             return (
               <div key={s.host} style={{ ...glass, padding: narrow ? "14px 16px" : "16px 18px", opacity: p, transform: `translateY(${(1 - p) * 20}px)` }}>
-                <div style={{ fontSize: 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.host}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12 }}>
+                <div style={{ display: mid ? "flex" : "block", alignItems: "center", gap: 16 }}>
+                <div style={{ fontSize: 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flex: mid ? 1 : undefined, minWidth: 0 }}>{s.host}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: mid ? 14 : 0, marginTop: mid ? 0 : 12 }}>
                   {RING.map((g, k) => {
                     const v = s[g.k];
                     const fill = ease(frame, 20 + i * 10 + k * 6, 70 + i * 10 + k * 6);
@@ -181,6 +184,7 @@ export function SeoScene({ sites }: SeoProps) {
                       </div>
                     );
                   })}
+                </div>
                 </div>
               </div>
             );
@@ -201,19 +205,19 @@ const when = (n: number) => (n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} 
 export function PrepScene({ moments, market }: PrepProps) {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
-  const narrow = W < 700;
+  const mid = W >= 600 && W < 900, narrow = W < 600;
   const next = moments[0];
   if (!next) return <AbsoluteFill><Backdrop frame={frame} W={W} H={H} dust={12} /></AbsoluteFill>;
   const c0 = STEP_COLOR[next.step] ?? T.accentInk;
   const count = Math.round(next.days * ease(frame, 6, 40));
   const head = (
-    <div style={{ position: "absolute", left: narrow ? 28 : 44, top: narrow ? 28 : 40, width: narrow ? W - 56 : 360, display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ position: "absolute", left: narrow || mid ? 28 : 44, top: narrow || mid ? 28 : 40, width: narrow ? W - 56 : mid ? 220 : 360, display: "flex", flexDirection: "column", gap: 8 }}>
       <Eyebrow><Live frame={frame} />Coming up · {market}</Eyebrow>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-        <span style={{ fontSize: narrow ? 52 : 64, fontWeight: 800, letterSpacing: "-0.04em", color: c0, fontVariantNumeric: "tabular-nums", textShadow: `0 0 36px ${c0}` }}>{next.days <= 0 ? "Now" : count}</span>
+        <span style={{ fontSize: narrow || mid ? 52 : 64, fontWeight: 800, letterSpacing: "-0.04em", color: c0, fontVariantNumeric: "tabular-nums", textShadow: `0 0 36px ${c0}` }}>{next.days <= 0 ? "Now" : count}</span>
         {next.days > 0 && <span style={{ fontSize: 20, fontWeight: 700, color: T.ink2 }}>{next.days === 1 ? "day" : "days"}</span>}
       </div>
-      <div style={{ fontSize: narrow ? 19 : 21, fontWeight: 800, letterSpacing: "-0.02em", opacity: ease(frame, 14, 34) }}>{next.stepLabel}</div>
+      <div style={{ fontSize: narrow || mid ? 18 : 21, fontWeight: 800, letterSpacing: "-0.02em", opacity: ease(frame, 14, 34) }}>{next.stepLabel}</div>
       <div style={{ fontSize: 15, color: T.ink2, opacity: ease(frame, 20, 40), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{next.emoji} {next.subject}</div>
       <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.08em", opacity: ease(frame, 30, 50) }}>SHOPPING DAYS + TREND RADAR · EMAILED AHEAD</div>
     </div>
@@ -244,11 +248,11 @@ export function PrepScene({ moments, market }: PrepProps) {
     );
   }
 
-  const list = moments.slice(0, 4);
-  const x0 = 450, x1 = W - 44, trackY = 262;
+  const list = moments.slice(0, mid ? 2 : 4);
+  const x0 = mid ? 270 : 450, x1 = W - (mid ? 28 : 44), trackY = mid ? 330 : 262;
   const span = Math.max(28, (list[list.length - 1]?.days ?? 0) + 6);
   const nodeX = (d: number) => x0 + 10 + (Math.max(0, d) / span) * (x1 - x0 - 20);
-  const gap = 12, cw = (x1 - x0 - gap * (list.length - 1)) / list.length, cardTop = 40, cardH = 140;
+  const gap = 12, cw = (x1 - x0 - gap * (list.length - 1)) / list.length, cardTop = mid ? 34 : 40, cardH = mid ? 190 : 140;
   const grow = ease(frame, 10, 60);
   const pulse = (frame % 120) / 120;
   return (
