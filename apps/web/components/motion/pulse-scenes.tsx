@@ -153,25 +153,30 @@ export function SeoScene({ sites }: SeoProps) {
   const frame = useCurrentFrame();
   const { fps, width: W, height: H } = useVideoConfig();
   const mid = W >= 600 && W < 900, narrow = W < 600;
-  const rows = sites.slice(0, mid ? 2 : 3);
+  // More sites than fit: flip through them, a page every 5 seconds; each page animates in again.
+  const per = mid ? 2 : 3, pages = Math.max(1, Math.ceil(sites.length / per)), PAGE = 150;
+  const page = pages > 1 ? Math.floor(frame / PAGE) % pages : 0;
+  const pf = pages > 1 ? frame % PAGE : frame;
+  const fade = pages > 1 ? 1 - ease(pf, PAGE - 12, PAGE) : 1;
+  const rows = sites.slice(page * per, page * per + per);
   const r = narrow ? 28 : 30;
   const color = (v: number) => (v >= 7 ? T.pos : v >= 4.5 ? HOT : NEG); // scores are out of 10
   return (
     <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
       <Backdrop frame={frame} W={W} H={H} dust={12} />
       <div style={{ position: "absolute", inset: narrow || mid ? "28px 28px" : "36px 44px", display: "flex", flexDirection: "column", gap: 14 }}>
-        <Eyebrow>Search visibility · SEO, GEO, AEO</Eyebrow>
+        <Eyebrow>Search visibility · SEO, GEO, AEO{pages > 1 ? ` · ${page + 1}/${pages}` : ""}</Eyebrow>
         <div style={{ display: "grid", gridTemplateColumns: narrow || mid ? "1fr" : `repeat(${rows.length}, 1fr)`, gap: 14 }}>
           {rows.map((s, i) => {
-            const p = spring({ frame: frame - 8 - i * 10, fps, config: { damping: 15 } });
+            const p = spring({ frame: pf - 8 - i * 10, fps, config: { damping: 15 } });
             return (
-              <div key={s.host} style={{ ...glass, padding: narrow ? "14px 16px" : "16px 18px", opacity: p, transform: `translateY(${(1 - p) * 20}px)` }}>
+              <div key={s.host} style={{ ...glass, padding: narrow ? "14px 16px" : "16px 18px", opacity: p * fade, transform: `translateY(${(1 - p) * 20}px)` }}>
                 <div style={{ display: mid ? "flex" : "block", alignItems: "center", gap: 16 }}>
                 <div style={{ fontSize: 17, fontWeight: 800, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flex: mid ? 1 : undefined, minWidth: 0 }}>{s.host}</div>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: mid ? 14 : 0, marginTop: mid ? 0 : 12 }}>
                   {RING.map((g, k) => {
                     const v = s[g.k];
-                    const fill = ease(frame, 20 + i * 10 + k * 6, 70 + i * 10 + k * 6);
+                    const fill = ease(pf, 20 + i * 10 + k * 6, 70 + i * 10 + k * 6);
                     const C = 2 * Math.PI * r;
                     return (
                       <div key={g.k} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
