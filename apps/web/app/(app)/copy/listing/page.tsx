@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LISTING_SOURCE_NAME, compareListings, listingRef, uniquePhotos, type ListingAdvice, type ListingComparison, type ListingFacts } from "@acezilla/models";
+import { LISTING_SOURCE_NAME, compareListings, listingRef, readListingFacts, uniquePhotos, type ListingAdvice, type ListingAnalysis, type ListingComparison, type ListingFacts, type ListingReading } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
 import { LiveFilter } from "@/components/app/live-filter";
 import { PendingSubmit } from "@/components/app/pending-submit";
@@ -8,14 +8,14 @@ import { loadMyListings, loadPickables, loadRead, queueRead, rankByTitle, readMy
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { int } from "@/lib/format";
-import { adviseListing, readListing } from "../actions";
+import { adviseListing, analyseListing, readListing } from "../actions";
 import { ReadStatus } from "../read-status";
 import { MinePicker } from "../mine-picker";
 
 export const metadata = { title: "Copy a best seller · acezilla" };
 export const dynamic = "force-dynamic";
 
-type SP = { offer?: string; mine?: string; kw?: string; q?: string; brief?: string; error?: string };
+type SP = { offer?: string; mine?: string; kw?: string; q?: string; brief?: string; read?: string; error?: string };
 const money = (v: number | null, c: string | null) => (v === null ? "—" : `${v.toLocaleString("pl-PL", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} ${c ?? "zł"}`);
 
 function Hidden({ sp, skip = [] }: { sp: SP; skip?: (keyof SP)[] }) {
@@ -36,6 +36,33 @@ function ListingCard({ l, who }: { l: ListingFacts; who: string }) {
       )}
       {l.description && <details><summary>Description · <span className="tabnum">{int(l.description.length)}</span> characters</summary><p className="cp-desc">{l.description}</p></details>}
     </div>
+  );
+}
+
+/** Their page on its own, counted: same table style as the comparison below. */
+function Counted({ r }: { r: ListingReading }) {
+  return (
+    <section className="card">
+      <div className="az-card-head"><h3>What their page has</h3><span className="muted">counted from the page: nothing here is guessed</span></div>
+      <table className="t cp-cmp">
+        <thead><tr><th style={{ textAlign: "left" }}>What</th><th>Their listing</th><th style={{ textAlign: "left" }}>What it means</th></tr></thead>
+        <tbody>{r.rows.map((x) => <tr key={x.id}><td style={{ textAlign: "left" }}>{x.label}</td><td className="num tabnum">{x.value}</td><td style={{ textAlign: "left" }} className="muted">{x.note ?? ""}</td></tr>)}</tbody>
+      </table>
+      {r.wordsIn.length > 0 && <p className="cp-chips"><b>Search words in their title:</b> {r.wordsIn.map((w) => <span key={w} className="tag">{w}</span>)}</p>}
+      {r.wordsOut.length > 0 && <p className="cp-chips"><b>Searched, but missing from their title:</b> {r.wordsOut.map((w) => <span key={w} className="tag">{w}</span>)}</p>}
+    </section>
+  );
+}
+
+function Analysis({ a }: { a: ListingAnalysis }) {
+  const block = (title: string, items: string[]) => items.length > 0 && <div className="cp-advice-block"><div className="az-card-head"><h4>{title}</h4></div><ul>{items.map((t, i) => <li key={i}>{t}</li>)}</ul></div>;
+  return (
+    <section className="card">
+      {block("Why it sells", a.whyItSells)}
+      {block("Where you could beat it", a.weakSpots)}
+      {a.buyerAngle && <div className="cp-advice-block"><h4>Who buys it</h4><p>{a.buyerAngle}</p></div>}
+      {a.keyWords.length > 0 && <div className="cp-advice-block"><div className="az-card-head"><h4>Search words it ranks on</h4><CopyButton text={a.keyWords.join(", ")} label="Copy all" /></div><p className="cp-chips">{a.keyWords.map((w) => <span key={w} className="tag">{w}</span>)}</p></div>}
+    </section>
   );
 }
 
@@ -106,7 +133,12 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
   let yours: ListingFacts | null = null;
   let yoursError: string | null = null;
   if (channel && myId) { try { yours = await readMyListing(admin, shopWs, channel, myId); yours.images = uniquePhotos(yours.images); } catch (e) { yoursError = e instanceof Error ? e.message : "Your listing could not be read"; } }
-  const cmp = theirs && yours ? compareListings(theirs.data, yours, await searchWords(supabase, current.id, kw), { titleMax: channel === "allegro" ? 75 : 120 }) : null;
+  const words = theirs ? await searchWords(supabase, current.id, kw) : [];
+  const counted = theirs ? readListingFacts(theirs.data, words, { titleMax: ref?.source === "allegro" ? 75 : 200 }) : null;
+  const readQ = supabase.from("copy_brief").select("id,ai,created_at").eq("workspace_id", current.id).eq("kind", "listing_read");
+  const { data: readRows } = ref && theirs ? await (sp.read ? readQ.eq("id", sp.read) : readQ.contains("subject", { theirs: key })).order("created_at", { ascending: false }).limit(1) : { data: null };
+  const analysis = readRows?.[0] ? { ai: readRows[0].ai as ListingAnalysis, at: readRows[0].created_at as string } : null;
+  const cmp = theirs && yours ? compareListings(theirs.data, yours, words, { titleMax: channel === "allegro" ? 75 : 120 }) : null;
 
   const briefQ = supabase.from("copy_brief").select("id,ai,created_at").eq("workspace_id", current.id).eq("kind", "listing");
   const { data: briefRows } = ref && sp.mine ? await (sp.brief ? briefQ.eq("id", sp.brief) : briefQ.contains("subject", { theirs: key, mine: sp.mine })).order("created_at", { ascending: false }).limit(1) : { data: null };
@@ -120,7 +152,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
       <header className="az-pagehead">
         <div>
           <h1 className="page">Copy a best seller</h1>
-          <p className="sub">Pick one best-selling listing and one of yours. acezilla reads theirs in full in your Chrome, sets the two side by side, and writes what to change in yours.</p>
+          <p className="sub">Pick one best-selling listing. acezilla reads it in full in your Chrome and shows what makes it sell. Then, if you want to go deeper, set it next to one of yours and get what to change.</p>
         </div>
       </header>
       {sp.error && <p className="card cp-error">{sp.error}</p>}
@@ -165,14 +197,25 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
           )}
         </Step>
 
-        <Step label="2 · Your listing" hint="Your Allegro offers and shop products, closest names first.">
+        <Step label="2 · Their product page" hint="Everything on their page, what we counted, and the AI's view of why it sells.">
+          {!theirs ? <p className="muted">{ref ? "Waiting for their listing to be read." : "Pick their listing first."}</p> : (
+            <>
+              <ListingCard l={theirs.data} who={`Best seller · ${LISTING_SOURCE_NAME[ref!.source]}`} />
+              {counted && <Counted r={counted} />}
+              <form action={analyseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={analysis ? "Analyse again" : "Why does it sell?"} pending="Analysing…" />{analysis && <small className="muted"> · analysed {new Date(analysis.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>
+              {analysis && <div id="cp-analysis" className="cp-anchor"><Analysis a={analysis.ai} /></div>}
+            </>
+          )}
+        </Step>
+
+        <Step label="3 · Go deeper: your listing" hint="Optional. Pick one of your Allegro offers or shop products to copy what works into it. Closest names first.">
           {!ref ? <p className="muted">Pick their listing first.</p> : !mineList.length ? <p className="muted">No Allegro offers or shop products yet. Connect Allegro or the WooCommerce plugin under <Link className="link" href="/connections">Connections</Link>.</p> : (
             <MinePicker list={mineList} chosen={sp.mine} href={mineHref} verb="Compare" />
           )}
           {yoursError && <p className="cp-error">Your listing could not be read: {yoursError}</p>}
         </Step>
 
-        <Step label="3 · Side by side" hint="Counted from both pages: nothing here is guessed.">
+        <Step label="4 · Side by side" hint="Counted from both pages: nothing here is guessed.">
           {!theirs || !yours ? <p className="muted">{!theirs ? "Waiting for their listing to be read." : "Choose your listing above."}</p> : (
             <>
               {cmp && <Comparison cmp={cmp} />}
@@ -181,7 +224,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
           )}
         </Step>
 
-        <Step label="4 · What to copy" hint="The AI writes your own version from the comparison: titles, description, parameters, photos.">
+        <Step label="5 · What to copy" hint="The AI writes your own version from the comparison: titles, description, parameters, photos.">
           {!cmp ? <p className="muted">Available once both listings are read.</p> : (
             <>
               <form action={adviseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={brief ? "Write new suggestions" : "Write suggestions"} pending="Writing suggestions…" />{brief && <small className="muted"> · last written {new Date(brief.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>

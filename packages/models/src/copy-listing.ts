@@ -146,6 +146,63 @@ export function compareListings(theirs: ListingFacts, yours: ListingFacts, words
   return { rows, missingWords, missingParams, score };
 }
 
+// ---------------- Their product page on its own (before any comparison) ----------------
+
+export interface ListingFactRow { id: string; label: string; value: string; note: string | null }
+export interface ListingReading { rows: ListingFactRow[]; wordsIn: string[]; wordsOut: string[] }
+
+/** What their page has, counted from the page itself: the first look before you compare it with yours. */
+export function readListingFacts(l: ListingFacts, words: string[], o: { titleMax?: number } = {}): ListingReading {
+  const titleMax = o.titleMax ?? ALLEGRO_TITLE_MAX;
+  const phrases = [...new Set(words.map((w) => w.trim().toLowerCase()).filter((w) => w.length >= 3))].slice(0, 30);
+  const wordsIn = phrases.filter((p) => hasPhrase(l.title, p));
+  const wordsOut = phrases.filter((p) => !wordsIn.includes(p));
+  const free = /darmow|bezpłatn|kostenlos|free|smart/i.test(l.delivery ?? "") || (l.badges ?? []).some((b) => /smart|prime/i.test(b));
+  const rows: ListingFactRow[] = [
+    { id: "title", label: "Title", value: `${l.title.length} chars`, note: l.title.length >= titleMax - 5 ? "Uses almost the whole title: every character works for search." : null },
+    { id: "words", label: "Search words in the title", value: `${wordsIn.length} of ${phrases.length}`, note: wordsIn.length ? `Has ${wordsIn.slice(0, 4).map((w) => `"${w}"`).join(", ")}.` : null },
+    { id: "photos", label: "Photos", value: String(l.images.length), note: l.images.length >= 8 ? "A full gallery: buyers see the product from every side." : l.images.length <= 3 ? "Few photos: an easy place to beat them." : null },
+    { id: "desc", label: "Description", value: `${l.description.length} chars · ${l.headings.length} headings · ${l.bullets.length} bullets`, note: l.bullets.length >= 5 ? "Short points that are quick to scan." : l.description.length < 400 ? "A thin description: room to answer buyers' questions better." : null },
+    { id: "params", label: "Parameters filled", value: String(l.params.length), note: l.params.length >= 10 ? "Shows up in many Allegro filters." : null },
+    { id: "price", label: "Price", value: n(l.price), note: null },
+    { id: "delivery", label: "Delivery", value: l.delivery ?? (free ? "free" : "—"), note: free ? "Free or Smart delivery." : null },
+  ];
+  if (l.reviews !== null) rows.push({ id: "reviews", label: "Reviews", value: `${n(l.reviews)}${l.rating ? ` · ${l.rating}/5` : ""}`, note: (l.reviews ?? 0) >= 100 ? "Social proof does much of the selling." : null });
+  if (l.sold !== null) rows.push({ id: "sold", label: "Sold", value: n(l.sold), note: null });
+  if ((l.badges ?? []).length) rows.push({ id: "badges", label: "Badges", value: (l.badges ?? []).join(", "), note: null });
+  return { rows, wordsIn, wordsOut };
+}
+
+export interface ListingAnalysis { whyItSells: string[]; weakSpots: string[]; buyerAngle: string; keyWords: string[] }
+
+export const LISTING_ANALYSIS_SYSTEM = `You look at ONE best-selling product listing for a small e-commerce seller (own WooCommerce shops plus Allegro), before they decide whether to sell the same product and how.
+You get the listing (title, price, delivery, photos count, parameters, description, bullet points, reviews, sold) and the app's counted facts.
+Write short and practical, in plain English (search words stay in the listing's language):
+- whyItSells: 3-5 reasons this listing converts, each tied to something visible in its data (no guessing about sales you were not given).
+- weakSpots: 2-4 places a new seller could beat it (missing photos, thin description, unanswered questions, price, delivery).
+- buyerAngle: one sentence: who buys this and what they care about most, judged from the listing.
+- keyWords: 5-10 search words and phrases the listing ranks on, from its title and parameters.
+Never invent numbers.
+${DATA_RULES}`;
+
+export const LISTING_ANALYSIS_SCHEMA = {
+  type: "object",
+  properties: { whyItSells: { type: "array", items: { type: "string" } }, weakSpots: { type: "array", items: { type: "string" } }, buyerAngle: { type: "string" }, keyWords: { type: "array", items: { type: "string" } } },
+  required: ["whyItSells", "weakSpots", "buyerAngle", "keyWords"],
+} as const;
+
+export function buildListingAnalysisPrompt(l: ListingFacts, facts: ListingReading, keyword: string): string {
+  return `${dataBlock("keyword", keyword)}\n${dataBlock("listing", { ...l, description: l.description.slice(0, 2500), images: l.images.length, bullets: l.bullets.slice(0, 15), params: l.params.slice(0, 30) })}\n${dataBlock("counted_facts", facts.rows)}\nAnalyse it.`;
+}
+
+export function parseListingAnalysis(raw: unknown): ListingAnalysis | null {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const ls = (v: unknown, k: number, max: number) => (Array.isArray(v) ? v.map((x) => cleanLine(x, max)).filter(Boolean).slice(0, k) : []);
+  const why = ls(o.whyItSells, 5, 300);
+  if (!why.length) return null;
+  return { whyItSells: why, weakSpots: ls(o.weakSpots, 4, 300), buyerAngle: cleanLine(o.buyerAngle, 300), keyWords: ls(o.keyWords, 10, 60) };
+}
+
 // ---------------- AI: what to copy ----------------
 
 export interface ListingAdvice { whyTheySell: string[]; titles: string[]; descriptionOutline: string[]; paramsToFill: string[]; photos: string[]; priceDelivery: string }

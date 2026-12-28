@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import type { JsonSchema } from "@acezilla/llm";
 import {
-  AD_ADVICE_SCHEMA, AD_ADVICE_SYSTEM, LISTING_ADVICE_SCHEMA, LISTING_ADVICE_SYSTEM, adBreakdown, adRef, buildAdAdvicePrompt, buildListingAdvicePrompt,
+  AD_ADVICE_SCHEMA, AD_ADVICE_SYSTEM, LISTING_ADVICE_SCHEMA, LISTING_ADVICE_SYSTEM, LISTING_ANALYSIS_SCHEMA, LISTING_ANALYSIS_SYSTEM, buildListingAnalysisPrompt, parseListingAnalysis, readListingFacts, adBreakdown, adRef, buildAdAdvicePrompt, buildListingAdvicePrompt,
   compareListings, listingRef, parseAdAdvice, parseListingAdvice, type AdFacts, type LandingFacts, type ListingFacts,
 } from "@acezilla/models";
 import { AI_LIMITS, friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
@@ -62,6 +62,30 @@ export async function readLanding(form: FormData) {
 const mine = (form: FormData) => { const [channel, id] = String(form.get("mine") ?? "").split(":"); return channel && id ? { channel, id } : null; };
 
 /** Compares the two listings and has the AI write what to copy. Saved as a brief; nothing is changed on Allegro or the shop. */
+/** The AI's look at their product page on its own: why it sells, where a new seller could beat it. Saved as a brief. */
+export async function analyseListing(form: FormData) {
+  let id = "";
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const ref = listingRef(String(form.get("offer") ?? ""));
+    if (!ref) back("/copy/listing", form, { error: "Pick their listing first." });
+    const theirs = await loadRead<ListingFacts>(admin, workspace.id, ref.source, ref.id);
+    if (!theirs) back("/copy/listing", form, { error: "Their listing has not been read yet. Keep Chrome open; the scanner reads it." });
+    const kw = String(form.get("kw") ?? "") || null;
+    const facts = readListingFacts(theirs.data, await searchWords(admin, workspace.id, kw), { titleMax: ref.source === "allegro" ? 75 : 200 });
+    if (!(await takeAiQuota(workspace.id, "copy"))) back("/copy/listing", form, { error: `You have used today's ${AI_LIMITS.copy} Copy suggestions for this workspace. It resets tomorrow.` });
+    const ai = await getLlm(await marketFor(admin, workspace.id)).generateJson({ system: LISTING_ANALYSIS_SYSTEM, user: buildListingAnalysisPrompt(theirs.data, facts, kw ?? theirs.data.title), schema: LISTING_ANALYSIS_SCHEMA as unknown as JsonSchema, maxOutputTokens: 1500, temperature: 0.3, validate: parseListingAnalysis });
+    const { data, error } = await admin.from("copy_brief").insert({ workspace_id: workspace.id, kind: "listing_read", subject: { theirs: `${ref.source}:${ref.id}` }, facts, ai }).select("id").single();
+    if (error || !data) throw new Error("Could not save the analysis");
+    id = data.id as string;
+  } catch (e) {
+    rethrow(e);
+    back("/copy/listing", form, { error: e instanceof Error && !("kind" in e) ? e.message.slice(0, 200) : friendlyAiError(e) });
+  }
+  back("/copy/listing", form, { read: id }, "#cp-analysis");
+}
+
 export async function adviseListing(form: FormData) {
   let id = "";
   try {

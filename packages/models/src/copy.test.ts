@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanListing, compareListings, hasPhrase, listingRef, parseListingAdvice, photoKey, uniquePhotos, type ListingFacts } from "./copy-listing";
+import { cleanListing, compareListings, hasPhrase, listingRef, parseListingAdvice, parseListingAnalysis, photoKey, readListingFacts, uniquePhotos, type ListingFacts } from "./copy-listing";
 import { adBreakdown, adRef, cleanAd, cleanLanding, parseLibraryDate } from "./copy-ad";
 
 const L = (p: Partial<ListingFacts>): ListingFacts => ({ title: "", price: null, currency: null, images: [], description: "", headings: [], bullets: [], params: [], url: null, delivery: null, rating: null, reviews: null, sold: null, ...p });
@@ -90,4 +90,16 @@ test("the same photo in several sizes counts once, at full size", () => {
     [`${a}.jpg`, "https://m.media-amazon.com/images/I/61Zz9.jpg"]);
   assert.equal(photoKey("https://a.allegroimg.com/s512/1162a5/abc123"), photoKey("https://a.allegroimg.com/original/1162a5/abc123"));
   assert.equal(photoKey("https://ae01.alicdn.com/kf/Sabc.jpg_640x640.jpg_.webp"), photoKey("https://ae01.alicdn.com/kf/Sabc.jpg"));
+});
+
+test("their product page on its own: counted facts and the search words in and missing from the title", () => {
+  const r = readListingFacts(L({ title: "Wentylator sufitowy LED z pilotem", images: ["a", "b"], description: "x".repeat(200), price: 349, reviews: 150, rating: 4.8 }), ["wentylator sufitowy", "z oświetleniem", "pilot"]);
+  assert.deepEqual(r.wordsIn, ["wentylator sufitowy", "pilot"]);
+  assert.deepEqual(r.wordsOut, ["z oświetleniem"]);
+  assert.equal(r.rows.find((x) => x.id === "words")?.value, "2 of 3");
+  assert.match(r.rows.find((x) => x.id === "photos")?.note ?? "", /Few photos/);
+  assert.equal(r.rows.find((x) => x.id === "reviews")?.value, "150 · 4.8/5");
+  assert.equal(r.rows.some((x) => x.id === "sold"), false);
+  assert.equal(parseListingAnalysis({ whyItSells: [], weakSpots: ["x"] }), null);
+  assert.deepEqual(parseListingAnalysis({ whyItSells: [" 12 photos "], weakSpots: ["thin text"], buyerAngle: "Home owners", keyWords: ["led"] }), { whyItSells: ["12 photos"], weakSpots: ["thin text"], buyerAngle: "Home owners", keyWords: ["led"] });
 });
