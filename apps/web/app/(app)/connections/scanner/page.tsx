@@ -18,7 +18,7 @@ export default async function ScannerPage() {
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return <Card>Create a workspace first.</Card>;
   const [{ data: requests }, { data: snaps }, { data: statusRows }] = await Promise.all([
-    supabase.from("scan_request").select("id,keyword,marketplace,status,error,created_at,completed_at").eq("workspace_id", current.id).order("created_at", { ascending: false }).limit(40),
+    supabase.from("scan_request").select("id,keyword,marketplace,status,error,created_at,completed_at,geo").eq("workspace_id", current.id).order("created_at", { ascending: false }).limit(40),
     supabase.from("market_snapshot").select("keyword,marketplace,week,scanned_at,offer_total,cards,median_price,sponsored_share,offers").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(12),
     supabase.from("scan_request").select("status").eq("workspace_id", current.id).limit(5000),
   ]);
@@ -30,7 +30,8 @@ export default async function ScannerPage() {
   const { data: allSnaps } = await supabase.from("market_snapshot").select("keyword,marketplace,scanned_at").eq("workspace_id", current.id).order("scanned_at", { ascending: false }).limit(3000);
   const past = new Map<string, { keyword: string; marketplace: string; n: number; last: string }>();
   for (const r of allSnaps ?? []) { const key = `${r.marketplace}|${String(r.keyword).toLowerCase()}`; const p = past.get(key); if (p) p.n++; else past.set(key, { keyword: r.keyword as string, marketplace: r.marketplace as string, n: 1, last: r.scanned_at as string }); }
-  const MK: Record<string, string> = { allegro: "Allegro", amazon: current.country === "DE" ? "Amazon.de" : "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", bing_ads: "Bing ads", ceneo: "Ceneo", forums: "Forums" };
+  const MK: Record<string, string> = { allegro: "Allegro", amazon: current.country === "DE" ? "Amazon.de" : "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", bing_ads: "Bing ads", ceneo: "Ceneo", forums: "Forums", google_trends: "Google Trends", listing: "Listing page", ad_detail: "Ad details", landing: "Landing page" };
+  const GEO: Record<string, string> = { US: " · US", DE: " · Germany", PL: " · Poland" };
   const hasToken = (live ?? []).length > 0;
   const lastSeen = (live ?? [])[0]?.last_used_at as string | null | undefined;
   const label: Record<string, string> = { pending: "Waiting", claimed: "Running", done: "Done", failed: "Failed" };
@@ -85,7 +86,7 @@ export default async function ScannerPage() {
       <div className="panel">
         <div className="az-card-head"><h3>Requests <span className="muted tabnum">({int(waitingN)} waiting · {int(finishedN)} finished)</span></h3><ClearRequests waiting={waitingN} finished={finishedN} /></div>
         {queue.length === 0 ? <span className="muted">Nothing queued.</span> : queue.map((r) => (
-          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{MK[r.marketplace as string] ?? "Allegro"}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span><RequestActions id={r.id as string} status={r.status as string} /></span></div>
+          <div key={r.id as string} className="rowline"><span><b>{r.keyword as string}</b> <span className="tag">{MK[r.marketplace as string] ?? (r.marketplace as string)}{r.geo ? `${GEO[r.geo as string] ?? ""} (Coming from abroad)` : ""}</span> <span className="muted">· {ago(r.created_at as string)}</span></span><span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}><span className={`status ${r.status === "done" ? "applied" : r.status === "failed" ? "rejected" : ""}`}>{label[r.status as string]}{r.error ? `: ${r.error}` : ""}</span><RequestActions id={r.id as string} status={r.status as string} /></span></div>
         ))}
       </div>
       {past.size > 0 && (

@@ -86,10 +86,10 @@ export async function queueAbroad(admin: SupabaseClient, ws: string, force = fal
       const phrase = twins.get(`${k}|${g}`);
       if (phrase && !fresh.has(`${k}|${g}`) && !busy.has(`${k}|${g}`)) rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", search_term: phrase, geo: g });
     }
-    // Poland needs its own five years too; a niche keyword gets a research entry so the Polish series has a home.
-    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|PL`)) {
-      if (!plSeries.has(k)) await admin.from("keyword_check").upsert({ workspace_id: ws, keyword: k, demand: {} }, { onConflict: "workspace_id,keyword", ignoreDuplicates: true });
-      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends" });
+    // Poland needs its own five years too. A keyword you researched refreshes its Market research entry (geo null); any
+    // other keyword (niche list) is read with geo PL and kept in abroad_trend only, so it never appears in Market research.
+    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|PL`) && !fresh.has(`${k}|PL`)) {
+      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", ...(plSeries.has(k) ? {} : { search_term: k, geo: "PL" }) });
     }
   }
   const batch = rows.slice(0, 75);
@@ -128,7 +128,9 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
   ]);
   const twins = new Map((twinRows ?? []).map((t) => [`${t.keyword}|${t.geo}`, { phrase: String(t.phrase), source: String(t.source) }]));
   const pl = new Map((checks ?? []).map((c) => [String(c.keyword), (((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? [])]));
-  const abroad = new Map((reads ?? []).map((r) => [`${r.keyword}|${r.geo}`, { phrase: String(r.phrase), trend: (r.trend as Weekly) ?? [], rising: (r.rising as { query: string; value: number | null; breakout: boolean }[]) ?? [] }]));
+  // Polish series: your Market research entry first, else the PL read kept for this page only.
+  for (const r of reads ?? []) if (r.geo === "PL" && !(pl.get(String(r.keyword))?.length)) pl.set(String(r.keyword), (r.trend as Weekly) ?? []);
+  const abroad = new Map((reads ?? []).filter((r) => r.geo !== "PL").map((r) => [`${r.keyword}|${r.geo}`, { phrase: String(r.phrase), trend: (r.trend as Weekly) ?? [], rising: (r.rising as { query: string; value: number | null; breakout: boolean }[]) ?? [] }]));
   const allegro = new Map<string, { offers: number | null; sponsored: number | null; at: string | null }>();
   for (const s of snaps ?? []) { const k = String(s.keyword).toLowerCase(); if (!allegro.has(k)) allegro.set(k, { offers: s.offer_total as number | null, sponsored: s.sponsored_share as number | null, at: s.scanned_at as string }); }
 

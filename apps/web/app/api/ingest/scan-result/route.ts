@@ -91,10 +91,11 @@ export async function POST(req: Request) {
     const series = [...parseTrendsWeekly({ default: { timelineData: rows } })].filter(([, v]) => v >= 0 && v <= 100).sort(([x], [y]) => x.localeCompare(y));
     const now = new Date().toISOString();
     const asked = typeof request.search_term === "string" && request.search_term ? request.search_term : null;
-    if (request.geo === "DE" || request.geo === "US") {
-      // Coming from abroad: the lead market's series for the twin phrase of a Polish keyword (keyword = the Polish keyword).
-      const geo = request.geo as "DE" | "US";
-      const { data: twin } = await admin.from("keyword_twin").select("phrase").eq("workspace_id", ws).eq("keyword", request.keyword).eq("geo", geo).maybeSingle();
+    if (request.geo === "DE" || request.geo === "US" || request.geo === "PL") {
+      // Coming from abroad: the lead market's series for the twin phrase of a Polish keyword (keyword = the Polish keyword),
+      // or (geo PL) Poland's series for a niche keyword that has no Market research entry; neither touches keyword_check.
+      const geo = request.geo as "DE" | "US" | "PL";
+      const { data: twin } = geo === "PL" ? { data: null } : await admin.from("keyword_twin").select("phrase").eq("workspace_id", ws).eq("keyword", request.keyword).eq("geo", geo).maybeSingle();
       const first = String(twin?.phrase ?? asked ?? request.keyword);
       const rising = (Array.isArray(body.rising) ? body.rising : []).slice(0, 25)
         .map((r: { query?: unknown; value?: unknown; breakout?: unknown }) => ({ query: String(r?.query ?? "").slice(0, 80), value: typeof r?.value === "number" ? r.value : null, breakout: r?.breakout === true }))
@@ -108,7 +109,7 @@ export async function POST(req: Request) {
           await admin.from("scan_request").insert({ workspace_id: ws, category_id: null, keyword: request.keyword, marketplace: "google_trends", search_term: next, geo });
           return NextResponse.json({ ok: true });
         }
-        await admin.from("scan_request").update({ status: "failed", error: `Too few Google searches in ${geo === "US" ? "the US" : "Germany"} for ${[first, ...chain].map((t) => `"${t}"`).join(", ")}`.slice(0, 200), completed_at: now }).eq("id", request.id);
+        await admin.from("scan_request").update({ status: "failed", error: `Too few Google searches in ${geo === "US" ? "the US" : geo === "PL" ? "Poland" : "Germany"} for ${[first, ...chain].map((t) => `"${t}"`).join(", ")}`.slice(0, 200), completed_at: now }).eq("id", request.id);
         return NextResponse.json({ ok: true });
       }
       await admin.from("abroad_trend").upsert({ workspace_id: ws, keyword: request.keyword, geo, phrase: asked ?? first, trend: series, rising, read_at: now }, { onConflict: "workspace_id,keyword,geo" });
