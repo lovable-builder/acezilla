@@ -55,9 +55,9 @@ test("rising there, quiet here, then on its way, then already here", () => {
   const lead = series({ riseFrom: 230, seed: 3 });
   assert.equal(readLead("US", lead, series({ seed: 5 })).cls, "rising_there_quiet_here");
   assert.equal(readLead("US", lead, Array.from({ length: 260 }, (_, i) => [week(i), 0] as [string, number])).cls, "rising_there_quiet_here");
-  assert.equal(readLead("DE", lead, series({ riseFrom: 236, seed: 5 })).cls, "on_its_way");
-  assert.equal(readLead("DE", lead, series({ riseFrom: 222, seed: 5 })).cls, "already_here");
-  assert.equal(readLead("DE", series({ seed: 9 }), series({ seed: 5 })).cls, "no_signal");
+  assert.equal(readLead("GB", lead, series({ riseFrom: 236, seed: 5 })).cls, "on_its_way");
+  assert.equal(readLead("GB", lead, series({ riseFrom: 222, seed: 5 })).cls, "already_here");
+  assert.equal(readLead("GB", series({ seed: 9 }), series({ seed: 5 })).cls, "no_signal");
   assert.ok(tooFewSearches([[week(0), 1]]));
 });
 
@@ -72,8 +72,8 @@ test("arrival = start abroad + delay; past dates are due now", () => {
 });
 
 test("twin phrases are matched back to the asked keywords, cleaned, unknown ones dropped", () => {
-  const out = parseTwins({ twins: [{ keyword: "Podświetlenie TV", de: "TV Hintergrundbeleuchtung", us: "\"tv backlight\"" }, { keyword: "nieznane", de: "x y", us: "z" }] }, ["podświetlenie tv"]);
-  assert.deepEqual(out, [{ keyword: "podświetlenie tv", de: "tv hintergrundbeleuchtung", us: "tv backlight" }]);
+  const out = parseTwins({ twins: [{ keyword: "Podświetlenie TV", uk: "Telly Backlight", us: "\"tv backlight\"" }, { keyword: "nieznane", uk: "x y", us: "z" }] }, ["podświetlenie tv"]);
+  assert.deepEqual(out, [{ keyword: "podświetlenie tv", uk: "telly backlight", us: "tv backlight" }]);
   assert.equal(parsePolish({ polish: "-" }), null);
   assert.equal(parsePolish({ polish: "Lampa Księżyc 3D" }), "lampa księżyc 3d");
 });

@@ -139,8 +139,9 @@ function waitForLoad(tabId) {
 const MARKET = {
   PL: { google: 'www.google.pl', hl: 'pl', amazon: 'www.amazon.pl', ali: 'pl.aliexpress.com', forums: ['elektroda.pl', 'wykop.pl', 'reddit.com'] },
   DE: { google: 'www.google.de', hl: 'de', amazon: 'www.amazon.de', ali: 'de.aliexpress.com', forums: ['gutefrage.net', 'computerbase.de', 'reddit.com'] },
-  // Only Google Trends is ever asked for the US (a lead market for "Coming from abroad"); acezilla never sends other US jobs.
+  // Only Google Trends is ever asked for the US and the UK (a lead market for "Coming from abroad"); acezilla never sends other US jobs.
   US: { google: 'www.google.com', hl: 'en', amazon: 'www.amazon.com', ali: 'www.aliexpress.com', forums: ['reddit.com'] },
+  GB: { google: 'www.google.co.uk', hl: 'en-GB', amazon: 'www.amazon.co.uk', ali: 'www.aliexpress.com', forums: ['reddit.com'] },
 }
 
 async function scan(keyword, marketplace, competitor = false, country = 'PL', related = false) {

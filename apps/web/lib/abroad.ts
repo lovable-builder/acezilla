@@ -12,13 +12,13 @@ import { marketFor } from "@/lib/market";
 import { ensureCategories, seedNiches } from "@/lib/trends";
 
 /**
- * Coming from abroad: Polish keywords (tracked ones and the niche keywords), the phrase shoppers in Germany and the US
+ * Coming from abroad: Polish keywords (tracked ones and the niche keywords), the phrase shoppers in the US and the UK
  * use for the same product, five years of Google Trends there (read by the Chrome scanner), and the comparison with Poland.
  * Read-only towards every platform: it only reads Google Trends and acezilla's own scans.
  */
 
-export const LEAD_GEOS: LeadGeo[] = ["US", "DE"];
-export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", DE: "Germany" };
+export const LEAD_GEOS: LeadGeo[] = ["US", "GB"];
+export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", GB: "the UK" };
 const MAX_KEYWORDS = 25;
 const FRESH_DAYS = 7;
 
@@ -31,23 +31,11 @@ export async function abroadKeywords(db: SupabaseClient, ws: string): Promise<st
   return [...new Set(all)].slice(0, MAX_KEYWORDS);
 }
 
-/** The DE phrase for a niche keyword: the same position in the German starter list (niche keywords line up one to one). */
-function nicheGerman(keyword: string): string | null {
-  const pl = seedNiches("PL"); const de = seedNiches("DE");
-  for (let i = 0; i < pl.length; i++) {
-    const j = pl[i]!.keywords.indexOf(keyword);
-    const d = j >= 0 ? de[i]?.keywords[j] : undefined;
-    if (d && d !== keyword) return d;
-  }
-  return null;
-}
-
-/** Twin phrases for these keywords: saved ones (your edits win), niche list for Germany, the AI for the rest (one call). */
+/** Twin phrases for these keywords: saved ones (your edits win), the AI for the rest (one call). Germany is a full market of its own, not a lead market here. */
 export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: string[]): Promise<Map<string, string>> {
   const { data } = await admin.from("keyword_twin").select("keyword,geo,phrase").eq("workspace_id", ws).in("keyword", keywords);
   const twins = new Map((data ?? []).map((t) => [`${t.keyword}|${t.geo}`, String(t.phrase)]));
   const rows: { workspace_id: string; keyword: string; geo: LeadGeo; phrase: string; source: "niche" | "ai" }[] = [];
-  for (const k of keywords) { const de = nicheGerman(k); if (de && !twins.has(`${k}|DE`)) { twins.set(`${k}|DE`, de); rows.push({ workspace_id: ws, keyword: k, geo: "DE", phrase: de, source: "niche" }); } }
   const missing = keywords.filter((k) => LEAD_GEOS.some((g) => !twins.has(`${k}|${g}`)));
   if (missing.length && (await takeAiQuota(ws, "abroad"))) {
     try {
@@ -55,7 +43,7 @@ export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: s
       for (const t of out) for (const g of LEAD_GEOS) {
         const key = `${t.keyword}|${g}`;
         if (twins.has(key)) continue;
-        const phrase = g === "DE" ? t.de : t.us;
+        const phrase = g === "GB" ? t.uk : t.us;
         twins.set(key, phrase); rows.push({ workspace_id: ws, keyword: t.keyword, geo: g, phrase, source: "ai" });
       }
     } catch (e) { console.warn(`[abroad] twin phrases skipped for ${ws}: ${e instanceof Error ? e.message : String(e)}`); }
@@ -65,7 +53,7 @@ export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: s
 }
 
 /**
- * Queues the Chrome scanner's Google Trends reads: each keyword in the US and Germany (its twin phrase), and in Poland when
+ * Queues the Chrome scanner's Google Trends reads: each keyword in the US and the UK (its twin phrase), and in Poland when
  * acezilla has no Polish series yet. Skips reads younger than a week (unless forced) and ones already waiting.
  */
 export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number }> {

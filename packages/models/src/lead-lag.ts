@@ -1,7 +1,7 @@
 import { DATA_RULES, cleanLine, dataBlock } from "./ai";
 
 /**
- * Coming from abroad: is a product rising in a lead market (Germany, the US) while Poland is still quiet, and how many weeks
+ * Coming from abroad: is a product rising in a lead market (the US, the UK) while Poland is still quiet, and how many weeks
  * does Poland usually lag behind? Inputs are weekly Google Trends series ([week start "YYYY-MM-DD", 0-100], oldest first).
  *
  * Everything is compared year on year (the last 12 weeks against the same 12 weeks a year earlier), so a Christmas or
@@ -10,7 +10,7 @@ import { DATA_RULES, cleanLine, dataBlock } from "./ai";
  */
 
 export type Weekly = [string, number][];
-export type LeadGeo = "DE" | "US";
+export type LeadGeo = "US" | "GB";
 export type AbroadClass = "rising_there_quiet_here" | "on_its_way" | "already_here" | "no_signal";
 
 const DAY = 86400000;
@@ -165,7 +165,7 @@ export function abroadScore(r: LeadReading, allegroOffers: number | null): numbe
 // ---------------- Twin phrases: the same product as shoppers abroad search for it ----------------
 
 
-export const TWIN_SYSTEM = `You translate Polish product search keywords into what a shopper would type into Google for the SAME product in Germany (German) and in the United States (US English).
+export const TWIN_SYSTEM = `You translate Polish product search keywords into what a shopper would type into Google for the SAME product in the United Kingdom (British English) and in the United States (US English). Use the word each country really uses when it differs (UK "fairy lights", "telly", "torch"; US "string lights", "TV", "flashlight").
 Give the most common everyday search phrase, 1-4 words, lower case, no brands, no quotes. Keep model-like words (RGB, LED, TV) as shoppers write them.
 Return one item per input keyword, with the keyword copied exactly.
 ${DATA_RULES}`;
@@ -173,27 +173,27 @@ ${DATA_RULES}`;
 const S = { type: "string" as const };
 export const TWIN_SCHEMA = {
   type: "object",
-  properties: { twins: { type: "array", items: { type: "object", properties: { keyword: S, de: S, us: S }, required: ["keyword", "de", "us"] } } },
+  properties: { twins: { type: "array", items: { type: "object", properties: { keyword: S, uk: S, us: S }, required: ["keyword", "uk", "us"] } } },
   required: ["twins"],
 } as const;
 
-export const buildTwinPrompt = (keywords: string[]) => `${dataBlock("polish_keywords", keywords)}\nGive the German and US search phrase for each.`;
+export const buildTwinPrompt = (keywords: string[]) => `${dataBlock("polish_keywords", keywords)}\nGive the UK and US search phrase for each.`;
 
 const phrase = (v: unknown) => cleanLine(v, 80).toLowerCase().replace(/["„”]/g, "").trim();
-export function parseTwins(raw: unknown, keywords: string[]): { keyword: string; de: string; us: string }[] | null {
+export function parseTwins(raw: unknown, keywords: string[]): { keyword: string; uk: string; us: string }[] | null {
   const items = ((raw ?? {}) as { twins?: unknown }).twins;
   if (!Array.isArray(items)) return null;
   const want = new Map(keywords.map((k) => [k.toLowerCase(), k]));
   const out = items.flatMap((i) => {
     const o = (i ?? {}) as Record<string, unknown>;
     const k = want.get(cleanLine(o.keyword, 80).toLowerCase());
-    const de = phrase(o.de); const us = phrase(o.us);
-    return k && de.length >= 2 && us.length >= 2 ? [{ keyword: k, de, us }] : [];
+    const uk = phrase(o.uk); const us = phrase(o.us);
+    return k && uk.length >= 2 && us.length >= 2 ? [{ keyword: k, uk, us }] : [];
   });
   return out.length ? out : null;
 }
 
-export const TO_POLISH_SYSTEM = `You turn a search phrase that is rising in Germany or the United States into what a shopper in Poland would type on Google or Allegro for the same product.
+export const TO_POLISH_SYSTEM = `You turn a search phrase that is rising in the United Kingdom or the United States into what a shopper in Poland would type on Google or Allegro for the same product.
 Answer with the Polish phrase only (1-5 words, lower case, no brands unless the phrase is only a brand). If it is not a product (a person, a film, news), answer "-".
 ${DATA_RULES}`;
 export const TO_POLISH_SCHEMA = { type: "object", properties: { polish: S }, required: ["polish"] } as const;

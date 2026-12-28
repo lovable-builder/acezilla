@@ -12,14 +12,14 @@ import { editTwin, readAbroadNow, researchIdea } from "./actions";
 export const metadata = { title: "Coming from abroad · acezilla" };
 export const dynamic = "force-dynamic";
 
-const FLAG: Record<LeadGeo | "PL", string> = { US: "🇺🇸", DE: "🇩🇪", PL: "🇵🇱" };
-const COLOR: Record<LeadGeo | "PL", string> = { PL: "var(--accent)", US: "var(--warn)", DE: "var(--go)" };
+const FLAG: Record<LeadGeo | "PL", string> = { US: "🇺🇸", GB: "🇬🇧", PL: "🇵🇱" };
+const COLOR: Record<LeadGeo | "PL", string> = { PL: "var(--accent)", US: "var(--warn)", GB: "var(--go)" };
 const pct = (v: number | null) => (v === null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(Math.round(v * 100))}%`);
 const day = (w: string) => new Date(`${w}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 /** The last three years: enough to see last year's season and this year's rise without squashing the lines. */
 const recent = (s: [string, number][]) => s.slice(-156);
 /** Google in the country the phrase is searched in, so you see the product shoppers there mean (photos for a quick look). */
-const HOST: Record<LeadGeo | "PL", { host: string; hl: string }> = { US: { host: "www.google.com", hl: "en" }, DE: { host: "www.google.de", hl: "de" }, PL: { host: "www.google.pl", hl: "pl" } };
+const HOST: Record<LeadGeo | "PL", { host: string; hl: string }> = { US: { host: "www.google.com", hl: "en" }, GB: { host: "www.google.co.uk", hl: "en-GB" }, PL: { host: "www.google.pl", hl: "pl" } };
 const google = (q: string, geo: LeadGeo | "PL", photos = false) => `https://${HOST[geo].host}/search?q=${encodeURIComponent(q)}&hl=${HOST[geo].hl}&gl=${geo.toLowerCase()}${photos ? "&udm=2" : ""}`;
 function G({ q, geo, bold = false }: { q: string; geo: LeadGeo | "PL"; bold?: boolean }) {
   return (
@@ -80,7 +80,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
     <header className="az-pagehead">
       <div>
         <h1 className="page">Coming from abroad</h1>
-        <p className="sub">Products rising in the US and Germany while Poland is still quiet. Trends there usually reach Poland weeks to months later: this is the time to stock up, list and collect reviews.</p>
+        <p className="sub">Products rising in the US and the UK while Poland is still quiet. Trends there usually reach Poland weeks to months later: this is the time to stock up, list and collect reviews.</p>
       </div>
     </header>
   );
@@ -100,11 +100,11 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
       {sp.note && <p className="card ab-note">{sp.note}</p>}
       <section className="card ab-status">
         <div>
-          <b className="tabnum">{v.keywords.length}</b> Polish keywords watched in 🇺🇸 the US and 🇩🇪 Germany · last read {v.lastRead ? ago(v.lastRead) : "never"}
+          <b className="tabnum">{v.keywords.length}</b> Polish keywords watched in 🇺🇸 the US and 🇬🇧 the UK · last read {v.lastRead ? ago(v.lastRead) : "never"}
           {v.waiting > 0 && <> · <b className="tabnum">{v.waiting}</b> reads waiting in the Chrome scanner</>}
           <br /><small className="muted">
             {LEAD_GEOS.map((g) => `${FLAG[g]} ${v.usual[g] ? `Poland usually ${v.usual[g]!.weeks} weeks behind ${GEO_NAME[g]} (from ${v.usual[g]!.from} products)` : `delay behind ${GEO_NAME[g]} not learned yet`}`).join(" · ")}.
-            {" "}Read weekly. Needs the scanner 0.11.0 or newer.
+            {" "}Read weekly. Needs the scanner 0.11.3 or newer.
           </small>
         </div>
         <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn btn-sm" /></form>
@@ -128,7 +128,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
           ) : <p className="muted">—</p>}
           {unread.length > 0 && <p className="muted">Not read yet: {unread.join(", ")}.</p>}
         </Step>
-        <Step label="4 · New from abroad" hint="Searches that started rising in the US and Germany around your products and that you do not watch yet. Research one to see if Poland has it.">
+        <Step label="4 · New from abroad" hint="Searches that started rising in the US and the UK around your products and that you do not watch yet. Research one to see if Poland has it.">
           {v.ideas.length ? (
             <ul className="ab-ideas">{v.ideas.map((i) => (
               <li key={`${i.geo}|${i.query}`}>

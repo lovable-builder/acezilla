@@ -10,7 +10,7 @@ import { checkKeyword, toPolishKeyword } from "../explore/actions";
 const rethrow = (e: unknown) => { if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e; };
 function back(q: Record<string, string>): never { return redirect(`/trends/abroad?${new URLSearchParams(q)}`); }
 
-/** Asks the Chrome scanner to read Google Trends in the US and Germany (and Poland where missing) for the watched keywords now. */
+/** Asks the Chrome scanner to read Google Trends in the US and the UK (and Poland where missing) for the watched keywords now. */
 export async function readAbroadNow() {
   let msg = "";
   try {
