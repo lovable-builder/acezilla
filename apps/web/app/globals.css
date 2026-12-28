@@ -1390,6 +1390,10 @@ html:not([data-theme="dark"]) .sc-stage {
 .cp-filter { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
 .cp-filter input, .cp-filter select { max-width: 320px; }
 .cp-picklist td { vertical-align: middle; }
+.cp-picklist tr[hidden] { display: none; }
+.cp-picklist[id] { display: block; max-height: 560px; overflow-y: auto; }
+.cp-picklist[id] thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.cp-picklist tr.cp-chosen td { background: var(--accent-soft); }
 .cp-mini { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: var(--surface2); }
 .cp-side { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
 @media (min-width: 1000px) { .cp-side { grid-template-columns: 1fr 1fr; } }

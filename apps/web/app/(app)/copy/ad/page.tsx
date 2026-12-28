@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AD_SOURCE_NAME, adBreakdown, adRef, type AdAdvice, type AdFacts, type LandingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
+import { LiveFilter } from "@/components/app/live-filter";
 import { CopyButton } from "@/components/seo/copy-button";
 import { bingAdFacts, loadMyListings, loadPickables, loadRead, queueRead, readState, type ReadState } from "@/lib/copy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,12 +9,12 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { int } from "@/lib/format";
 import { adviseAd, readAd, readLanding } from "../actions";
 import { ReadStatus } from "../read-status";
+import { MinePicker } from "../mine-picker";
 
 export const metadata = { title: "Copy an ad strategy · acezilla" };
 export const dynamic = "force-dynamic";
 
 type SP = { ad?: string; mine?: string; kw?: string; q?: string; p?: string; brief?: string; error?: string };
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function Hidden({ sp, skip = [] }: { sp: SP; skip?: (keyof SP)[] }) {
@@ -88,10 +89,8 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
   const { data: briefRows } = ref && sp.mine ? await (sp.brief ? briefQ.eq("id", sp.brief) : briefQ.contains("subject", { theirs: key, mine: sp.mine })).order("created_at", { ascending: false }).limit(1) : { data: null };
   const brief = briefRows?.[0] ? { ai: briefRows[0].ai as AdAdvice, at: briefRows[0].created_at as string } : null;
 
-  const words = fold(sp.q ?? "").split(/\s+/).filter((w) => w.length >= 2);
-  const platform = sp.p === "meta_ad" || sp.p === "tiktok_ad" || sp.p === "bing_ad" ? sp.p : null;
-  const choices = ads.filter((a) => (!platform || a.source === platform) && (!words.length || words.every((w) => fold(`${a.advertiser} ${a.text ?? ""} ${a.keyword}`).includes(w))))
-    .sort((x, y) => (y.days ?? -1) - (x.days ?? -1)).slice(0, 40);
+  const choices = [...ads].sort((x, y) => (y.days ?? -1) - (x.days ?? -1)).slice(0, 1000);
+  const mineHref = (v: string) => `/copy/ad?${new URLSearchParams({ ...(sp.ad ? { ad: sp.ad } : {}), ...(sp.kw ? { kw: sp.kw } : {}), mine: v })}`;
 
   return (
     <>
@@ -119,15 +118,12 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
                 <input name="ad" placeholder="https://www.facebook.com/ads/library/?id=… or a TikTok / Bing ad library address" aria-label="Ad address" maxLength={600} />
                 <button className="btn" type="submit">Use this ad</button>
               </form>
-              <form method="get" action="/copy/ad" className="cp-filter">
-                <select name="p" defaultValue={platform ?? ""} aria-label="Platform" className="field"><option value="">All platforms</option><option value="meta_ad">Meta</option><option value="tiktok_ad">TikTok</option><option value="bing_ad">Bing</option></select>
-                <input name="q" defaultValue={sp.q ?? ""} placeholder="Filter by advertiser, text or keyword" aria-label="Filter" maxLength={80} /><button className="btn btn-sm btn-ghost" type="submit">Filter</button>
-              </form>
+              {choices.length > 0 && <LiveFilter scope="cp-ad-list" placeholder="Filter by advertiser, text or keyword" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All platforms", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: AD_SOURCE_NAME[v] })) }]} />}
               {!choices.length ? <p className="muted">No ads in your scans yet. Search a keyword in <Link className="link" href="/trends/explore">Market research</Link> first.</p> : (
-                <table className="t cp-picklist">
+                <table className="t cp-picklist" id="cp-ad-list">
                   <thead><tr><th style={{ textAlign: "left" }}>Advertiser and ad</th><th>Platform</th><th className="num">Days running</th><th /></tr></thead>
                   <tbody>{choices.map((a) => (
-                    <tr key={`${a.source}:${a.id}`}>
+                    <tr key={`${a.source}:${a.id}`} data-search={`${a.advertiser} ${a.text ?? ""} ${a.keyword}`} data-src={a.source} data-kw={a.keyword}>
                       <td style={{ textAlign: "left" }}><b>{a.advertiser}</b>{a.text ? <><br /><small className="muted">{a.text.slice(0, 140)}{a.text.length > 140 ? "…" : ""}</small></> : null}<br /><small className="muted">{a.keyword}</small></td>
                       <td><span className="tag">{AD_SOURCE_NAME[a.source]}</span></td>
                       <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>
@@ -181,14 +177,7 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
         <Step label="4 · Your version" hint="Pick the product to advertise; the AI writes texts, headlines, the button and who to target, using the same strategy.">
           {!ad ? <p className="muted">Available once the ad is read.</p> : !mineList.length ? <p className="muted">No Allegro offers or shop products yet. Connect them under <Link className="link" href="/connections">Connections</Link>.</p> : (
             <>
-              <form method="get" action="/copy/ad" className="card az-search-row">
-                <Hidden sp={sp} skip={["mine"]} />
-                <select name="mine" defaultValue={sp.mine ?? ""} aria-label="Your product" className="field">
-                  <option value="" disabled>Choose your product…</option>
-                  {mineList.slice(0, 400).map((m) => <option key={`${m.channel}:${m.id}`} value={`${m.channel}:${m.id}`}>{m.channel === "allegro" ? "Allegro" : "Shop"} · {m.name.slice(0, 90)}{m.price !== null ? ` · ${m.price} zł` : ""}</option>)}
-                </select>
-                <button className="btn btn-ghost" type="submit">Choose</button>
-              </form>
+              <MinePicker list={mineList} chosen={sp.mine} href={mineHref} verb="Choose" />
               {sp.mine && <form action={adviseAd}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><button className="btn" type="submit">{brief ? "Write a new version" : "Write my version"}</button>{brief && <small className="muted"> · last written {when(brief.at)}</small>}</form>}
               {brief && <Advice a={brief.ai} />}
             </>

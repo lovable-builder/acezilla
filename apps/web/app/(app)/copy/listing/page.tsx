@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LISTING_SOURCE_NAME, compareListings, listingRef, type ListingAdvice, type ListingComparison, type ListingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
+import { LiveFilter } from "@/components/app/live-filter";
 import { CopyButton } from "@/components/seo/copy-button";
 import { loadMyListings, loadPickables, loadRead, queueRead, rankByTitle, readMyListing, readState, searchWords, type ReadState } from "@/lib/copy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,13 +9,13 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { int } from "@/lib/format";
 import { adviseListing, readListing } from "../actions";
 import { ReadStatus } from "../read-status";
+import { MinePicker } from "../mine-picker";
 
 export const metadata = { title: "Copy a best seller · acezilla" };
 export const dynamic = "force-dynamic";
 
 type SP = { offer?: string; mine?: string; kw?: string; q?: string; brief?: string; error?: string };
 const money = (v: number | null, c: string | null) => (v === null ? "—" : `${v.toLocaleString("pl-PL", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} ${c ?? "zł"}`);
-const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
 
 function Hidden({ sp, skip = [] }: { sp: SP; skip?: (keyof SP)[] }) {
   return <>{(["offer", "mine", "kw"] as const).filter((k) => !skip.includes(k) && sp[k]).map((k) => <input key={k} type="hidden" name={k} value={sp[k]} />)}</>;
@@ -109,9 +110,8 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
   const { data: briefRows } = ref && sp.mine ? await (sp.brief ? briefQ.eq("id", sp.brief) : briefQ.contains("subject", { theirs: key, mine: sp.mine })).order("created_at", { ascending: false }).limit(1) : { data: null };
   const brief = briefRows?.[0] ? { ai: briefRows[0].ai as ListingAdvice, at: briefRows[0].created_at as string } : null;
 
-  const words = fold(sp.q ?? "").split(/\s+/).filter((w) => w.length >= 2);
-  const choices = listings.filter((l) => !words.length || words.every((w) => fold(`${l.name} ${l.keyword}`).includes(w)))
-    .sort((a, b) => (b.units ?? -1) - (a.units ?? -1) || (b.reviews ?? -1) - (a.reviews ?? -1)).slice(0, 40);
+  const choices = [...listings].sort((a, b) => (b.units ?? -1) - (a.units ?? -1) || (b.reviews ?? -1) - (a.reviews ?? -1)).slice(0, 1000);
+  const mineHref = (v: string) => `/copy/listing?${new URLSearchParams({ ...(sp.offer ? { offer: sp.offer } : {}), ...(sp.kw ? { kw: sp.kw } : {}), mine: v })}`;
 
   return (
     <>
@@ -143,12 +143,12 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
                 <input name="offer" placeholder="https://allegro.pl/oferta/… or an Amazon / AliExpress / Ceneo product address" aria-label="Listing address" maxLength={600} />
                 <button className="btn" type="submit">Use this listing</button>
               </form>
-              <form method="get" action="/copy/listing" className="cp-filter"><input name="q" defaultValue={sp.q ?? ""} placeholder="Filter your scanned best sellers" aria-label="Filter" maxLength={80} /><button className="btn btn-sm btn-ghost" type="submit">Filter</button></form>
+              {choices.length > 0 && <LiveFilter scope="cp-their-list" placeholder="Filter your scanned best sellers" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All shops", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: LISTING_SOURCE_NAME[v] })) }]} />}
               {!choices.length ? <p className="muted">No shop listings in your scans yet. Search a keyword in <Link className="link" href="/trends/explore">Market research</Link> first.</p> : (
-                <table className="t cp-picklist">
+                <table className="t cp-picklist" id="cp-their-list">
                   <thead><tr><th /><th style={{ textAlign: "left" }}>Listing</th><th>Shop</th><th className="num">Price</th><th className="num">Sold / reviews</th><th /></tr></thead>
                   <tbody>{choices.map((l) => (
-                    <tr key={`${l.source}:${l.id}`}>
+                    <tr key={`${l.source}:${l.id}`} data-search={`${l.name} ${l.keyword}`} data-src={l.source} data-kw={l.keyword}>
                       <td>{l.image ? <img src={l.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="cp-mini" /> : null}</td>
                       <td style={{ textAlign: "left" }}>{l.name}<br /><small className="muted">{l.keyword}</small></td>
                       <td><span className="tag">{LISTING_SOURCE_NAME[l.source]}</span></td>
@@ -165,14 +165,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
 
         <Step label="2 · Your listing" hint="Your Allegro offers and shop products, closest names first.">
           {!ref ? <p className="muted">Pick their listing first.</p> : !mineList.length ? <p className="muted">No Allegro offers or shop products yet. Connect Allegro or the WooCommerce plugin under <Link className="link" href="/connections">Connections</Link>.</p> : (
-            <form method="get" action="/copy/listing" className="card az-search-row">
-              <Hidden sp={sp} skip={["mine"]} />
-              <select name="mine" defaultValue={sp.mine ?? ""} aria-label="Your listing" className="field">
-                <option value="" disabled>Choose your listing…</option>
-                {mineList.slice(0, 400).map((m) => <option key={`${m.channel}:${m.id}`} value={`${m.channel}:${m.id}`}>{m.channel === "allegro" ? "Allegro" : "Shop"} · {m.name.slice(0, 90)}{m.price !== null ? ` · ${m.price} zł` : ""}</option>)}
-              </select>
-              <button className="btn" type="submit">Compare</button>
-            </form>
+            <MinePicker list={mineList} chosen={sp.mine} href={mineHref} verb="Compare" />
           )}
           {yoursError && <p className="cp-error">Your listing could not be read: {yoursError}</p>}
         </Step>
