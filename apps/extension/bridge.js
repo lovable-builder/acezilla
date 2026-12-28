@@ -3,14 +3,17 @@
 (() => {
   const VERSION = chrome.runtime.getManifest().version
   const tell = (extra) => window.postMessage({ source: 'acezilla-scanner', version: VERSION, ...extra }, window.location.origin)
-  const share = () => chrome.storage.local.get(['lastStatus', 'current', 'cooldownUntil'], (s) => tell({ type: 'status', status: s.lastStatus || null, current: s.current || null, cooldownUntil: s.cooldownUntil || null }))
+  // After the scanner is reloaded or updated, this old copy in an already open tab can no longer reach it: stop quietly.
+  const alive = () => { try { return !!chrome.runtime?.id } catch { return false } }
+  const send = (type) => { if (!alive()) return; try { chrome.runtime.sendMessage({ type }, () => void chrome.runtime.lastError) } catch { /* scanner was reloaded */ } }
+  const share = () => alive() && chrome.storage.local.get(['lastStatus', 'current', 'cooldownUntil'], (s) => tell({ type: 'status', status: s.lastStatus || null, current: s.current || null, cooldownUntil: s.cooldownUntil || null }))
   window.addEventListener('message', (e) => {
     if (e.source !== window || !e.data || e.data.source !== 'acezilla') return
-    if (e.data.type === 'scan-now') chrome.runtime.sendMessage({ type: 'POLL_NOW' }, () => void chrome.runtime.lastError)
-    if (e.data.type === 'hello') share()
-    if (e.data.type === 'hand-back') chrome.runtime.sendMessage({ type: 'HAND_BACK' }, () => void chrome.runtime.lastError)
+    if (e.data.type === 'scan-now') send('POLL_NOW')
+    if (e.data.type === 'hello') { try { share() } catch { /* scanner was reloaded */ } }
+    if (e.data.type === 'hand-back') send('HAND_BACK')
   })
-  chrome.storage.onChanged.addListener((c) => { if (c.lastStatus || c.current || c.cooldownUntil) share() })
+  chrome.storage.onChanged.addListener((c) => { if (c.lastStatus || c.current || c.cooldownUntil) try { share() } catch { /* scanner was reloaded */ } })
   tell({ type: 'ready' })
   share()
 })()
