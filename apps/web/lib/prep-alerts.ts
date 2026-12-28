@@ -67,7 +67,9 @@ const FLAG: Record<string, string> = { PL: "🇵🇱", DE: "🇩🇪" };
  * moments (its setting, its sent keys); moments shared by several shops in the same country (a holiday) appear once.
  */
 export async function runPrepAlerts(admin: SupabaseClient, today = new Date().toISOString().slice(0, 10)) {
-  const { data: all } = await admin.from("workspace").select("id,org_id,country,prep_alerts").order("created_at");
+  const { data: all } = await admin.from("workspace").select("id,org_id,country,prep_alerts,prep_emails").order("created_at");
+  const extras = new Map<string, Set<string>>();
+  for (const w of all ?? []) for (const e of ((w.prep_emails as string[] | null) ?? [])) extras.set(w.org_id as string, (extras.get(w.org_id as string) ?? new Set<string>()).add(e));
   const orgs = new Map<string, { id: string; country: string | null; mode: "both" | "weekly" | "off" }[]>();
   for (const w of all ?? []) {
     const o = w.org_id as string;
@@ -115,7 +117,7 @@ export async function runPrepAlerts(admin: SupabaseClient, today = new Date().to
       });
     }
     const mail = renderPrepEmail({ kind, today, sections, appUrl: SITE, logoUrl: `${SITE}/icon.png`, settingsUrl: `${SITE}/workspace` });
-    const sent = await notify(admin, wss[0]!.id, mail.subject, mail.html, mail.text, `prep:${org}:${kind}:${today}`);
+    const sent = await notify(admin, wss[0]!.id, mail.subject, mail.html, mail.text, `prep:${org}:${kind}:${today}`, [...(extras.get(org) ?? [])]);
     if (sent > 0) {
       // Record what was sent on every workspace of that country, so no shop repeats it tomorrow.
       const rows = wss.flatMap((ws) => {

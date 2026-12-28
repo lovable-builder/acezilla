@@ -16,8 +16,9 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
   const { notice, error } = await searchParams;
   const { supabase, workspaces, current } = await getWorkspaceContext();
   if (!current) return <Card>No workspace found for this account.</Card>;
-  const { data: prepRow } = await supabase.from("workspace").select("prep_alerts").eq("id", current.id).maybeSingle();
+  const { data: prepRow } = await supabase.from("workspace").select("prep_alerts,prep_emails").eq("id", current.id).maybeSingle();
   const prepMode = (prepRow?.prep_alerts as string | undefined) ?? "both";
+  const prepEmails = ((prepRow?.prep_emails as string[] | null) ?? []).join(", ");
   return (
     <>
       <div>
@@ -46,13 +47,17 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
       <Card style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 560 }}>
         <b>Preparation emails</b>
         <div className="sub" style={{ margin: 0, fontSize: 13 }}>Shopping days in this market and the trend radar&apos;s forecasts, emailed ahead of time with what to do: order stock, start content, turn on ads. Each market (flag) has its own setting.</div>
-        <form action={updatePrepAlerts} style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
-          <select name="prep_alerts" className="field" defaultValue={prepMode} aria-label="Preparation emails">
+        <form action={updatePrepAlerts} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <label className="eyebrow" htmlFor="prep-mode">When</label>
+          <select id="prep-mode" name="prep_alerts" className="field" defaultValue={prepMode}>
             <option value="both">Monday digest + instant when something is due</option>
             <option value="weekly">Monday digest only</option>
             <option value="off">Off</option>
           </select>
-          <Button>Save</Button>
+          <label className="eyebrow" htmlFor="prep-emails">Also send to</label>
+          <input id="prep-emails" name="prep_emails" className="field" type="text" inputMode="email" defaultValue={prepEmails} placeholder="name@example.com, other@example.com" maxLength={600} />
+          <div className="sub" style={{ margin: 0, fontSize: 12 }}>Up to 5 addresses, separated by commas. Owners and admins of this account always get it at their login email.</div>
+          <div><Button>Save</Button></div>
         </form>
       </Card>
 

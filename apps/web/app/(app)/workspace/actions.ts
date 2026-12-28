@@ -60,7 +60,11 @@ export async function updatePrepAlerts(formData: FormData) {
     const { workspace } = await requireOrgAdmin();
     const v = String(formData.get("prep_alerts") ?? "");
     if (!["both", "weekly", "off"].includes(v)) throw new Error("Pick an option");
-    const { error } = await createAdminClient().from("workspace").update({ prep_alerts: v }).eq("id", workspace.id);
+    const emails = [...new Set(String(formData.get("prep_emails") ?? "").split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+    const bad = emails.find((e) => !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e) || e.length > 120);
+    if (bad) throw new Error(`"${bad.slice(0, 60)}" is not an email address`);
+    if (emails.length > 5) throw new Error("Up to 5 extra addresses");
+    const { error } = await createAdminClient().from("workspace").update({ prep_alerts: v, prep_emails: emails }).eq("id", workspace.id);
     if (error) throw new Error(error.message);
     notice = v === "off" ? "Preparation emails are off for this market." : "Preparation emails saved.";
   } catch (e) { return fail(e); }

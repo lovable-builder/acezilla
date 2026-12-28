@@ -7,21 +7,27 @@ type Admin = ReturnType<typeof createAdminClient>;
 const FROM = process.env.RESEND_FROM || "acezilla <onboarding@resend.dev>";
 
 /** Emails the people who manage a workspace (owners and admins). Returns how many sends succeeded. */
-export async function notify(admin: Admin, workspaceId: string, subject: string, html: string, text: string, key: string) {
+export async function notify(admin: Admin, workspaceId: string, subject: string, html: string, text: string, key: string, extra: string[] = []) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return 0;
   const { data: ws } = await admin.from("workspace").select("org_id").eq("id", workspaceId).maybeSingle();
   if (!ws) return 0;
   const { data: members } = await admin.from("org_member").select("user_id").eq("org_id", ws.org_id).in("role", ["owner", "admin"]);
   let sent = 0;
-  for (const m of members ?? []) {
-    const { data: u } = await admin.auth.admin.getUserById(m.user_id as string);
-    const to = u.user?.email;
-    if (!to) continue;
-    const r = await sendEmail({ apiKey, from: FROM, to, subject, html, text, idempotencyKey: `${key}:${m.user_id}` });
+  const done = new Set<string>();
+  const send = async (to: string, id: string) => {
+    if (done.has(to.toLowerCase())) return;
+    done.add(to.toLowerCase());
+    const r = await sendEmail({ apiKey, from: FROM, to, subject, html, text, idempotencyKey: `${key}:${id}` });
     if (r.ok) sent++;
     else console.warn(`[alerts] email not sent (${r.status}): ${r.error}`);
+  };
+  for (const m of members ?? []) {
+    const { data: u } = await admin.auth.admin.getUserById(m.user_id as string);
+    if (u.user?.email) await send(u.user.email, m.user_id as string);
   }
+  // Extra addresses the workspace added (e.g. a teammate or a second inbox).
+  for (const e of extra) await send(e, e.toLowerCase());
   return sent;
 }
 
