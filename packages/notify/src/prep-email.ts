@@ -20,6 +20,8 @@ const when = (n: number) => (n <= 0 ? "Today" : n === 1 ? "Tomorrow" : n < 7 ? `
 function item(i: PrepEmailItem): string {
   const color = STEP_COLOR[i.step] ?? C.accentInk;
   const urgent = i.daysLeft <= 7 && i.step !== "peak" && i.step !== "content";
+  const hot = i.step === "breakout";
+  const pill = hot ? "Taking off" : when(i.daysLeft);
   const target = i.target && i.target !== i.date ? ` · ${i.source === "radar" ? "peak" : "on"} ${fmt(i.target)}` : "";
   const ideas = i.ideas.length ? `<tr><td style="padding:10px 0 0"><div style="font:600 11px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:${C.ink3};margin-bottom:4px">Ideas</div>${i.ideas.map((x) => `<div style="font:400 14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:${C.ink};padding:2px 0 2px 14px;position:relative"><span style="color:${C.accent}">›</span>&nbsp;${esc(x)}</div>`).join("")}</td></tr>` : "";
   const ad = i.adLine ? `<tr><td style="padding:10px 0 0"><div style="border-left:3px solid ${C.accent};padding:6px 10px;background:${C.card2};border-radius:6px;font:italic 400 14px/1.5 Georgia,serif;color:${C.ink}">“${esc(i.adLine)}”<span style="font:normal 400 11px -apple-system,Segoe UI,Roboto,sans-serif;color:${C.ink3}">&nbsp;&nbsp;ad headline</span></div></td></tr>` : "";
@@ -28,11 +30,11 @@ function item(i: PrepEmailItem): string {
 <tr><td style="padding:16px 18px">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
     <tr><td style="font:600 12px/1 -apple-system,Segoe UI,Roboto,sans-serif">
-      <span style="display:inline-block;background:${color};color:#111015;border-radius:999px;padding:5px 10px;margin-right:6px">${esc(when(i.daysLeft))}</span>
+      <span style="display:inline-block;background:${color};color:#111015;border-radius:999px;padding:5px 10px;margin-right:6px">${esc(pill)}</span>
       <span style="display:inline-block;border:1px solid ${color};color:${color};border-radius:999px;padding:4px 10px">${esc(i.stepLabel)}</span>
     </td></tr>
     <tr><td style="padding:12px 0 2px;font:700 17px/1.35 -apple-system,Segoe UI,Roboto,sans-serif;color:${C.ink}">${esc(i.emoji)}&nbsp; ${esc(i.subject)}</td></tr>
-    <tr><td style="font:500 12px/1.5 ui-monospace,Menlo,monospace;color:${C.ink3}">${esc(i.stepLabel)} by ${fmt(i.date)}${target}</td></tr>
+    <tr><td style="font:500 12px/1.5 ui-monospace,Menlo,monospace;color:${C.ink3}">${hot ? `since ${fmt(i.date)}` : `${esc(i.stepLabel)} by ${fmt(i.date)}${target}`}</td></tr>
     <tr><td style="padding:8px 0 0;font:400 14px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;color:${C.ink2}">${esc(i.todo)}${i.sells ? ` <span style="color:${C.ink3}">What sells: ${esc(i.sells)}.</span>` : ""}${i.note ? ` <span style="color:${C.ink3}">${esc(i.note)}</span>` : ""}</td></tr>
     ${ideas}${ad}
     <tr><td style="padding:14px 0 0">
@@ -78,7 +80,7 @@ ${s.items.map(item).join("")}`).join("");
   const text = [
     `${title} (${fmt(o.today)})`, lead, "",
     ...o.sections.filter((s) => s.items.length).flatMap((s) => [`${s.flag} ${s.name}`, ...s.items.flatMap((i) => [
-      `- ${when(i.daysLeft)}: ${i.stepLabel} — ${i.subject} (by ${fmt(i.date)}${i.target && i.target !== i.date ? `, ${i.source === "radar" ? "peak" : "on"} ${fmt(i.target)}` : ""})`,
+      `- ${i.step === "breakout" ? "Taking off" : when(i.daysLeft)}: ${i.stepLabel} — ${i.subject} (${i.step === "breakout" ? "since" : "by"} ${fmt(i.date)}${i.target && i.target !== i.date ? `, ${i.source === "radar" ? "peak" : "on"} ${fmt(i.target)}` : ""})`,
       `  ${i.todo}`, ...i.ideas.map((x) => `  › ${x}`), ...(i.adLine ? [`  Ad: "${i.adLine}"`] : []), `  ${i.openUrl}`,
     ]), ""]),
     `Change alerts: ${o.settingsUrl}`,

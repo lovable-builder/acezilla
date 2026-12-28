@@ -12,15 +12,26 @@ import { notify } from "@/lib/alerts";
 import { watchedTerms } from "@/lib/radar";
 import { SITE } from "@/lib/legal";
 
+/** Live radar alerts that make it into the prep list (strongest first). */
+const TOP_ALERTS = 8;
+/** Most moments per country in one email. */
+const MAX_PER_MARKET = 12;
+/** Most radar moments per country in one email. */
+const RADAR_PER_MARKET = 4;
+
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 /** Holiday steps and radar steps for one market workspace, from a week ago to 8 weeks ahead. */
 export async function upcomingEvents(db: SupabaseClient, wsId: string, country: string | null, today: string, days = 56): Promise<PrepEvent[]> {
   const m = marketOf(country);
   const from = addDays(today, -7), to = addDays(today, days);
-  const { data } = await db.from("radar_term").select("term,en,product,level,status,shape,alerted_at,first_seen").eq("workspace_id", wsId).neq("status", "ignored");
-  const finds: RadarFind[] = (data ?? [])
-    .filter((r) => r.status === "watched" || (r.product === true && (ALERT_LEVELS as string[]).includes(r.level as string)))
+  const { data } = await db.from("radar_term").select("term,en,product,level,status,shape,alerted_at,first_seen,last_seen,rank")
+    .eq("workspace_id", wsId).neq("status", "ignored").order("rank", { ascending: false }).limit(400);
+  // Only what matters: finds you watch, plus the strongest live alerts seen this week (not hundreds of rising searches).
+  const rows = data ?? [];
+  const watched = rows.filter((r) => r.status === "watched");
+  const live = rows.filter((r) => r.status !== "watched" && r.product === true && (ALERT_LEVELS as string[]).includes(r.level as string) && ((r.last_seen as string | null) ?? "") >= from).slice(0, TOP_ALERTS);
+  const finds: RadarFind[] = [...watched, ...live]
     .map((r) => ({
       term: r.term as string, en: (r.en as string | null) ?? null, level: r.level as string, status: r.status as string,
       timing: radarTiming(r.shape as never, today), breakoutSince: ((r.alerted_at as string | null) ?? (r.first_seen as string | null) ?? null)?.slice(0, 10) ?? null,
@@ -51,32 +62,47 @@ async function ideasFor(admin: SupabaseClient, wsId: string, country: string | n
 
 const FLAG: Record<string, string> = { PL: "🇵🇱", DE: "🇩🇪" };
 
-/** Daily: per linked market family, one email with each market's due moments (Monday digest, other days urgent only). */
+/**
+ * Daily: one email per account (organisation) with a section per country. Each market workspace picks its own due
+ * moments (its setting, its sent keys); moments shared by several shops in the same country (a holiday) appear once.
+ */
 export async function runPrepAlerts(admin: SupabaseClient, today = new Date().toISOString().slice(0, 10)) {
-  const { data: all } = await admin.from("workspace").select("id,country,market_of,prep_alerts");
-  const roots = new Map<string, { id: string; country: string | null; mode: "both" | "weekly" | "off" }[]>();
+  const { data: all } = await admin.from("workspace").select("id,org_id,country,prep_alerts").order("created_at");
+  const orgs = new Map<string, { id: string; country: string | null; mode: "both" | "weekly" | "off" }[]>();
   for (const w of all ?? []) {
-    const root = ((w.market_of as string | null) ?? w.id) as string;
-    roots.set(root, [...(roots.get(root) ?? []), { id: w.id as string, country: (w.country as string | null) ?? null, mode: ((w.prep_alerts as string) ?? "both") as "both" }]);
+    const o = w.org_id as string;
+    orgs.set(o, [...(orgs.get(o) ?? []), { id: w.id as string, country: (w.country as string | null) ?? null, mode: ((w.prep_alerts as string) ?? "both") as "both" }]);
   }
-  const report: { root: string; kind: string | null; events: number; sent: number }[] = [];
-  for (const [root, wss] of roots) {
-    const picks: { ws: (typeof wss)[number]; kind: "digest" | "urgent"; key: string; events: PrepEvent[] }[] = [];
-    for (const ws of wss.sort((a, b) => (marketOf(a.country).code === "PL" ? -1 : 1) - (marketOf(b.country).code === "PL" ? -1 : 1))) {
+  const report: { org: string; kind: string | null; events: number; sent: number }[] = [];
+  for (const [org, wss] of orgs) {
+    // Per country: the moments due, merged across that country's workspaces (deduped by key).
+    const byMarket = new Map<string, { ws: string; kinds: Set<string>; keys: Set<string>; events: Map<string, PrepEvent> }>();
+    for (const ws of wss) {
+      const code = marketOf(ws.country).code;
       const events = await upcomingEvents(admin, ws.id, ws.country, today);
       const { data: sentRows } = await admin.from("prep_alert").select("key").eq("workspace_id", ws.id);
       const pick = pickPrepAlerts(events, today, new Set((sentRows ?? []).map((r) => r.key as string)), ws.mode);
-      if (pick) picks.push({ ws, ...pick });
+      if (!pick) continue;
+      const m = byMarket.get(code) ?? { ws: ws.id, kinds: new Set<string>(), keys: new Set<string>(), events: new Map<string, PrepEvent>() };
+      m.kinds.add(pick.kind); m.keys.add(pick.key);
+      for (const e of pick.events) if (!m.events.has(e.key)) m.events.set(e.key, e);
+      byMarket.set(code, m);
     }
-    if (!picks.length) { report.push({ root, kind: null, events: 0, sent: 0 }); continue; }
-    const kind = picks.some((p) => p.kind === "digest") ? "digest" : "urgent";
+    if (!byMarket.size) { report.push({ org, kind: null, events: 0, sent: 0 }); continue; }
+    const kind = [...byMarket.values()].some((m) => m.kinds.has("digest")) ? "digest" : "urgent";
     const sections: PrepEmailSection[] = [];
-    for (const p of picks) {
-      const m = marketOf(p.ws.country);
-      const ideas = await ideasFor(admin, p.ws.id, p.ws.country, p.events);
+    const codes = [...byMarket.keys()].sort((a, b) => (a === "PL" ? -1 : b === "PL" ? 1 : a.localeCompare(b)));
+    for (const code of codes) {
+      const g = byMarket.get(code)!;
+      const m = MARKETS[code as keyof typeof MARKETS];
+      const all = [...g.events.values()].sort((a, b) => a.date.localeCompare(b.date));
+      // Radar finds never crowd out the shopping days: at most RADAR_PER_MARKET of them.
+      const list = [...all.filter((e) => e.source === "radar").slice(0, RADAR_PER_MARKET), ...all.filter((e) => e.source === "holiday")]
+        .sort((a, b) => a.date.localeCompare(b.date)).slice(0, MAX_PER_MARKET);
+      const ideas = await ideasFor(admin, g.ws, m.code, list);
       sections.push({
         flag: FLAG[m.code] ?? "", name: m.name,
-        items: p.events.map((e) => {
+        items: list.map((e) => {
           const idea = ideas.get(e.key);
           const q = e.source === "radar" ? e.subject.split(" (")[0]! : (e.sells?.split(",")[0] ?? e.subject);
           return {
@@ -89,12 +115,17 @@ export async function runPrepAlerts(admin: SupabaseClient, today = new Date().to
       });
     }
     const mail = renderPrepEmail({ kind, today, sections, appUrl: SITE, logoUrl: `${SITE}/icon.png`, settingsUrl: `${SITE}/workspace` });
-    const sent = await notify(admin, root, mail.subject, mail.html, mail.text, `prep:${root}:${kind}:${today}`);
+    const sent = await notify(admin, wss[0]!.id, mail.subject, mail.html, mail.text, `prep:${org}:${kind}:${today}`);
     if (sent > 0) {
-      const rows = picks.flatMap((p) => [{ workspace_id: p.ws.id, key: p.key, kind: p.kind }, ...p.events.map((e) => ({ workspace_id: p.ws.id, key: e.key, kind: "event" }))]);
+      // Record what was sent on every workspace of that country, so no shop repeats it tomorrow.
+      const rows = wss.flatMap((ws) => {
+        const g = byMarket.get(marketOf(ws.country).code);
+        if (!g) return [];
+        return [...[...g.keys].map((key) => ({ workspace_id: ws.id, key, kind: key.startsWith("digest") ? "digest" : "urgent" })), ...[...g.events.keys()].map((key) => ({ workspace_id: ws.id, key, kind: "event" }))];
+      });
       await admin.from("prep_alert").upsert(rows, { onConflict: "workspace_id,key", ignoreDuplicates: true });
     }
-    report.push({ root, kind, events: picks.reduce((n, p) => n + p.events.length, 0), sent });
+    report.push({ org, kind, events: sections.reduce((n, x) => n + x.items.length, 0), sent });
   }
-  return { today, families: report.length, report, markets: Object.keys(MARKETS) };
+  return { today, accounts: report.length, report };
 }
