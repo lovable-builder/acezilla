@@ -10,7 +10,7 @@ const BATCH = 6;
 /** Stuck claims are put back at most every 5 minutes per server instance, not on every check-in (each one was a logged write). */
 const RESET_EVERY_MS = 5 * 60_000;
 const lastReset = new Map<string, number>();
-type QueueRow = { id: string; workspace_id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string; competitor: string | null; search_term: string | null };
+type QueueRow = { id: string; workspace_id: string; keyword: string; marketplace: string; category_id: string | null; created_at: string; competitor: string | null; search_term: string | null; geo: string | null };
 
 /**
  * What you searched in Market research (no niche) goes before the background niche scans, oldest first within each.
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
     await admin.from("scan_request").update({ status: "pending", claimed_at: null }).in("workspace_id", ids).eq("status", "claimed").lt("claimed_at", new Date(Date.now() - STALE_CLAIM_MIN * 60000).toISOString());
   }
   // With the TikTok API configured, TikTok scans are done on the server, so Chrome never gets them.
-  let q = admin.from("scan_request").select("id,workspace_id,keyword,marketplace,category_id,created_at,competitor,search_term").in("workspace_id", ids).eq("status", "pending");
+  let q = admin.from("scan_request").select("id,workspace_id,keyword,marketplace,category_id,created_at,competitor,search_term,geo").in("workspace_id", ids).eq("status", "pending");
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
   // Bing ads come from Microsoft's public library on the server; Chrome never gets them.
   q = q.neq("marketplace", "bing_ads");
@@ -56,6 +56,8 @@ export async function GET(req: Request) {
   if (version < 9007) q = q.neq("marketplace", "google_trends");
   // Copy tab jobs (one listing, one ad, one landing page) need the readers added in 0.10.0.
   if (version < 10000) q = q.not("marketplace", "in", "(listing,ad_detail,landing)");
+  // Coming from abroad: Google Trends for a lead market (Germany, the US) and its rising searches need 0.11.0.
+  if (version < 11000) q = q.is("geo", null);
   const { data: queue } = await q.order("created_at").limit(60);
   // A shop that does not exist in the job's market (Allegro or Ceneo for Germany) is answered here instead of opened.
   const all = (queue ?? []) as QueueRow[];
@@ -64,5 +66,5 @@ export async function GET(req: Request) {
   const picked = pickBatch(all.filter((r) => !wrong.includes(r)), BATCH);
   const claim = picked.map((r) => r.id);
   if (claim.length) await admin.from("scan_request").update({ status: "claimed", claimed_at: new Date().toISOString() }).in("id", claim);
-  return NextResponse.json({ requests: picked.map(({ id, workspace_id, keyword, marketplace, competitor, search_term }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword", country: marketOf(family.get(workspace_id)).code })), more: all.length - wrong.length > picked.length });
+  return NextResponse.json({ requests: picked.map(({ id, workspace_id, keyword, marketplace, competitor, search_term, geo }) => ({ id, keyword: search_term || keyword, marketplace, kind: competitor ? "competitor" : "keyword", country: geo ?? marketOf(family.get(workspace_id)).code, ...(geo ? { related: true } : {}) })), more: all.length - wrong.length > picked.length });
 }

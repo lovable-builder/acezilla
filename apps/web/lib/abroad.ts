@@ -1,0 +1,193 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { JsonSchema } from "@acezilla/llm";
+import {
+  TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildTwinPrompt, marketLag, parseTwins, readLead,
+  type LeadGeo, type LeadReading, type PrepEvent, type PrepStep, type Weekly,
+} from "@acezilla/models";
+import { takeAiQuota } from "@/lib/ai-guard";
+import { likeExact, normKeyword } from "@/lib/explorer";
+import { getLlm } from "@/lib/llm";
+import { marketFor } from "@/lib/market";
+import { ensureCategories, seedNiches } from "@/lib/trends";
+
+/**
+ * Coming from abroad: Polish keywords (tracked ones and the niche keywords), the phrase shoppers in Germany and the US
+ * use for the same product, five years of Google Trends there (read by the Chrome scanner), and the comparison with Poland.
+ * Read-only towards every platform: it only reads Google Trends and acezilla's own scans.
+ */
+
+export const LEAD_GEOS: LeadGeo[] = ["US", "DE"];
+export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", DE: "Germany" };
+const MAX_KEYWORDS = 25;
+const FRESH_DAYS = 7;
+
+/** The Polish keywords to watch: tracked research keywords first, then the niche keywords; Polish ones only, at most 25. */
+export async function abroadKeywords(db: SupabaseClient, ws: string): Promise<string[]> {
+  const { data: tracked } = await db.from("keyword_check").select("keyword").eq("workspace_id", ws).eq("tracked", true).order("tracked_at", { ascending: false }).limit(MAX_KEYWORDS);
+  const cats = await ensureCategories(db, ws);
+  const english = new Set(seedNiches("DE").flatMap((n) => n.keywords).filter((k) => /^[a-z0-9 ]+$/.test(k)));
+  const all = [...(tracked ?? []).map((t) => String(t.keyword)), ...cats.flatMap((c) => c.keywords)].map(normKeyword).filter((k) => k.length >= 2 && !english.has(k));
+  return [...new Set(all)].slice(0, MAX_KEYWORDS);
+}
+
+/** The DE phrase for a niche keyword: the same position in the German starter list (niche keywords line up one to one). */
+function nicheGerman(keyword: string): string | null {
+  const pl = seedNiches("PL"); const de = seedNiches("DE");
+  for (let i = 0; i < pl.length; i++) {
+    const j = pl[i]!.keywords.indexOf(keyword);
+    const d = j >= 0 ? de[i]?.keywords[j] : undefined;
+    if (d && d !== keyword) return d;
+  }
+  return null;
+}
+
+/** Twin phrases for these keywords: saved ones (your edits win), niche list for Germany, the AI for the rest (one call). */
+export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: string[]): Promise<Map<string, string>> {
+  const { data } = await admin.from("keyword_twin").select("keyword,geo,phrase").eq("workspace_id", ws).in("keyword", keywords);
+  const twins = new Map((data ?? []).map((t) => [`${t.keyword}|${t.geo}`, String(t.phrase)]));
+  const rows: { workspace_id: string; keyword: string; geo: LeadGeo; phrase: string; source: "niche" | "ai" }[] = [];
+  for (const k of keywords) { const de = nicheGerman(k); if (de && !twins.has(`${k}|DE`)) { twins.set(`${k}|DE`, de); rows.push({ workspace_id: ws, keyword: k, geo: "DE", phrase: de, source: "niche" }); } }
+  const missing = keywords.filter((k) => LEAD_GEOS.some((g) => !twins.has(`${k}|${g}`)));
+  if (missing.length && (await takeAiQuota(ws, "abroad"))) {
+    try {
+      const out = await getLlm(await marketFor(admin, ws)).generateJson({ system: TWIN_SYSTEM, user: buildTwinPrompt(missing), schema: TWIN_SCHEMA as unknown as JsonSchema, maxOutputTokens: 2000, temperature: 0, validate: (x: unknown) => parseTwins(x, missing) });
+      for (const t of out) for (const g of LEAD_GEOS) {
+        const key = `${t.keyword}|${g}`;
+        if (twins.has(key)) continue;
+        const phrase = g === "DE" ? t.de : t.us;
+        twins.set(key, phrase); rows.push({ workspace_id: ws, keyword: t.keyword, geo: g, phrase, source: "ai" });
+      }
+    } catch (e) { console.warn(`[abroad] twin phrases skipped for ${ws}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  if (rows.length) await admin.from("keyword_twin").upsert(rows, { onConflict: "workspace_id,keyword,geo", ignoreDuplicates: true });
+  return twins;
+}
+
+/**
+ * Queues the Chrome scanner's Google Trends reads: each keyword in the US and Germany (its twin phrase), and in Poland when
+ * acezilla has no Polish series yet. Skips reads younger than a week (unless forced) and ones already waiting.
+ */
+export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number }> {
+  const keywords = await abroadKeywords(admin, ws);
+  if (!keywords.length) return { queued: 0, keywords: 0 };
+  const twins = await ensureTwins(admin, ws, keywords);
+  const [{ data: read }, { data: waiting }, { data: checks }] = await Promise.all([
+    admin.from("abroad_trend").select("keyword,geo,read_at").eq("workspace_id", ws).in("keyword", keywords),
+    admin.from("scan_request").select("keyword,geo").eq("workspace_id", ws).eq("marketplace", "google_trends").in("status", ["pending", "claimed"]),
+    admin.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords),
+  ]);
+  const fresh = new Set((read ?? []).filter((r) => force ? false : Date.now() - Date.parse(String(r.read_at)) < FRESH_DAYS * 86400000).map((r) => `${r.keyword}|${r.geo}`));
+  const busy = new Set((waiting ?? []).map((w) => `${String(w.keyword).toLowerCase()}|${w.geo ?? "PL"}`));
+  const plSeries = new Map((checks ?? []).map((c) => [String(c.keyword), ((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? []]));
+  const rows: Record<string, unknown>[] = [];
+  for (const k of keywords) {
+    for (const g of LEAD_GEOS) {
+      const phrase = twins.get(`${k}|${g}`);
+      if (phrase && !fresh.has(`${k}|${g}`) && !busy.has(`${k}|${g}`)) rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", search_term: phrase, geo: g });
+    }
+    // Poland needs its own five years too; a niche keyword gets a research entry so the Polish series has a home.
+    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|PL`)) {
+      if (!plSeries.has(k)) await admin.from("keyword_check").upsert({ workspace_id: ws, keyword: k, demand: {} }, { onConflict: "workspace_id,keyword", ignoreDuplicates: true });
+      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends" });
+    }
+  }
+  const batch = rows.slice(0, 75);
+  if (batch.length) await admin.from("scan_request").insert(batch);
+  return { queued: batch.length, keywords: keywords.length };
+}
+
+export interface AbroadItem {
+  keyword: string;
+  best: LeadReading & { phrase: string; arrival: ReturnType<typeof arrival> };
+  readings: (LeadReading & { phrase: string; arrival: ReturnType<typeof arrival> })[];
+  series: { pl: Weekly; byGeo: Partial<Record<LeadGeo, Weekly>> };
+  allegro: { offers: number | null; sponsored: number | null; at: string | null };
+  score: number;
+}
+export interface AbroadIdea { query: string; geo: LeadGeo; from: string; breakout: boolean; value: number | null }
+export interface AbroadView {
+  items: AbroadItem[];
+  usual: Partial<Record<LeadGeo, { weeks: number; from: number } | null>>;
+  twins: Map<string, { phrase: string; source: string }>;
+  keywords: string[];
+  waiting: number;
+  lastRead: string | null;
+  ideas: AbroadIdea[];
+}
+
+/** Everything the page shows, worked out from acezilla's saved reads. */
+export async function loadAbroad(db: SupabaseClient, ws: string): Promise<AbroadView> {
+  const keywords = await abroadKeywords(db, ws);
+  const [{ data: twinRows }, { data: reads }, { data: checks }, { data: snaps }, { count: waiting }] = await Promise.all([
+    db.from("keyword_twin").select("keyword,geo,phrase,source").eq("workspace_id", ws),
+    db.from("abroad_trend").select("keyword,geo,phrase,trend,rising,read_at").eq("workspace_id", ws),
+    db.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords.length ? keywords : ["-"]),
+    db.from("market_snapshot").select("keyword,offer_total,sponsored_share,scanned_at").eq("workspace_id", ws).eq("marketplace", "allegro").is("competitor", null).order("scanned_at", { ascending: false }).limit(500),
+    db.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("marketplace", "google_trends").not("geo", "is", null).in("status", ["pending", "claimed"]),
+  ]);
+  const twins = new Map((twinRows ?? []).map((t) => [`${t.keyword}|${t.geo}`, { phrase: String(t.phrase), source: String(t.source) }]));
+  const pl = new Map((checks ?? []).map((c) => [String(c.keyword), (((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? [])]));
+  const abroad = new Map((reads ?? []).map((r) => [`${r.keyword}|${r.geo}`, { phrase: String(r.phrase), trend: (r.trend as Weekly) ?? [], rising: (r.rising as { query: string; value: number | null; breakout: boolean }[]) ?? [] }]));
+  const allegro = new Map<string, { offers: number | null; sponsored: number | null; at: string | null }>();
+  for (const s of snaps ?? []) { const k = String(s.keyword).toLowerCase(); if (!allegro.has(k)) allegro.set(k, { offers: s.offer_total as number | null, sponsored: s.sponsored_share as number | null, at: s.scanned_at as string }); }
+
+  // First pass: readings, to learn each market's usual delay from the products whose own delay could be measured.
+  const raw = keywords.map((k) => ({ k, readings: LEAD_GEOS.flatMap((g) => { const a = abroad.get(`${k}|${g}`); return a ? [{ ...readLead(g, a.trend, pl.get(k) ?? []), phrase: a.phrase }] : []; }) }));
+  const usual: AbroadView["usual"] = {};
+  for (const g of LEAD_GEOS) usual[g] = marketLag(raw.flatMap((r) => r.readings.filter((x) => x.geo === g && x.lag).map((x) => x.lag!.weeks)));
+
+  const rank = (c: LeadReading["cls"]) => ({ rising_there_quiet_here: 3, on_its_way: 2, already_here: 1, no_signal: 0 })[c];
+  const items: AbroadItem[] = raw.filter((r) => r.readings.length).map(({ k, readings }) => {
+    const withArrival = readings.map((r) => ({ ...r, arrival: arrival(r, usual[r.geo] ?? null) }));
+    const best = [...withArrival].sort((a, b) => rank(b.cls) - rank(a.cls) || (b.leadChange ?? -9) - (a.leadChange ?? -9))[0]!;
+    const room = allegro.get(k) ?? { offers: null, sponsored: null, at: null };
+    const byGeo: Partial<Record<LeadGeo, Weekly>> = {};
+    for (const g of LEAD_GEOS) { const a = abroad.get(`${k}|${g}`); if (a) byGeo[g] = a.trend; }
+    return { keyword: k, best, readings: withArrival, series: { pl: pl.get(k) ?? [], byGeo }, allegro: room, score: abroadScore(best, room.offers) };
+  }).sort((a, b) => b.score - a.score);
+
+  // New ideas: what people abroad started searching for around these products, minus what is already watched here.
+  const known = new Set([...keywords, ...[...twins.values()].map((t) => t.phrase)].map((x) => x.toLowerCase()));
+  const seen = new Set<string>();
+  const ideas: AbroadIdea[] = [];
+  for (const [key, a] of abroad) {
+    const [from, geo] = key.split("|") as [string, LeadGeo];
+    for (const r of a.rising) {
+      const q = r.query.toLowerCase();
+      if (known.has(q) || seen.has(q)) continue;
+      seen.add(q); ideas.push({ query: r.query, geo, from, breakout: r.breakout, value: r.value });
+    }
+  }
+  ideas.sort((x, y) => Number(y.breakout) - Number(x.breakout) || (y.value ?? 0) - (x.value ?? 0));
+  const lastRead = (reads ?? []).map((r) => String(r.read_at)).sort().pop() ?? null;
+  return { items, usual, twins, keywords, waiting: waiting ?? 0, lastRead, ideas: ideas.slice(0, 30) };
+}
+
+/** Whether a keyword already has a research entry (used by "Research in Poland"). */
+export async function hasResearch(db: SupabaseClient, ws: string, keyword: string): Promise<boolean> {
+  const { data } = await db.from("keyword_check").select("id").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(1);
+  return !!data?.length;
+}
+
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+/**
+ * The strongest arrivals from abroad as dated prep steps (order 6 weeks before, content 3 weeks, ads 1 week, then the
+ * expected arrival), for the weekly email and Overview's Coming up. "Due now" ones get an order step today.
+ */
+export async function abroadEvents(db: SupabaseClient, wsId: string, from: string, to: string, today: string, top = 3): Promise<PrepEvent[]> {
+  let view: AbroadView;
+  try { view = await loadAbroad(db, wsId); } catch { return []; }
+  const out: PrepEvent[] = [];
+  for (const it of view.items.filter((i) => (i.best.cls === "rising_there_quiet_here" || i.best.cls === "on_its_way") && i.best.arrival).slice(0, top)) {
+    const a = it.best.arrival!;
+    const base = { market: "PL" as const, source: "radar" as const, subject: `${it.keyword} (coming from ${GEO_NAME[it.best.geo]})`, emoji: "🌍", target: a.week, note: `Rising in ${GEO_NAME[it.best.geo]} as “${it.best.phrase}”, Poland still quiet.` };
+    const steps: [PrepStep, string][] = a.due ? [["order", today]] : [["order", plusDays(a.week, -42)], ["content", plusDays(a.week, -21)], ["ads", plusDays(a.week, -7)], ["peak", a.week]];
+    for (const [step, date] of steps) {
+      const at = date < today && !a.due ? null : date;
+      if (at && at >= from && at <= to) out.push({ ...base, key: `PL:a:${it.keyword}:${a.week.slice(0, 7)}:${step}`, step, date: at });
+    }
+  }
+  return out;
+}

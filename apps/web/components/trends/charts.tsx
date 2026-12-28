@@ -36,3 +36,25 @@ export function MonthBars({ monthly, peak }: { monthly: { month: number; value: 
     </div>
   );
 }
+
+/** Several weekly Google Trends lines on one time axis (each 0-100 in its own country), for comparing markets. */
+export function CompareChart({ lines, height = 150 }: { lines: { label: string; points: [string, number][]; color: string; dashed?: boolean }[]; height?: number }) {
+  const shown = lines.filter((l) => l.points.length >= 2);
+  if (!shown.length) return <p className="muted">No weekly data yet.</p>;
+  const weeks = [...new Set(shown.flatMap((l) => l.points.map(([w]) => w)))].sort();
+  const from = Date.parse(weeks[0]!); const to = Date.parse(weeks[weeks.length - 1]!);
+  const W = 900, H = height, pad = 24;
+  const x = (w: string) => ((Date.parse(w) - from) / Math.max(1, to - from)) * (W - pad * 2) + pad;
+  const y = (v: number) => H - 22 - (v / 100) * (H - 34);
+  const years = [...new Set(weeks.map((w) => w.slice(0, 4)))].map((yr) => weeks.find((w) => w.startsWith(yr))!).filter((w, i, a) => i === 0 || x(w) - x(a[i - 1]!) >= 60);
+  return (
+    <figure className="ab-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} className="az-chart" role="img" aria-label={`Google Trends: ${shown.map((l) => l.label).join(", ")}`}>
+        {[0, 50, 100].map((v) => <g key={v}><line x1={pad} x2={W - pad} y1={y(v)} y2={y(v)} className="az-grid" /><text x={2} y={y(v) + 4} className="az-axis">{v}</text></g>)}
+        {shown.map((l) => <path key={l.label} d={l.points.map(([w, v], i) => `${i ? "L" : "M"}${x(w).toFixed(1)},${y(v).toFixed(1)}`).join("")} fill="none" stroke={l.color} strokeWidth="2" strokeDasharray={l.dashed ? "5 4" : undefined} strokeLinejoin="round" />)}
+        {years.map((w) => <text key={w} x={x(w)} y={H - 4} className="az-axis">{w.slice(0, 4)}</text>)}
+      </svg>
+      <figcaption className="ab-legend">{shown.map((l) => <span key={l.label}><i style={{ background: l.color }} />{l.label}</span>)}</figcaption>
+    </figure>
+  );
+}

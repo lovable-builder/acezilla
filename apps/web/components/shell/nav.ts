@@ -9,6 +9,7 @@ export const NAV: NavGroup[] = [
     { href: "/trends/explore", name: "Market research", icon: "search" },
     { href: "/competitors", name: "Competitor research", icon: "users" },
     { href: "/trends/radar", name: "Trend radar", icon: "radar" },
+    { href: "/trends/abroad", name: "Coming from abroad", icon: "globe" },
     { href: "/trends", name: "Trends", icon: "trend", needsData: true },
     { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
     { href: "/trends/ads", name: "Competitor ads", icon: "target" },

@@ -90,7 +90,7 @@ async function poll() {
       lastAt[r.marketplace] = Date.now()
       const { refusedUntil = {} } = await chrome.storage.local.get('refusedUntil') // the service worker sleeps, so this lives in storage
       if ((refusedUntil[r.marketplace] || 0) > Date.now()) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace} refused the page less than an hour ago, so it is skipped for now. Open the site once yourself in Chrome, then press Retry later.`); continue }
-      const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor', r.country || 'PL')
+      const out = await scan(r.keyword, r.marketplace, r.kind === 'competitor', r.country || 'PL', r.related === true)
       if (out.refused) { await chrome.storage.local.set({ refusedUntil: { ...refusedUntil, [r.marketplace]: Date.now() + REFUSED_MS } }); await report(r.id, false, out.error); await status(out.error); continue }
       if (out.needsYou) { await report(r.id, false, out.error); await status(out.error); continue }
       if (out.blocked) {
@@ -99,7 +99,7 @@ async function poll() {
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length && out.offerTotal == null) { await report(r.id, false, out.error || 'Nothing could be read from the page'); continue }
-      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null, trend: out.trend || null, detail: out.detail || null }) })
+      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null, trend: out.trend || null, rising: out.rising || null, detail: out.detail || null }) })
       await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
@@ -132,9 +132,11 @@ function waitForLoad(tabId) {
 const MARKET = {
   PL: { google: 'www.google.pl', hl: 'pl', amazon: 'www.amazon.pl', ali: 'pl.aliexpress.com', forums: ['elektroda.pl', 'wykop.pl', 'reddit.com'] },
   DE: { google: 'www.google.de', hl: 'de', amazon: 'www.amazon.de', ali: 'de.aliexpress.com', forums: ['gutefrage.net', 'computerbase.de', 'reddit.com'] },
+  // Only Google Trends is ever asked for the US (a lead market for "Coming from abroad"); acezilla never sends other US jobs.
+  US: { google: 'www.google.com', hl: 'en', amazon: 'www.amazon.com', ali: 'www.aliexpress.com', forums: ['reddit.com'] },
 }
 
-async function scan(keyword, marketplace, competitor = false, country = 'PL') {
+async function scan(keyword, marketplace, competitor = false, country = 'PL', related = false) {
   const M = MARKET[country] ? country : 'PL'
   const C = MARKET[M]
   const amazon = marketplace === 'amazon'
@@ -175,7 +177,7 @@ async function scan(keyword, marketplace, competitor = false, country = 'PL') {
   const tab = await chrome.tabs.create({ url, active: false })
   const func = page ? page[1] : amazon ? readAmazon : ali ? readAliExpress : readListing
   const readOnce = async () => {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : marketplace === 'google_trends' ? [keyword, M, C.hl] : amazon ? [C.amazon] : ali ? [C.ali] : marketplace === 'forums' ? [C.forums] : [], world: ali ? 'MAIN' : 'ISOLATED' })
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args: marketplace === 'tiktok_ads' ? [ttTerm] : marketplace === 'google_trends' ? [keyword, M, C.hl, related] : amazon ? [C.amazon] : ali ? [C.ali] : marketplace === 'forums' ? [C.forums] : [], world: ali ? 'MAIN' : 'ISOLATED' })
     return res && res.result ? res.result : { blocked: false, offers: [], offerTotal: null }
   }
   // Cards often load lazily (AliExpress especially). If nothing was read, scroll like a person and read again, up to twice.
@@ -716,7 +718,7 @@ function readCeneo() {
 
 // Google Trends: 5 years of weekly search interest in Poland for one keyword, asked from the Trends page in your own browser
 // (same calls the page itself makes). Returns the points; acezilla's server turns them into the weekly series.
-async function readTrends(keyword, geo = 'PL', hl = 'pl') {
+async function readTrends(keyword, geo = 'PL', hl = 'pl', related = false) {
   const sleepIn = (ms) => new Promise((r) => setTimeout(r, ms))
   const text = (document.body && document.body.innerText) || ''
   if (location.hostname.startsWith('consent.') || location.pathname.startsWith('/sorry') || /unusual traffic|nietypowy ruch|ungewöhnlichen Datenverkehr/i.test(text)) {
@@ -729,14 +731,29 @@ async function readTrends(keyword, geo = 'PL', hl = 'pl') {
       const ex = await fetch(`/trends/api/explore?hl=${hl}&tz=-60&req=${encodeURIComponent(req)}`, { credentials: 'include' })
       if (ex.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
       if (!ex.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${ex.status}` }
-      const w = (json(await ex.text()).widgets || []).find((x) => x.id === 'TIMESERIES')
+      const widgets = json(await ex.text()).widgets || []
+      const w = widgets.find((x) => x.id === 'TIMESERIES')
       if (!w) return { blocked: false, offers: [], offerTotal: 0, trend: [] }
       const d = await fetch(`/trends/api/widgetdata/multiline?hl=${hl}&tz=-60&req=${encodeURIComponent(JSON.stringify(w.request))}&token=${encodeURIComponent(w.token)}`, { credentials: 'include' })
       if (d.status === 429) { await sleepIn(5000 + attempt * 5000); continue }
       if (!d.ok) return { blocked: false, offers: [], offerTotal: null, error: `Google Trends answered ${d.status}` }
       const rows = ((json(await d.text()).default || {}).timelineData || []).slice(0, 400)
       const trend = rows.map((r) => ({ time: String(r.time), value: [Array.isArray(r.value) ? r.value[0] : null], isPartial: r.isPartial === true }))
-      return { blocked: false, offers: [], offerTotal: trend.length, trend }
+      // Lead markets: also the "rising" related searches (what people there started looking for), for new product ideas.
+      let rising = []
+      if (related) {
+        try {
+          const rw = widgets.find((x) => x.id === 'RELATED_QUERIES')
+          if (rw) {
+            const r = await fetch(`/trends/api/widgetdata/relatedsearches?hl=${hl}&tz=-60&req=${encodeURIComponent(JSON.stringify(rw.request))}&token=${encodeURIComponent(rw.token)}`, { credentials: 'include' })
+            if (r.ok) {
+              const lists = ((json(await r.text()).default || {}).rankedList || [])
+              rising = ((lists[1] || {}).rankedKeyword || []).slice(0, 25).map((k) => ({ query: String(k.query || '').slice(0, 80), value: typeof k.value === 'number' ? k.value : null, breakout: /breakout|rekord|sprung/i.test(String(k.formattedValue || '')) }))
+            }
+          }
+        } catch (_e) { /* the chart still counts */ }
+      }
+      return { blocked: false, offers: [], offerTotal: trend.length, trend, rising }
     } catch (e) { await sleepIn(3000) }
   }
   return { blocked: false, offers: [], offerTotal: null, error: 'Google Trends kept saying it is busy; press Retry in a few minutes' }
