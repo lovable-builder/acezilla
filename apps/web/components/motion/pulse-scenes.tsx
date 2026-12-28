@@ -46,16 +46,16 @@ export function RevenueScene({ currency, revenue, revPct, orders, ordPct, aov, a
     <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
       <Backdrop frame={frame} W={W} H={H} dust={14} />
       <div style={{ position: "absolute", left: narrow || mid ? 28 : 44, top: narrow || mid ? 28 : 40, width: narrow ? W - 56 : mid ? 250 : 440, display: "flex", flexDirection: "column", gap: 10 }}>
-        <Eyebrow><Live frame={frame} />Your shops · last 30 days</Eyebrow>
+        <Eyebrow><Live frame={frame} />{mid ? "Last 30 days" : "Your shops · last 30 days"}</Eyebrow>
         <div style={{ fontSize: narrow ? 46 : mid ? 38 : 56, fontWeight: 800, letterSpacing: "-0.04em", fontVariantNumeric: "tabular-nums", textShadow: "0 0 40px rgba(140,112,255,.35)" }}>{money(roll(revenue))}</div>
         <Delta v={revPct} f={frame} />
-        <div style={{ display: "flex", flexDirection: mid ? "column" : "row", gap: mid ? 10 : 14, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: mid ? 10 : 14, marginTop: mid ? 4 : 8 }}>
           {[{ k: "Orders", v: Math.round(roll(orders)).toLocaleString("en-US"), d: ordPct }, { k: "Average order", v: money(roll(aov)), d: aovPct }].map((s, i) => {
             const p = spring({ frame: frame - 24 - i * 8, fps, config: { damping: 15 } });
             return (
-              <div key={s.k} style={{ ...glass, flex: 1, padding: "12px 14px", opacity: p, transform: `translateY(${(1 - p) * 16}px)` }}>
-                <div style={{ fontFamily: MONO, fontSize: 11.5, letterSpacing: "0.08em", color: T.ink2, textTransform: "uppercase" }}>{s.k}</div>
-                <div style={{ fontSize: 24, fontWeight: 800, fontVariantNumeric: "tabular-nums", marginTop: 2 }}>{s.v}</div>
+              <div key={s.k} style={{ ...glass, flex: 1, minWidth: 0, padding: mid ? "10px 12px" : "12px 14px", opacity: p, transform: `translateY(${(1 - p) * 16}px)` }}>
+                <div style={{ fontFamily: MONO, fontSize: mid ? 10.5 : 11.5, letterSpacing: "0.08em", color: T.ink2, textTransform: "uppercase", whiteSpace: "nowrap" }}>{s.k}</div>
+                <div style={{ fontSize: mid ? 20 : 24, fontWeight: 800, fontVariantNumeric: "tabular-nums", marginTop: 2, whiteSpace: "nowrap" }}>{s.v}</div>
                 {s.d !== null && <div style={{ fontFamily: MONO, fontSize: 12, color: s.d >= 0 ? T.pos : NEG }}>{s.d >= 0 ? "▲" : "▼"} {Math.abs(s.d)}%</div>}
               </div>
             );
@@ -155,7 +155,7 @@ export function SeoScene({ sites }: SeoProps) {
   const mid = W >= 600 && W < 900, narrow = W < 600;
   const rows = sites.slice(0, mid ? 2 : 3);
   const r = narrow ? 28 : 30;
-  const color = (v: number) => (v >= 70 ? T.pos : v >= 45 ? HOT : NEG);
+  const color = (v: number) => (v >= 7 ? T.pos : v >= 4.5 ? HOT : NEG); // scores are out of 10
   return (
     <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
       <Backdrop frame={frame} W={W} H={H} dust={12} />
@@ -177,8 +177,8 @@ export function SeoScene({ sites }: SeoProps) {
                       <div key={g.k} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                         <svg width={r * 2 + 10} height={r * 2 + 10}>
                           <circle cx={r + 5} cy={r + 5} r={r} fill="none" stroke={T.surface2} strokeWidth={6} />
-                          <circle cx={r + 5} cy={r + 5} r={r} fill="none" stroke={color(v)} strokeWidth={6} strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - (v / 100) * fill)} transform={`rotate(-90 ${r + 5} ${r + 5})`} style={{ filter: `drop-shadow(0 0 6px ${color(v)})` }} />
-                          <text x={r + 5} y={r + 10} textAnchor="middle" fill={T.ink} fontSize={17} fontWeight={800} style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(v * fill)}</text>
+                          <circle cx={r + 5} cy={r + 5} r={r} fill="none" stroke={color(v)} strokeWidth={6} strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, v / 10) * fill)} transform={`rotate(-90 ${r + 5} ${r + 5})`} style={{ filter: `drop-shadow(0 0 6px ${color(v)})` }} />
+                          <text x={r + 5} y={r + 10} textAnchor="middle" fill={T.ink} fontSize={17} fontWeight={800} style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(v * fill * 10) / 10}<tspan fontSize={10} fill={T.ink3}>/10</tspan></text>
                         </svg>
                         <span style={{ fontFamily: MONO, fontSize: 10.5, color: T.ink2, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.label}</span>
                       </div>
