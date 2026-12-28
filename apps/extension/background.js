@@ -42,6 +42,12 @@ chrome.runtime.onMessage.addListener((msg, _s, send) => {
 })
 
 let running = false
+// This code runs each time the worker starts. A fresh worker has nothing in progress, so jobs it held before
+// (reload, update, Chrome closed mid-scan) go straight back in the queue; poll() waits for this first.
+const released = get(['current']).then(({ current: c }) => c && c.waitingForYou ? set({ current: { ...c, waitingForYou: false } }) : null)
+  .then(() => api('/api/ingest/scan-requests?release=1', { method: 'POST', body: '{}' }))
+  .then(async (r) => { if (r && r.released) await status(`Put ${r.released} unfinished search${r.released === 1 ? '' : 'es'} back in the queue`) })
+  .catch(() => {})
 let handBack = false // you pressed Continue after solving a check in the open tab
 const HAND_MS = 10 * 60 * 1000 // how long an open check tab waits for you
 let again = false // a wake-up arrived mid-batch: look again as soon as this batch ends
@@ -66,6 +72,7 @@ async function poll() {
   if (running) return
   running = true
   try {
+    await released
     const st = await get(['cooldownUntil', 'day'])
     if (st.cooldownUntil && st.cooldownUntil > Date.now()) return status(`Paused after a block signal until ${new Date(st.cooldownUntil).toLocaleTimeString()}`)
     const today = new Date().toISOString().slice(0, 10)

@@ -26,6 +26,19 @@ function pickBatch(queue: QueueRow[], n: number): QueueRow[] {
   return out;
 }
 
+/**
+ * The scanner starts (Chrome opened, extension reloaded or updated, worker woke after being stopped): nothing it claimed
+ * before can still be running, so its claimed jobs go straight back in the queue instead of waiting out STALE_CLAIM_MIN.
+ */
+export async function POST(req: Request) {
+  const ws = await workspaceForToken(req);
+  if (!ws) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+  if (new URL(req.url).searchParams.get("release") !== "1") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  const ids = [...(await scannerFamily(ws))].map(([id]) => id);
+  const { data } = await createAdminClient().from("scan_request").update({ status: "pending", claimed_at: null }).in("workspace_id", ids).eq("status", "claimed").select("id");
+  return NextResponse.json({ ok: true, released: data?.length ?? 0 });
+}
+
 /** The browser scanner asks what to look up. It gets at most a few keywords at a time and they are marked as taken. */
 export async function GET(req: Request) {
   const ws = await workspaceForToken(req);
