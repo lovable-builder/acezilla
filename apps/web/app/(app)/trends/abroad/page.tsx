@@ -179,7 +179,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         <div className="az-kpi"><span>On its way</span><b className="tabnum">{onWay.length}</b><small className="muted">{H} has just started</small></div>
         <div className="az-kpi"><span>Keywords watched</span><b className="tabnum">{v.keywords.length}</b><small className="muted">{v.waiting ? `${v.waiting} reads waiting in the scanner` : `tracked + niche${v.items.some((i) => i.found) || v.keywords.length > 25 ? " + rising abroad" : ""}`}</small></div>
         {LEAD_GEOS.map((g) => <div key={g} className="az-kpi"><span>{FLAG[g]} {H} behind {GEO_NAME[g]}</span><b className="tabnum" style={{ fontSize: 18 }}>{v.usual[g] ? `${v.usual[g]!.weeks} weeks` : "learning"}</b><small className="muted">{v.usual[g] ? `from ${v.usual[g]!.from} products` : "needs a few products with 2+ years"}</small></div>)}
-        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.4</small></div>
+        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.5</small></div>
       </div>
 
       <ReadStatus v={v} />
