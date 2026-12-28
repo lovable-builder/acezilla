@@ -8,8 +8,8 @@ import { marketForecast, todayPL } from "@/lib/weather";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
-import { MarketCarousel, PrepPulse, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
-import type { MarketSlide, RadarSlide } from "@/components/motion/overview-scenes";
+import { MarketCarousel, PrepCarousel, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
+import type { MarketSlide, PrepSlide, RadarSlide } from "@/components/motion/overview-scenes";
 import { upcomingEvents } from "@/lib/prep-alerts";
 import { STEP_LABEL, daysUntil } from "@acezilla/models";
 
@@ -36,7 +36,18 @@ export default async function Overview() {
   const { data: radar } = await supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape")
     .eq("workspace_id", current.id).eq("product", true).eq("status", "new").in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", shiftDate(today, -7)).order("rank", { ascending: false }).limit(5);
   const radarAlerts = (radar ?? []) as RadarRow[];
-  const coming = (await upcomingEvents(supabase, current.id, current.country, today, 70)).filter((e) => e.step !== "peak" && daysUntil(e.date, today) >= 0).slice(0, 6);
+  // Coming up: each occasion (shopping day or radar find) with its remaining steps, soonest next step first.
+  const groups = new Map<string, PrepSlide>();
+  for (const e of await upcomingEvents(supabase, current.id, current.country, today, 90)) {
+    const days = daysUntil(e.date, today);
+    if (days < 0) continue;
+    const k = `${e.source}:${e.subject}:${e.target ?? ""}`;
+    const g = groups.get(k) ?? { key: k, emoji: e.emoji, name: e.subject, date: e.target, daysTo: e.target ? daysUntil(e.target, today) : null, radar: e.source === "radar", sells: e.sells, steps: [] };
+    g.steps.push({ step: e.step, label: STEP_LABEL[e.step], date: e.date, days });
+    groups.set(k, g);
+  }
+  const prepSlides = [...groups.values()].map((g) => ({ ...g, steps: g.steps.sort((a, b) => a.days - b.days).slice(0, 4) }))
+    .sort((a, b) => a.steps[0]!.days - b.steps[0]!.days).slice(0, 8);
   const heat = rows.map((r) => r.category).filter((c) => isHeatNiche(c.keywords, c.name));
   const cut = shiftDate(today, -30);
   const recent = orders.filter((o) => o.createdAt.slice(0, 10) > cut);
@@ -83,6 +94,7 @@ export default async function Overview() {
       </header>
 
       {top && <div className="card az-callout"><b>Budget draft waiting</b><DraftButtons id={top.id} status="draft" /></div>}
+      <div className="az-ov-grid">
       {radarSlides.length > 0 && (
         <section className="card">
           <div className="az-card-head"><h3>Trend radar</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar finds</Link><Link className="link" href="/trends">All niches →</Link></span></div>
@@ -95,12 +107,13 @@ export default async function Overview() {
           <MarketCarousel slides={marketSlides} currency={current.currency} />
         </section>
       )}
+      </div>
 
       <div className="az-ov-grid">
-      {coming.length > 0 && (
+      {prepSlides.length > 0 && (
         <section className="card">
           <div className="az-card-head"><h3>Coming up: get ready</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar</Link><Link href="/workspace" className="link">Email alerts →</Link></span></div>
-          <PrepPulse market={marketOf(current.country).name} moments={coming.map((e) => ({ key: e.key, emoji: e.emoji, subject: e.subject, step: e.step, stepLabel: STEP_LABEL[e.step], days: daysUntil(e.date, today), date: e.date, radar: e.source === "radar" }))} />
+          <PrepCarousel market={marketOf(current.country).name} slides={prepSlides} />
         </section>
       )}
       {heat.length > 0 && ahead.length > 0 && (

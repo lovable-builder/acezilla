@@ -1,8 +1,8 @@
 "use client";
 import { SlideCarousel } from "@/components/motion/slide-carousel";
 import { BrandCard } from "@/components/motion/brand-card";
-import { PULSE_HALF, PULSE_NARROW, PrepScene, RevenueScene, SeoScene, WeatherScene, type PrepProps, type RevenueProps, type SeoProps, type WeatherProps } from "@/components/motion/pulse-scenes";
-import { MarketCarouselScene, OVERVIEW_NARROW, OVERVIEW_WIDE, RadarCarouselScene, type MarketSlide, type RadarSlide } from "@/components/motion/overview-scenes";
+import { PULSE_HALF, PULSE_NARROW, RevenueScene, SeoScene, WeatherScene, type RevenueProps, type SeoProps, type WeatherProps } from "@/components/motion/pulse-scenes";
+import { MarketCarouselScene, OVERVIEW_HALF, OVERVIEW_NARROW, PREP_HALF, PrepCarouselScene, RadarCarouselScene, type MarketSlide, type PrepSlide, type RadarSlide } from "@/components/motion/overview-scenes";
 
 /** Overview: best sellers, one searched keyword per slide. */
 export function MarketCarousel({ slides, currency }: { slides: MarketSlide[]; currency: string }) {
@@ -10,7 +10,7 @@ export function MarketCarousel({ slides, currency }: { slides: MarketSlide[]; cu
     <SlideCarousel component={MarketCarouselScene} inputProps={{ slides, currency }} count={slides.length}
       links={slides.map((s) => `/trends/explore?q=${encodeURIComponent(s.keyword)}`)}
       label={`Best sellers for ${slides.length} keywords you searched: ${slides.map((s) => s.keyword).join(", ")}.`}
-      wide={OVERVIEW_WIDE} narrow={OVERVIEW_NARROW} />
+      wide={OVERVIEW_HALF} narrow={OVERVIEW_NARROW} />
   );
 }
 
@@ -20,7 +20,7 @@ export function RadarCarousel({ slides, links }: { slides: RadarSlide[]; links: 
   return (
     <SlideCarousel component={RadarCarouselScene} inputProps={{ slides }} count={slides.length} links={links}
       label={finds.length ? `Trend radar finds: ${finds.join(", ")}, then your niche scores.` : "Your niche trend scores this week."}
-      wide={OVERVIEW_WIDE} narrow={OVERVIEW_NARROW} />
+      wide={OVERVIEW_HALF} narrow={OVERVIEW_NARROW} />
   );
 }
 
@@ -41,8 +41,12 @@ export function SeoPulse(p: SeoProps) {
     label={`Search visibility: ${p.sites.map((s) => `${s.host} SEO ${s.seo}, GEO ${s.geo}, AEO ${s.aeo}`).join("; ")}.`} />;
 }
 
-/** Overview: what to prepare next (shopping days and radar forecasts) on a countdown track. */
-export function PrepPulse(p: PrepProps) {
-  return <BrandCard component={PrepScene} inputProps={p} wide={PULSE_HALF} narrow={PULSE_NARROW}
-    label={`Coming up in ${p.market}: ${p.moments.map((m) => `${m.stepLabel} for ${m.subject} in ${m.days} days`).join("; ")}.`} />;
+/** Overview: one upcoming occasion per slide (shopping days and radar forecasts) with its remaining steps. */
+export function PrepCarousel({ slides, market }: { slides: PrepSlide[]; market: string }) {
+  return (
+    <SlideCarousel component={PrepCarouselScene} inputProps={{ slides, market }} count={slides.length}
+      links={slides.map((s) => (s.radar ? "/trends/radar" : "/trends"))}
+      label={`Coming up in ${market}: ${slides.map((s) => `${s.name}, next step ${s.steps.find((x) => x.days >= 0)?.label ?? ""}`).join("; ")}.`}
+      wide={PREP_HALF} narrow={[480, 640]} />
+  );
 }
