@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildVerdictPrompt, demandStats, keywordPotential, parseVerdict } from "./explorer";
+import { buildVerdictPrompt, demandStats, keywordPotential, parseVerdict, trendsFallbacks } from "./explorer";
 
 const weeks = (n: number, f: (i: number) => number): [string, number][] =>
   Array.from({ length: n }, (_, i) => [new Date(Date.UTC(2022, 0, 3) + i * 7 * 86400e3).toISOString().slice(0, 10), f(i)]);
@@ -49,4 +49,13 @@ test("Amazon ratings never count as proven sales", () => {
   assert.equal(sales.points, 0);
   const mixed = keywordPotential(d, { shops: [{ market: "amazon", products: 48, topPieces: 30000, medianPrice: 30, sponsoredShare: 0.2, offerTotal: null }, { market: "allegro", products: 48, topPieces: 100, medianPrice: 20, sponsoredShare: 0.3, offerTotal: 800 }], metaAds: null }, { youtube: null });
   assert.match(mixed.factors.find((f) => f.label === "Proven sales")!.note, /100 pieces on Allegro/);
+});
+
+test("trends fallbacks: shorter phrases, product word first, never a word that means nothing alone", () => {
+  assert.deepEqual(trendsFallbacks("podświetlenie ambilight tv"), ["podświetlenie ambilight", "ambilight tv", "ambilight"]);
+  assert.deepEqual(trendsFallbacks("wentylator sufitowy z oświetleniem")[0], "wentylator sufitowy oświetleniem");
+  assert.equal(trendsFallbacks("wentylator sufitowy z oświetleniem")[1], "wentylator sufitowy");
+  assert.deepEqual(trendsFallbacks("taśma led"), []);
+  assert.deepEqual(trendsFallbacks("ambilight"), []);
+  assert.ok(trendsFallbacks("lampa led rgb usb").every((p) => p !== "led" && p !== "rgb usb"));
 });

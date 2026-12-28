@@ -11,6 +11,34 @@ export interface KeywordDemand {
   suggestions: string[];
   /** Videos uploaded in Poland in the last 90 days and the 90 before. */
   youtube: { recent: number; before: number } | null;
+  /** Set when Google had too few searches for the full keyword and the series was read for this shorter phrase instead. */
+  trendTerm?: string;
+}
+
+const TREND_STOP = new Set(["z", "ze", "do", "na", "i", "w", "we", "dla", "od", "o", "a", "the", "for", "with", "and", "of", "mit", "und", "für", "zu", "zum", "zur", "der", "die", "das", "ein", "eine", "im", "am"]);
+/** Words that say nothing on their own: a Trends series for just "led" or "lampa" would be about something else. */
+const TREND_GENERIC = new Set(["led", "tv", "rgb", "usb", "lampa", "lampy", "lampka", "zestaw", "oświetlenie", "podświetlenie", "taśma", "pasek", "light", "lights", "lighting", "lamp", "strip", "set", "lampe", "licht", "beleuchtung", "streifen", "smart", "pro", "mini"]);
+
+/**
+ * Shorter phrases to ask Google Trends for when the full keyword has too few searches in the country (Trends then sends an
+ * empty chart): drop filler words, then cut words off, keeping the start of the phrase (Polish and German put the product
+ * first), never ending on a word that means nothing alone. At most 3, longest first.
+ */
+export function trendsFallbacks(keyword: string): string[] {
+  const full = keyword.trim().toLowerCase().replace(/\s+/g, " ");
+  const words = full.split(" ").filter((w) => !TREND_STOP.has(w));
+  const out: string[] = [];
+  const add = (p: string) => { if (p && p !== full && !out.includes(p)) out.push(p); };
+  if (words.length >= 2 && words.length < full.split(" ").length) add(words.join(" "));
+  for (let len = words.length - 1; len >= 1; len--) {
+    for (let start = 0; start + len <= words.length; start++) {
+      const part = words.slice(start, start + len);
+      if (part.every((w) => TREND_GENERIC.has(w) || w.length < 3)) continue;
+      if (len === 1 && part[0]!.length < 4) continue;
+      add(part.join(" "));
+    }
+  }
+  return out.slice(0, 3);
 }
 
 export interface DemandStats {

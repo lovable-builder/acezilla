@@ -31,9 +31,10 @@ export async function queueTrendsViaChrome(admin: SupabaseClient, ws: string, ke
 export async function settleDemand(admin: SupabaseClient, ws: string, keyword: string, fresh: KeywordDemand): Promise<KeywordDemand> {
   if (fresh.trend.length) return fresh;
   const { data: old } = await admin.from("keyword_check").select("demand").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(1);
-  const prev = ((old?.[0]?.demand as KeywordDemand | null)?.trend ?? []);
+  const was = old?.[0]?.demand as KeywordDemand | null;
+  const prev = was?.trend ?? [];
   if (!prev.length) await queueTrendsViaChrome(admin, ws, keyword);
-  return { ...fresh, trend: prev };
+  return { ...fresh, trend: prev, ...(prev.length && was?.trendTerm ? { trendTerm: was.trendTerm } : {}) };
 }
 
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };

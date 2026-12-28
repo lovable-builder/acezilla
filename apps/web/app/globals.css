@@ -1236,6 +1236,7 @@ p.cx-warn, .cx-chip-warn, .az-badge-warn, .az-label-promising, .mp-warn, .az-hs-
 .kx-sec-n { font: 600 12px var(--font-mono), monospace; color: var(--accent-ink); letter-spacing: .04em; flex: none; }
 .kx-sec-head h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
 .kx-sec-head p { margin: 2px 0 0; font-size: 13.5px; color: var(--ink2); }
+.kx-trend-term { margin: -4px 0 8px; font-size: 12.5px; }
 .kx-jump { display: flex; gap: 6px; flex-wrap: wrap; }
 .kx-jump a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--ink2); }
 .kx-jump a:hover { color: var(--ink); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }

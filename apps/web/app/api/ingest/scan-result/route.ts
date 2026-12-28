@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adMentions, adSearchTerm, parseTrendsWeekly, tiktokAdvertiserMatches, weekStart } from "@acezilla/models";
+import { adMentions, adSearchTerm, marketOf, parseTrendsWeekly, tiktokAdvertiserMatches, trendsFallbacks, weekStart } from "@acezilla/models";
 import { likeExact } from "@/lib/explorer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scannerFamily, workspaceForToken } from "@/lib/scanner";
@@ -59,12 +59,27 @@ export async function POST(req: Request) {
     const rows = Array.isArray(body.trend) ? body.trend.slice(0, 400) : [];
     const series = [...parseTrendsWeekly({ default: { timelineData: rows } })].filter(([, v]) => v >= 0 && v <= 100).sort(([x], [y]) => x.localeCompare(y));
     const now = new Date().toISOString();
+    const asked = typeof request.search_term === "string" && request.search_term ? request.search_term : null;
     if (series.length < 20) {
-      await admin.from("scan_request").update({ status: "failed", error: "Google Trends had no weekly data for this keyword", completed_at: now }).eq("id", request.id);
+      // Too few searches for this exact phrase in the country: Trends sends an empty chart. Ask once more for the next
+      // shorter phrase ("podświetlenie ambilight tv" -> "podświetlenie ambilight" -> "ambilight tv" -> "ambilight").
+      const chain = trendsFallbacks(String(request.keyword));
+      const next = chain[asked ? chain.indexOf(asked.toLowerCase()) + 1 : 0];
+      if (next) {
+        await admin.from("scan_request").update({ status: "done", completed_at: now }).eq("id", request.id);
+        await admin.from("scan_request").insert({ workspace_id: ws, category_id: request.category_id, keyword: request.keyword, marketplace: "google_trends", search_term: next });
+        return NextResponse.json({ ok: true });
+      }
+      const { data: wsRow } = await admin.from("workspace").select("country").eq("id", ws).maybeSingle();
+      const tried = [String(request.keyword), ...chain].map((t) => `"${t}"`).join(", ");
+      await admin.from("scan_request").update({ status: "failed", error: `Too few Google searches in ${marketOf(wsRow?.country as string | undefined).name} for ${tried}`.slice(0, 200), completed_at: now }).eq("id", request.id);
       return NextResponse.json({ ok: true });
     }
     const { data: kc } = await admin.from("keyword_check").select("id,demand").eq("workspace_id", ws).ilike("keyword", likeExact(String(request.keyword))).limit(5);
-    for (const k of kc ?? []) await admin.from("keyword_check").update({ demand: { ...((k.demand as Record<string, unknown> | null) ?? {}), trend: series } }).eq("id", k.id);
+    for (const k of kc ?? []) {
+      const { trendTerm: _old, ...rest } = ((k.demand as Record<string, unknown> | null) ?? {});
+      await admin.from("keyword_check").update({ demand: { ...rest, trend: series, ...(asked ? { trendTerm: asked } : {}) } }).eq("id", k.id);
+    }
     await admin.from("scan_request").update({ status: "done", completed_at: now }).eq("id", request.id);
     return NextResponse.json({ ok: true });
   }

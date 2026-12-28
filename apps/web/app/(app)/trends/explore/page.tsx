@@ -176,6 +176,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <div className="kx-sec-head"><span className="kx-sec-n">01</span><div><h2>Demand: do people search for it?</h2><p>Google searches in {mk.name} over 5 years, the season, and what comes next.</p></div></div>
           <section className="card">
             <div className="az-card-head"><h3>Google searches in {mk.name}, last 5 years</h3>{stats.growthPct !== null && <span className={`az-delta ${stats.growthPct >= 0 ? "up" : "down"}`}>{stats.growthPct >= 0 ? "▲" : "▼"} {Math.abs(stats.growthPct)}% vs a year ago</span>}</div>
+            {demand.trendTerm && (demand.trend ?? []).length > 0 && <p className="muted kx-trend-term">Read for “{demand.trendTerm}”: Google had too few searches in {mk.name} for the full phrase.</p>}
             <TrendChart points={demand.trend ?? []} />
             {stats.monthly.length >= 12 && (
               <div className="az-season">
