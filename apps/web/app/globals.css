@@ -1390,6 +1390,7 @@ html:not([data-theme="dark"]) .sc-stage {
 .cp-filter { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
 .cp-filter input, .cp-filter select { max-width: 320px; }
 .cp-picklist td { vertical-align: middle; }
+.cp-anchor { scroll-margin-top: 16px; }
 .cp-picklist tr[hidden] { display: none; }
 .cp-picklist[id] { display: block; max-height: 560px; overflow-y: auto; }
 .cp-picklist[id] thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }

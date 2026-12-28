@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LISTING_SOURCE_NAME, compareListings, listingRef, uniquePhotos, type ListingAdvice, type ListingComparison, type ListingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
 import { LiveFilter } from "@/components/app/live-filter";
+import { PendingSubmit } from "@/components/app/pending-submit";
 import { CopyButton } from "@/components/seo/copy-button";
 import { loadMyListings, loadPickables, loadRead, queueRead, rankByTitle, readMyListing, readState, searchWords, type ReadState } from "@/lib/copy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -183,8 +184,8 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
         <Step label="4 · What to copy" hint="The AI writes your own version from the comparison: titles, description, parameters, photos.">
           {!cmp ? <p className="muted">Available once both listings are read.</p> : (
             <>
-              <form action={adviseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><button className="btn" type="submit">{brief ? "Write new suggestions" : "Write suggestions"}</button>{brief && <small className="muted"> · last written {new Date(brief.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>
-              {brief && <Advice a={brief.ai} />}
+              <form action={adviseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={brief ? "Write new suggestions" : "Write suggestions"} pending="Writing suggestions…" />{brief && <small className="muted"> · last written {new Date(brief.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>
+              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} /></div>}
             </>
           )}
         </Step>

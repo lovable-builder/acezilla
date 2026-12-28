@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AD_SOURCE_NAME, adBreakdown, adRef, type AdAdvice, type AdFacts, type LandingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
 import { LiveFilter } from "@/components/app/live-filter";
+import { PendingSubmit } from "@/components/app/pending-submit";
 import { CopyButton } from "@/components/seo/copy-button";
 import { bingAdFacts, loadMyListings, loadPickables, loadRead, queueRead, readState, type ReadState } from "@/lib/copy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -178,8 +179,8 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
           {!ad ? <p className="muted">Available once the ad is read.</p> : !mineList.length ? <p className="muted">No Allegro offers or shop products yet. Connect them under <Link className="link" href="/connections">Connections</Link>.</p> : (
             <>
               <MinePicker list={mineList} chosen={sp.mine} href={mineHref} verb="Choose" />
-              {sp.mine && <form action={adviseAd}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><button className="btn" type="submit">{brief ? "Write a new version" : "Write my version"}</button>{brief && <small className="muted"> · last written {when(brief.at)}</small>}</form>}
-              {brief && <Advice a={brief.ai} />}
+              {sp.mine && <form action={adviseAd}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={brief ? "Write a new version" : "Write my version"} pending="Writing your version…" />{brief && <small className="muted"> · last written {when(brief.at)}</small>}</form>}
+              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} /></div>}
             </>
           )}
         </Step>
