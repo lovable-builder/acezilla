@@ -1,10 +1,11 @@
 import Link from "next/link";
 import type { LeadGeo, MarketCode } from "@acezilla/models";
-import { Step, StepFlow } from "@/components/app/step-flow";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { CompareChart } from "@/components/trends/charts";
+import { Sparkline } from "@/components/trends/marks";
+import { fmtDay } from "@/components/trends/radar-view";
 import { AutoRefresh } from "@/components/seo/auto-refresh";
-import { GEO_NAME, LEAD_GEOS, loadAbroad, type AbroadIdea, type AbroadItem } from "@/lib/abroad";
+import { GEO_NAME, LEAD_GEOS, loadAbroad, type AbroadItem } from "@/lib/abroad";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago, int } from "@/lib/format";
 import { editTwin, readAbroadNow, researchIdea } from "./actions";
@@ -32,62 +33,78 @@ function G({ q, geo, bold = false, photos = true }: { q: string; geo: Geo; bold?
   );
 }
 type View = Awaited<ReturnType<typeof loadAbroad>>;
+type Tab = "quiet" | "way" | "here" | "new";
+const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
-/** One rising search abroad: open it on Google to see the product, then research it at home. */
-function IdeaRow({ i, home }: { i: AbroadIdea; home: View["home"] }) {
+/** Same timing strip as Trend radar: when it should arrive and when order, content and ads have to be ready. */
+function ArrivalLine({ it, home }: { it: AbroadItem; home: string }) {
+  const a = it.best.arrival;
+  if (!a) return <p className="rd-timing muted">{it.best.cls === "already_here" ? `${home} is already searching for it.` : "No reliable delay yet: acezilla needs 2+ years of matching data or a few more products to learn it."}</p>;
+  if (a.due) return <div className="rd-timing-wrap"><div className="rd-timing"><span className="rd-when rd-when-now">Act now</span><span>The usual delay has passed and {home} is still quiet: order and list now.</span></div></div>;
   return (
-    <tr>
-      <td className="ab-idea-name">{FLAG[i.geo]} <G q={i.query} geo={i.geo} photos={false} /></td>
-      <td className="num tabnum">{i.breakout ? <span className="tag">Breakout</span> : i.value ? `+${int(i.value)}%` : "—"}</td>
-      <td><a className="link ab-photos" href={google(i.query, i.geo, true)} target="_blank" rel="noopener noreferrer">photos</a></td>
-      <td className="num"><form action={researchIdea}><input type="hidden" name="query" value={i.query} /><PendingSubmit label={`Research in ${home.name}`} pending="Translating…" className="btn btn-sm btn-ghost" /></form></td>
-    </tr>
+    <div className="rd-timing-wrap">
+      <div className="rd-timing">
+        <span className="rd-when rd-when-upcoming">Arrives ~{fmtDay(a.week)}</span>
+        <span>Order by <b className="tabnum">{fmtDay(plusDays(a.week, -42))}</b></span>
+        <span>Content from <b className="tabnum">{fmtDay(plusDays(a.week, -21))}</b></span>
+        <span>Ads from <b className="tabnum">{fmtDay(plusDays(a.week, -7))}</b></span>
+      </div>
+    </div>
   );
 }
 
-function Card({ it, v }: { it: AbroadItem; v: View }) {
-  const b = it.best; const { twins, usual, home, shop } = v; const H = home.name;
+function why(it: AbroadItem, v: View): string {
+  const b = it.best; const H = v.home.name;
+  const lag = b.arrival?.basis === "own" && b.lag ? `This product has followed ${GEO_NAME[b.geo]} about ${b.lag.weeks} weeks later (match ${Math.round(b.lag.r * 100)}%).`
+    : v.usual[b.geo] ? `${H} is usually ${v.usual[b.geo]!.weeks} weeks behind ${GEO_NAME[b.geo]} (from ${v.usual[b.geo]!.from} products).` : "";
+  return `${pct(b.leadChange)} in ${GEO_NAME[b.geo]} vs last year${b.leadOnset ? `, rising since ${fmtDay(b.leadOnset)}` : ""}; ${H} ${b.plTooFew ? "has too few searches" : `${pct(b.plChange)}`}. ${lag}`;
+}
+
+function Row({ it, v }: { it: AbroadItem; v: View }) {
+  const b = it.best; const { home, shop, twins } = v;
+  const lead = it.series.byGeo[b.geo] ?? [];
   return (
-    <article className="card ab-card">
-      <header className="ab-head">
-        <div>
-          <h3><G q={it.keyword} geo={home.code} /></h3>
-          <p className="muted">{FLAG[b.geo]} In {GEO_NAME[b.geo]} as “<G q={b.phrase} geo={b.geo} />”</p>
+    <article className="rd-row">
+      <div className="rd-main">
+        <div className="rd-title">
+          <G q={it.keyword} geo={home.code} bold />
+          <span className="muted"> · {FLAG[b.geo]} <G q={b.phrase} geo={b.geo} /></span>
         </div>
-        <div className="ab-figs tabnum">
-          <span><small>{GEO_NAME[b.geo]}</small><b className="pos">{pct(b.leadChange)}</b></span>
-          <span><small>{H}</small><b>{b.plTooFew ? "too few searches" : pct(b.plChange)}</b></span>
+        <div className="rd-tags">
+          <span className="tag">{b.cls === "rising_there_quiet_here" ? "Rising there, quiet here" : b.cls === "on_its_way" ? "On its way" : b.cls === "already_here" ? "Already here" : "Not rising abroad"}</span>
+          <span className="tag">{shop.name}: {it.allegro.offers === null ? "not scanned" : `${int(it.allegro.offers)} offers`}</span>
+          {it.readings.filter((r) => r.geo !== b.geo).map((r) => <span key={r.geo} className="tag tabnum">{FLAG[r.geo]} {pct(r.leadChange)}</span>)}
         </div>
-      </header>
-      <ul className="ab-facts">
-        {b.leadOnset && <li>The rise in {GEO_NAME[b.geo]} started around <b>{day(b.leadOnset)}</b>.</li>}
-        {b.arrival ? (
-          <li>{b.arrival.due ? <><b>Due in {H} now</b>: the usual delay has passed and {H} is still quiet, so the window is open.</> : <>Expected in {H} around <b>{day(b.arrival.week)}</b></>}{" "}
-            <span className="muted">({b.arrival.basis === "own" && b.lag ? `this product has followed ${GEO_NAME[b.geo]} about ${b.lag.weeks} weeks later, match ${Math.round(b.lag.r * 100)}%` : `${H} is usually ${usual[b.geo]?.weeks} weeks behind ${GEO_NAME[b.geo]}, from ${usual[b.geo]?.from} products`})</span></li>
-        ) : b.cls !== "already_here" && <li className="muted">No reliable delay yet: acezilla needs 2+ years of matching data or a few more products to learn it.</li>}
-        <li>Room on {shop.name}: {it.allegro.offers === null ? <span className="muted">not scanned yet (<Link className="link" href={`/trends/explore?q=${encodeURIComponent(it.keyword)}`}>research it</Link>)</span> : <><b className="tabnum">{int(it.allegro.offers)}</b> offers{it.allegro.sponsored !== null && <span className="muted tabnum"> · {Math.round(it.allegro.sponsored * 100)}% sponsored</span>}</>}</li>
-        {it.readings.filter((r) => r.geo !== b.geo).map((r) => <li key={r.geo} className="muted">{FLAG[r.geo]} {GEO_NAME[r.geo]} (“<G q={r.phrase} geo={r.geo} />”): <span className="tabnum">{pct(r.leadChange)}</span> vs last year.</li>)}
-      </ul>
-      <CompareChart lines={[
-        { label: `${home.flag} ${H} · ${it.keyword}`, points: recent(it.series.pl), color: COLOR[home.code] },
-        ...LEAD_GEOS.filter((g) => it.series.byGeo[g]).map((g) => ({ label: `${FLAG[g]} ${GEO_NAME[g]} · ${twins.get(`${it.keyword}|${g}`)?.phrase ?? ""}`, points: recent(it.series.byGeo[g]!), color: COLOR[g], dashed: true })),
-      ]} />
-      <details className="ab-edit">
-        <summary>Phrase wrong? Edit</summary>
-        {LEAD_GEOS.map((g) => (
-          <form key={g} action={editTwin} className="az-search-row">
-            <input type="hidden" name="keyword" value={it.keyword} /><input type="hidden" name="geo" value={g} />
-            <label className="muted">{FLAG[g]} {GEO_NAME[g]}</label>
-            <input name="phrase" defaultValue={twins.get(`${it.keyword}|${g}`)?.phrase ?? ""} maxLength={80} aria-label={`Search phrase in ${GEO_NAME[g]}`} />
-            <button className="btn btn-sm btn-ghost" type="submit">Save and read again</button>
-          </form>
-        ))}
-      </details>
+        <p className="rd-why">{why(it, v)}</p>
+        <ArrivalLine it={it} home={home.name} />
+        <details className="ab-edit">
+          <summary>Compare the lines · edit the phrase</summary>
+          <CompareChart lines={[
+            { label: `${home.flag} ${home.name} · ${it.keyword}`, points: recent(it.series.pl), color: COLOR[home.code] },
+            ...LEAD_GEOS.filter((g) => it.series.byGeo[g]).map((g) => ({ label: `${FLAG[g]} ${GEO_NAME[g]} · ${twins.get(`${it.keyword}|${g}`)?.phrase ?? ""}`, points: recent(it.series.byGeo[g]!), color: COLOR[g], dashed: true })),
+          ]} />
+          {LEAD_GEOS.map((g) => (
+            <form key={g} action={editTwin} className="az-search-row">
+              <input type="hidden" name="keyword" value={it.keyword} /><input type="hidden" name="geo" value={g} />
+              <label className="muted">{FLAG[g]} {GEO_NAME[g]}</label>
+              <input name="phrase" defaultValue={twins.get(`${it.keyword}|${g}`)?.phrase ?? ""} maxLength={80} aria-label={`Search phrase in ${GEO_NAME[g]}`} />
+              <button className="btn btn-sm btn-ghost" type="submit">Save and read again</button>
+            </form>
+          ))}
+        </details>
+      </div>
+      <div className="rd-chart">
+        {lead.length ? <><Sparkline points={recent(lead).map(([, n]) => n)} width={160} height={44} /><small className="muted">{FLAG[b.geo]} Google interest, last 3 years</small></> : <small className="muted">read on the next run</small>}
+      </div>
+      <div className="rd-num">
+        <b className="tabnum pos">{pct(b.leadChange)}</b>
+        <small className="muted">vs last year in {GEO_NAME[b.geo]}</small>
+      </div>
     </article>
   );
 }
 
-export default async function Abroad({ searchParams }: { searchParams: Promise<{ note?: string; error?: string }> }) {
+export default async function Abroad({ searchParams }: { searchParams: Promise<{ note?: string; error?: string; v?: string }> }) {
   const sp = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
@@ -97,71 +114,79 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
   const onWay = v.items.filter((i) => i.best.cls === "on_its_way");
   const rest = v.items.filter((i) => i.best.cls === "already_here" || i.best.cls === "no_signal");
   const unread = v.keywords.filter((k) => !v.items.some((i) => i.keyword === k));
-  // Ideas grouped by the product they rose next to, so a long list reads as a few short ones.
-  const groups = [...v.ideas.reduce((m, i) => m.set(i.from, [...(m.get(i.from) ?? []), i]), new Map<string, AbroadIdea[]>())].sort((a, b) => b[1].length - a[1].length);
-  const SHOW = 6;
+  const TABS: [Tab, string, number][] = [["quiet", "Rising there, quiet here", quiet.length], ["way", "On its way", onWay.length], ["here", "Already here / no lead", rest.length], ["new", "New from abroad", v.ideas.length]];
+  const tab: Tab = (TABS.map((t) => t[0]) as string[]).includes(sp.v ?? "") ? (sp.v as Tab) : quiet.length || !v.ideas.length ? "quiet" : "new";
+  const rows = tab === "quiet" ? quiet : tab === "way" ? onWay : tab === "here" ? rest : [];
+  const prepare = [...quiet, ...onWay].filter((i) => i.best.arrival).sort((a, b) => Number(b.best.arrival!.due) - Number(a.best.arrival!.due) || a.best.arrival!.week.localeCompare(b.best.arrival!.week)).slice(0, 8);
 
   return (
     <>
       <header className="az-pagehead">
         <div>
+          <div className="eyebrow">Intelligence</div>
           <h1 className="page">Coming from abroad</h1>
           <p className="sub">Products rising in 🇺🇸 the US and 🇬🇧 the UK while {v.home.flag} {H} is still quiet. Trends there usually reach {H} weeks to months later: this is the time to stock up, list and collect reviews.</p>
         </div>
+        <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn" /></form>
       </header>
       <AutoRefresh active={v.waiting > 0} every={10000} />
       {sp.error && <p className="card cp-error">{sp.error}</p>}
-      {sp.note && <p className="card ab-note">{sp.note}</p>}
-      <section className="card ab-status">
-        <div className="ab-kpis tabnum">
-          <span><small>Keywords watched</small><b>{int(v.keywords.length)}</b></span>
-          <span><small>Last read</small><b>{v.lastRead ? ago(v.lastRead) : "never"}</b></span>
-          <span><small>Waiting in the scanner</small><b>{int(v.waiting)}</b></span>
-          {LEAD_GEOS.map((g) => <span key={g}><small>{FLAG[g]} {H} behind {GEO_NAME[g]}</small><b>{v.usual[g] ? `${v.usual[g]!.weeks} weeks` : "learning"}</b></span>)}
-        </div>
-        <div className="ab-status-go">
-          <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn btn-sm" /></form>
-          <small className="muted">Read weekly · scanner 0.11.3+</small>
-        </div>
-      </section>
+      {sp.note && <div className="card az-callout"><span>{sp.note}</span></div>}
 
-      <StepFlow id="abroad">
-        <Step label="1 · Rising there, quiet here" hint={`Clearly up on last year abroad, flat or too small in ${H}. The best moment to get in.`} badge={quiet.length ? String(quiet.length) : undefined}>
-          {quiet.length ? <div className="ab-grid">{quiet.map((it) => <Card key={it.keyword} it={it} v={v} />)}</div>
-            : <p className="muted">{v.items.length ? `Nothing rising abroad that ${H} has not picked up yet.` : unread.length ? "No readings yet: press Read now and keep Chrome open." : "Track keywords in Market research to watch them abroad."}</p>}
-        </Step>
-        <Step label="2 · On its way" hint={`Rising abroad, and ${H} has just started: the window is closing.`} badge={onWay.length ? String(onWay.length) : undefined}>
-          {onWay.length ? <div className="ab-grid">{onWay.map((it) => <Card key={it.keyword} it={it} v={v} />)}</div> : <p className="muted">None right now.</p>}
-        </Step>
-        <Step label="3 · Already here or no lead" hint={`${H} rose first or at the same time, or nothing is rising abroad. Listed for honesty.`}>
-          {rest.length ? (
-            <details><summary>{rest.length} keywords</summary>
-              <div className="ab-scroll"><table className="t"><thead><tr><th style={{ textAlign: "left" }}>Keyword</th><th style={{ textAlign: "left" }}>Abroad</th><th className="num">There vs last year</th><th className="num">{H} vs last year</th><th>Status</th></tr></thead>
-                <tbody>{rest.map((it) => <tr key={it.keyword}><td style={{ textAlign: "left" }}><G q={it.keyword} geo={v.home.code} /></td><td style={{ textAlign: "left" }}>{FLAG[it.best.geo]} <G q={it.best.phrase} geo={it.best.geo} /></td><td className="num tabnum">{pct(it.best.leadChange)}</td><td className="num tabnum">{it.best.plTooFew ? "too few" : pct(it.best.plChange)}</td><td>{it.best.cls === "already_here" ? "Already here" : "Not rising abroad"}</td></tr>)}</tbody>
-              </table></div>
-            </details>
-          ) : <p className="muted">—</p>}
-          {unread.length > 0 && <p className="muted ab-unread">Not read yet ({unread.length}): {unread.join(" · ")}</p>}
-        </Step>
-        <Step label="4 · New from abroad" hint={`Searches that started rising in the US and the UK around your products and that you do not watch yet. Open one on Google to see the product, then research it in ${H}.`} badge={v.ideas.length ? String(v.ideas.length) : undefined}>
-          {groups.length ? (
-            <div className="ab-groups">{groups.map(([from, list]) => (
-              <section key={from} className="card ab-group">
-                <h4>Around “<G q={from} geo={v.home.code} photos={false} />” <span className="muted tabnum">{list.length} rising</span></h4>
-                <table className="t ab-ideas-t">
-                  <tbody>{list.slice(0, SHOW).map((i) => <IdeaRow key={`${i.geo}|${i.query}`} i={i} home={v.home} />)}</tbody>
-                </table>
-                {list.length > SHOW && (
-                  <details className="ab-more"><summary>Show {list.length - SHOW} more</summary>
-                    <table className="t ab-ideas-t"><tbody>{list.slice(SHOW).map((i) => <IdeaRow key={`${i.geo}|${i.query}`} i={i} home={v.home} />)}</tbody></table>
-                  </details>
-                )}
-              </section>
-            ))}</div>
-          ) : <p className="muted">They appear after the first reads.</p>}
-        </Step>
-      </StepFlow>
-      <p className="muted">Google Trends shows interest, not sales, and each country’s line is scaled 0–100 on its own. The dates are hints from past patterns, never promises.</p>
+      <div className="az-kpis">
+        <div className="az-kpi"><span>Rising there, quiet here</span><b className={`tabnum ${quiet.length ? "pos" : ""}`}>{quiet.length}</b><small className="muted">the best moment to get in</small></div>
+        <div className="az-kpi"><span>On its way</span><b className="tabnum">{onWay.length}</b><small className="muted">{H} has just started</small></div>
+        <div className="az-kpi"><span>Keywords watched</span><b className="tabnum">{v.keywords.length}</b><small className="muted">{v.waiting ? `${v.waiting} reads waiting in the scanner` : "tracked + niche keywords"}</small></div>
+        {LEAD_GEOS.map((g) => <div key={g} className="az-kpi"><span>{FLAG[g]} {H} behind {GEO_NAME[g]}</span><b className="tabnum" style={{ fontSize: 18 }}>{v.usual[g] ? `${v.usual[g]!.weeks} weeks` : "learning"}</b><small className="muted">{v.usual[g] ? `from ${v.usual[g]!.from} products` : "needs a few products with 2+ years"}</small></div>)}
+        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.3+</small></div>
+      </div>
+
+      {prepare.length > 0 && (
+        <section className="card">
+          <div className="az-card-head"><h3>Prepare now</h3><small className="muted">expected arrival in {H} from its delay behind the US / UK</small></div>
+          <ol className="rd-prep">
+            {prepare.map((it) => { const a = it.best.arrival!; return (
+              <li key={it.keyword}>
+                <span className="rd-prep-date tabnum">{a.due ? "now" : fmtDay(plusDays(a.week, -42))}<small className="muted">order by</small></span>
+                <span className="rd-prep-what"><G q={it.keyword} geo={v.home.code} bold photos={false} /><span className="muted"> · {FLAG[it.best.geo]} {it.best.phrase}</span><br /><small className="muted">{a.due ? `due in ${H} now` : `arrives ~${fmtDay(a.week)} · content from ${fmtDay(plusDays(a.week, -21))} · ads from ${fmtDay(plusDays(a.week, -7))}`}</small></span>
+              </li>
+            ); })}
+          </ol>
+        </section>
+      )}
+
+      <div className="rd-bar">
+        <div className="az-seg" role="tablist" aria-label="Coming from abroad view">
+          {TABS.map(([id, label, n]) => <Link key={id} href={`/trends/abroad?v=${id}`} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} scroll={false}>{label} <span className="tabnum muted">{n}</span></Link>)}
+        </div>
+      </div>
+
+      {tab === "new" ? (
+        v.ideas.length ? (
+          <section className="card rd-list">
+            {v.ideas.map((i) => (
+              <article key={`${i.geo}|${i.query}`} className="rd-row">
+                <div className="rd-main">
+                  <div className="rd-title">{FLAG[i.geo]} <G q={i.query} geo={i.geo} bold /></div>
+                  <div className="rd-tags">{i.breakout && <span className="tag rd-fit">Breakout</span>}<span className="tag">rising near “{i.from}”</span></div>
+                </div>
+                <div className="rd-chart" />
+                <div className="rd-num">
+                  <b className="tabnum pos">{i.breakout ? "Breakout" : i.value ? `+${int(i.value)}%` : "—"}</b>
+                  <small className="muted">Google rising search in {GEO_NAME[i.geo]}</small>
+                  <form action={researchIdea} className="rd-actions"><input type="hidden" name="query" value={i.query} /><PendingSubmit label={`Research in ${H}`} pending="Translating…" className="btn btn-sm btn-ghost" /></form>
+                </div>
+              </article>
+            ))}
+          </section>
+        ) : <section className="card"><p className="muted" style={{ margin: 0 }}>They appear after the first reads.</p></section>
+      ) : rows.length ? (
+        <section className="card rd-list">{rows.map((it) => <Row key={it.keyword} it={it} v={v} />)}</section>
+      ) : (
+        <section className="card"><p className="muted" style={{ margin: 0 }}>{!v.items.length ? (unread.length ? "No readings yet: press Read now and keep Chrome open." : "Track keywords in Market research to watch them abroad.") : tab === "quiet" ? `Nothing rising abroad that ${H} has not picked up yet.` : "None right now."}</p></section>
+      )}
+      {unread.length > 0 && tab !== "new" && <p className="muted" style={{ fontSize: 13 }}>Not read yet ({unread.length}): {unread.join(" · ")}</p>}
+      <p className="muted" style={{ fontSize: 13 }}>Google Trends shows interest, not sales, and each country’s line is scaled 0–100 on its own. Year on year compares the last 12 weeks with the same weeks a year earlier, so a normal yearly peak is not a trend. The arrival date is the rise abroad plus {H}’s delay behind that country, learned from products that went through it before: a hint from past patterns, never a promise. Order 6 weeks before, content 3 weeks, ads from the week before.</p>
     </>
   );
 }

@@ -1427,40 +1427,9 @@ html:not([data-theme="dark"]) .sc-stage {
 .seller-copy { margin-left: 6px; font-weight: 600; }
 
 /* Coming from abroad */
-.ab-status { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; text-align: left; }
-.ab-kpis { display: flex; gap: 28px; flex-wrap: wrap; }
-.ab-kpis span { display: flex; flex-direction: column; gap: 2px; }
-.ab-kpis small { color: var(--ink); opacity: .65; font-size: 12px; }
-.ab-kpis b { font-size: 18px; }
-.ab-status-go { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .ab-q { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.ab-scroll { overflow-x: auto; }
-.ab-unread { font-size: 13px; line-height: 1.6; }
-.ab-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 14px; align-items: start; }
-.ab-group { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; }
-.ab-group h4 { margin: 0; font-size: 14px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.ab-ideas-t { width: 100%; table-layout: fixed; }
-.ab-ideas-t td { padding: 6px 4px; vertical-align: middle; }
-.ab-ideas-t td:nth-child(2) { width: 92px; }
-.ab-ideas-t td:nth-child(3) { width: 56px; }
-.ab-ideas-t td:nth-child(4) { width: 172px; }
-.ab-idea-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ab-more summary { cursor: pointer; font-size: 13px; color: var(--accent-ink); }
-.ab-note { border-left: 3px solid var(--accent); }
-.ab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
-.ab-card { display: flex; flex-direction: column; gap: 10px; }
-.ab-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-.ab-head h3 { margin: 0; }
-.ab-head p { margin: 2px 0 0; }
-.ab-figs { display: flex; gap: 14px; text-align: right; }
-.ab-figs span { display: flex; flex-direction: column; }
-.ab-figs small { color: var(--ink); opacity: .65; font-size: 12px; }
-.ab-figs b { font-size: 18px; }
-.ab-figs b.pos { color: var(--pos); }
-.ab-facts { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .ab-chart { margin: 0; }
 .ab-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; }
 .ab-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .ab-edit summary { cursor: pointer; font-size: 13px; }
 .ab-edit form { margin-top: 8px; }
-@media (max-width: 520px) { .ab-grid, .ab-groups { grid-template-columns: 1fr; } .ab-head { flex-direction: column; } .ab-figs { text-align: left; } .ab-status-go { align-items: flex-start; } .ab-ideas-t td:nth-child(3) { display: none; } .ab-ideas-t td:nth-child(4) { width: 150px; } }
