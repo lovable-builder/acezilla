@@ -41,6 +41,34 @@ export const httpsUrl = (v: unknown, hostOk: (host: string) => boolean = () => t
   if (typeof v !== "string" || v.length > 800) return null;
   try { const u = new URL(v); return u.protocol === "https:" && hostOk(u.hostname) ? u.toString() : null; } catch { return null; }
 };
+/**
+ * One key per photo, whatever size the shop serves it in: Amazon sends the same picture as
+ * ._AC_SX466_, ._AC_SL1500_ …; AliExpress adds _640x640.jpg_.webp; Allegro changes /s512/ to /original/.
+ */
+export function photoKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const amz = u.pathname.match(/\/images\/I\/([^./]+)/);
+    if (amz) return `amazon:${amz[1]}`;
+    if (/allegroimg\.com$/.test(u.hostname)) return `allegro:${u.pathname.split("/").filter(Boolean).pop() ?? u.pathname}`;
+    if (/alicdn\.com$|aliexpress-media\.com$/.test(u.hostname)) return `ali:${u.pathname.replace(/(\.(jpe?g|png|webp))(_.*)?$/i, "$1").replace(/_\d+x\d+[^/]*$/, "")}`;
+    return `${u.hostname}${u.pathname}`;
+  } catch { return url; }
+}
+
+/** Full-size address for a photo where the shop lets us ask for it (Amazon: drop the size code). */
+function fullPhoto(url: string): string {
+  return url.replace(/(\/images\/I\/[^./]+)\.[^/]*?(\.(jpe?g|png|webp))$/i, "$1$2");
+}
+
+/** Each photo once, in gallery order, at the largest size we can ask for. */
+export function uniquePhotos(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const u of urls) { const k = photoKey(u); if (seen.has(k)) continue; seen.add(k); out.push(fullPhoto(u)); }
+  return out;
+}
+
 const IMAGE_HOSTS = /(^|\.)(allegroimg\.com|allegrostatic\.com|media-amazon\.com|ssl-images-amazon\.com|images-amazon\.com|alicdn\.com|aliexpress-media\.com|ceneostatic\.pl|ceneo\.pl)$/;
 
 /** What the scanner sent for a listing, checked and clamped (the ingest endpoint is open to anyone holding a token). */
@@ -51,7 +79,7 @@ export function cleanListing(raw: unknown): ListingFacts | null {
   const params = Array.isArray(o.params) ? o.params.flatMap((p) => { const r = (p ?? {}) as Record<string, unknown>; const name = str(r.name, 60); const value = str(r.value, 160); return name && value ? [{ name, value }] : []; }).slice(0, 60) : [];
   return {
     title, price: pos(o.price, 1e7), currency: /^[A-Z]{3}$/.test(String(o.currency)) ? String(o.currency) : null,
-    images: [...new Set((Array.isArray(o.images) ? o.images : []).map((x) => httpsUrl(x, (h) => IMAGE_HOSTS.test(h))).filter((x): x is string => !!x))].slice(0, 20),
+    images: uniquePhotos((Array.isArray(o.images) ? o.images : []).map((x) => httpsUrl(x, (h) => IMAGE_HOSTS.test(h))).filter((x): x is string => !!x)).slice(0, 20),
     description: longText(o.description, 8000), headings: strs(o.headings, 30, 120), bullets: strs(o.bullets, 40, 400), params,
     url: httpsUrl(o.url), delivery: str(o.delivery, 80) || null, rating: pos(o.rating, 5), reviews: pos(o.reviews, 1e8), sold: pos(o.sold, 1e9),
     badges: strs(o.badges, 10, 40), variants: strs(o.variants, 20, 60), seller: str(o.seller, 80) || null,

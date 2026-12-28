@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LISTING_SOURCE_NAME, compareListings, listingRef, type ListingAdvice, type ListingComparison, type ListingFacts } from "@acezilla/models";
+import { LISTING_SOURCE_NAME, compareListings, listingRef, uniquePhotos, type ListingAdvice, type ListingComparison, type ListingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
 import { LiveFilter } from "@/components/app/live-filter";
 import { CopyButton } from "@/components/seo/copy-button";
@@ -96,6 +96,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
   // Their listing: stored read, or ask the scanner (once) the moment it is picked.
   const key = ref ? `${ref.source}:${ref.id}` : "";
   const theirs = ref ? await loadRead<ListingFacts>(supabase, current.id, ref.source, ref.id) : null;
+  if (theirs) theirs.data.images = uniquePhotos(theirs.data.images ?? []); // reads saved before photos were de-duplicated
   let state: ReadState = ref ? await readState(supabase, current.id, "listing", key, theirs?.at ?? null) : { state: "none" };
   if (ref && state.state === "none") { await queueRead(admin, current.id, "listing", key, ref.url); state = { state: "waiting", since: new Date().toISOString() }; }
 
@@ -103,7 +104,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
   const [channel, myId] = (sp.mine ?? "").split(":");
   let yours: ListingFacts | null = null;
   let yoursError: string | null = null;
-  if (channel && myId) { try { yours = await readMyListing(admin, shopWs, channel, myId); } catch (e) { yoursError = e instanceof Error ? e.message : "Your listing could not be read"; } }
+  if (channel && myId) { try { yours = await readMyListing(admin, shopWs, channel, myId); yours.images = uniquePhotos(yours.images); } catch (e) { yoursError = e instanceof Error ? e.message : "Your listing could not be read"; } }
   const cmp = theirs && yours ? compareListings(theirs.data, yours, await searchWords(supabase, current.id, kw), { titleMax: channel === "allegro" ? 75 : 120 }) : null;
 
   const briefQ = supabase.from("copy_brief").select("id,ai,created_at").eq("workspace_id", current.id).eq("kind", "listing");

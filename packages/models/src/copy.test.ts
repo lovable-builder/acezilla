@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanListing, compareListings, hasPhrase, listingRef, parseListingAdvice, type ListingFacts } from "./copy-listing";
+import { cleanListing, compareListings, hasPhrase, listingRef, parseListingAdvice, photoKey, uniquePhotos, type ListingFacts } from "./copy-listing";
 import { adBreakdown, adRef, cleanAd, cleanLanding, parseLibraryDate } from "./copy-ad";
 
 const L = (p: Partial<ListingFacts>): ListingFacts => ({ title: "", price: null, currency: null, images: [], description: "", headings: [], bullets: [], params: [], url: null, delivery: null, rating: null, reviews: null, sold: null, ...p });
@@ -82,4 +82,12 @@ test("ads and landing pages: private and non-https addresses dropped", () => {
   assert.equal(cleanAd({ texts: ["x".repeat(50)], landing: "https://192.168.1.1/x" })?.landing, null);
   assert.equal(cleanLanding({ url: "http://shop.pl" }), null);
   assert.equal(cleanAd({ texts: [] }), null);
+});
+
+test("the same photo in several sizes counts once, at full size", () => {
+  const a = "https://m.media-amazon.com/images/I/71Ab+cD-XyL";
+  assert.deepEqual(uniquePhotos([`${a}._AC_SX466_.jpg`, `${a}._AC_SL1500_.jpg`, `${a}._AC_US40_.jpg`, "https://m.media-amazon.com/images/I/61Zz9.jpg"]),
+    [`${a}.jpg`, "https://m.media-amazon.com/images/I/61Zz9.jpg"]);
+  assert.equal(photoKey("https://a.allegroimg.com/s512/1162a5/abc123"), photoKey("https://a.allegroimg.com/original/1162a5/abc123"));
+  assert.equal(photoKey("https://ae01.alicdn.com/kf/Sabc.jpg_640x640.jpg_.webp"), photoKey("https://ae01.alicdn.com/kf/Sabc.jpg"));
 });

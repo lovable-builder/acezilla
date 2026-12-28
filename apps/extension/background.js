@@ -774,12 +774,27 @@ async function readListingPage() {
   const priceText = (amazon && (document.querySelector('#corePrice_feature_div .a-offscreen, .priceToPay .a-offscreen, #price_inside_buybox')?.textContent)) || (offer && (offer.price || offer.lowPrice)) || meta('product:price:amount') || meta('price') || document.querySelector('[itemprop="price"]')?.getAttribute('content') || document.querySelector('[aria-label*="cena" i], [class*="price" i]')?.textContent
   const currency = (offer && offer.priceCurrency) || meta('product:price:currency') || (/amazon\.de|aliexpress/.test(host) && /€/.test(String(priceText)) ? 'EUR' : null)
   // Photos: structured data, Amazon's image map, then large images in the gallery.
-  const imgs = new Set()
-  const addImg = (u) => { if (typeof u === 'string' && /^https:\/\//.test(u) && !/sprite|icon|logo|avatar|\.svg/i.test(u)) imgs.add(u) }
+  // One entry per photo: shops serve the same picture in many sizes under different addresses.
+  const imgs = new Map()
+  const photoKey = (u) => { const a = u.match(/\/images\/I\/([^./]+)/); if (a) return 'amz:' + a[1]; try { const x = new URL(u); return /allegroimg/.test(x.hostname) ? 'alg:' + x.pathname.split('/').pop() : x.hostname + x.pathname.replace(/(\.(jpe?g|png|webp))(_.*)?$/i, '$1').replace(/_\d+x\d+[^/]*$/, '') } catch (_e) { return u } }
+  const addImg = (u) => { if (typeof u === 'string' && /^https:\/\//.test(u) && !/sprite|icon|logo|avatar|play-button|\.svg|\.gif/i.test(u)) { const k = photoKey(u); if (!imgs.has(k)) imgs.set(k, u) } }
   ;(Array.isArray(ld?.image) ? ld.image : ld?.image ? [ld.image] : []).forEach((x) => addImg(typeof x === 'string' ? x : x && x.url))
-  if (amazon) { try { Object.keys(JSON.parse(document.querySelector('#landingImage')?.getAttribute('data-a-dynamic-image') || '{}')).forEach(addImg) } catch (_e) { /* ignore */ } document.querySelectorAll('#altImages img').forEach((i) => addImg((i.getAttribute('src') || '').replace(/\._[^.]+_\./, '.'))) }
-  document.querySelectorAll('img').forEach((i) => { if ((i.naturalWidth || i.width) >= 300) addImg(i.currentSrc || i.src) })
-  addImg(meta('og:image'))
+  if (amazon) {
+    // The whole gallery, full size, in order: Amazon keeps it in the page script as colorImages.initial[].hiRes.
+    const html = [...document.scripts].map((x) => x.textContent || '').find((t) => t.includes("'colorImages'") || t.includes('"colorImages"')) || ''
+    const at = html.search(/['"]initial['"]\s*:\s*\[/)
+    if (at >= 0) {
+      const end = html.indexOf('colorToAsin', at)
+      const part = html.slice(at, end > at ? end : at + 200000)
+      // One gallery entry = one photo: its zoom version (hiRes) or, when there is none, the normal one (large).
+      for (const m of part.matchAll(/"hiRes"\s*:\s*(?:null|"(https:[^"]+)")[^{}]*?"large"\s*:\s*"(https:[^"]+)"/g)) addImg(m[1] || m[2])
+    }
+    // Thumbnails use other ids than the gallery, so read them only when the gallery was not found.
+    if (!imgs.size) try { Object.keys(JSON.parse(document.querySelector('#landingImage')?.getAttribute('data-a-dynamic-image') || '{}')).forEach(addImg) } catch (_e) { /* ignore */ }
+    if (!imgs.size) document.querySelectorAll('#altImages img').forEach((i) => addImg((i.getAttribute('src') || '').replace(/\._[^.]+_\./, '.')))
+  }
+  if (!amazon || !imgs.size) document.querySelectorAll('img').forEach((i) => { if ((i.naturalWidth || i.width) >= 300) addImg(i.currentSrc || i.src) })
+  if (!imgs.size) addImg(meta('og:image'))
   // Parameters: two-cell table rows and definition lists ("Moc: 42 W").
   const params = []
   const seen = new Set()
@@ -811,7 +826,7 @@ async function readListingPage() {
   const variants = [...document.querySelectorAll('[role="radiogroup"] [role="radio"], [class*="variant" i] li, #twister li')].map((x) => clean(x.getAttribute('title') || x.innerText)).filter((t) => t && t.length <= 60).slice(0, 20)
   const seller = clean(ld?.brand?.name || (amazon && document.querySelector('#sellerProfileTriggerId, #bylineInfo')?.innerText) || '').slice(0, 80) || null
   const detail = {
-    title, price: num(priceText), currency: currency || null, images: [...imgs].slice(0, 20), description, headings, bullets, params: params.slice(0, 60),
+    title, price: num(priceText), currency: currency || null, images: [...imgs.values()].slice(0, 20), description, headings, bullets, params: params.slice(0, 60),
     url: location.href.split('#')[0], delivery: deliveryM ? clean(deliveryM[1]).slice(0, 80) : null, rating: num(ratingM), reviews: reviewsM ? parseInt(String(reviewsM).replace(/\D/g, ''), 10) || null : null,
     sold: soldM ? parseInt(soldM[1].replace(/\D/g, ''), 10) || null : null, badges, variants, seller,
   }
