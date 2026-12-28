@@ -35,3 +35,5 @@ export * from "./radar-forecast";
 export * from "./keyword-lang";
 export * from "./markets";
 export * from "./prep-calendar";
+export * from "./copy-listing";
+export * from "./copy-ad";

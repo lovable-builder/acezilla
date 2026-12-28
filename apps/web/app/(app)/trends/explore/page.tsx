@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { CopyLink } from "@/components/trends/copy-link";
 import Link from "next/link";
 import { Suspense } from "react";
 import { KeywordSearchFromUrl } from "@/components/trends/explorer-url";
@@ -100,7 +101,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
         <td style={{ textAlign: "left", maxWidth: 360 }} className="ca-opt"><small className="muted" title={a.text ?? undefined}>{a.text ? (a.text.length > 140 ? `${a.text.slice(0, 140)}…` : a.text) : "—"}</small></td>
         <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}</td>
         <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>
-        <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
+        <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null} <CopyLink url={a.url} keyword={keyword} /></td>
         <td className="num"><RunCompetitorButton advertiser={a.advertiser} site={a.site} known={known.has(competitorQuery(a.advertiser, a.site).toLowerCase())} /></td>
       </tr>
     );

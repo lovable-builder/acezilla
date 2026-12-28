@@ -164,3 +164,26 @@ test("returns: one entry per item with reason and comment", async () => {
   assert.equal(r[0]!.externalId, "return:x1:0"); assert.equal(r[0]!.product, "Lampa LED"); assert.equal(r[0]!.body, "not as described: Pilot nie działa"); assert.equal(r[0]!.positive, false);
   assert.equal(r[1]!.body, "dont like it");
 });
+
+test("offer detail: description as text, headings, bullets, parameters from offer and product, photos", async () => {
+  const { loadAllegroOfferDetail } = await import("./allegro");
+  let path = "";
+  const f = (async (u: string) => { path = new URL(u).pathname; return json({
+    name: "Wentylator sufitowy LED 42W", sellingMode: { price: { amount: "349.00", currency: "PLN" } },
+    images: [{ url: "https://a.allegroimg.com/original/1" }, "https://a.allegroimg.com/original/2", { url: "javascript:alert(1)" }],
+    description: { sections: [{ items: [{ type: "TEXT", content: "<h2>Cichy &amp; mocny</h2><ul><li>3 prędkości</li><li>Pilot</li></ul>" }, { type: "IMAGE", url: "x" }] }] },
+    parameters: [{ name: "Moc", values: ["42 W"] }, { name: "Stan", valuesLabels: ["Nowy"] }],
+    productSet: [{ product: { parameters: [{ name: "Moc", values: ["40"] }, { name: "Średnica", rangeValue: { from: "100", to: "120" } }] } }],
+    delivery: { handlingTime: "PT24H" },
+  }); }) as unknown as typeof fetch;
+  const d = await loadAllegroOfferDetail(ctx(f), "123");
+  assert.equal(path, "/sale/product-offers/123");
+  assert.equal(d.title, "Wentylator sufitowy LED 42W");
+  assert.equal(d.price, 349);
+  assert.deepEqual(d.images, ["https://a.allegroimg.com/original/1", "https://a.allegroimg.com/original/2"]);
+  assert.deepEqual(d.headings, ["Cichy & mocny"]);
+  assert.deepEqual(d.bullets, ["3 prędkości", "Pilot"]);
+  assert.deepEqual(d.params, [{ name: "Moc", value: "42 W" }, { name: "Stan", value: "Nowy" }, { name: "Średnica", value: "100-120" }]);
+  assert.ok(d.description.includes("Cichy & mocny") && !d.description.includes("<"));
+  assert.equal(d.delivery, "ships in 24h");
+});

@@ -264,6 +264,49 @@ export async function loadAllegroOfferImages(c: AllegroCtx, offers: OfferInfo[],
   return out;
 }
 
+/** Text of an HTML fragment: tags dropped, entities for the common characters decoded, whitespace collapsed. */
+export function htmlText(html: string): string {
+  return html.replace(/<(br|\/p|\/li|\/h[1-6])\s*\/?>/gi, "\n").replace(/<li[^>]*>/gi, "• ").replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+}
+
+/** Your own listing as a buyer sees it, for comparing with a best seller. */
+export interface ListingDetail {
+  title: string; price: number | null; currency: string | null; images: string[];
+  /** Description as plain text, sections joined. */ description: string;
+  /** Headings found in the description (h1-h3, or a bold first line of a section). */ headings: string[];
+  bullets: string[]; params: { name: string; value: string }[]; url: string | null;
+  delivery: string | null; rating: number | null; reviews: number | null; sold: number | null;
+}
+
+const paramValue = (p: any): string => {
+  const vals: string[] = Array.isArray(p?.valuesLabels) && p.valuesLabels.length ? p.valuesLabels : Array.isArray(p?.values) ? p.values : [];
+  const range = p?.rangeValue ? `${p.rangeValue.from ?? ""}-${p.rangeValue.to ?? ""}` : "";
+  return [...vals.map(String), range].filter(Boolean).join(", ").slice(0, 120);
+};
+
+/** One offer in full: title, description (text only), parameters, price, photos. Read-only (`sale:offers:read`). */
+export async function loadAllegroOfferDetail(c: AllegroCtx, offerId: string): Promise<ListingDetail> {
+  const d = await allegroGet(c, `/sale/product-offers/${encodeURIComponent(offerId)}`);
+  const html: string[] = [];
+  for (const sec of Array.isArray(d?.description?.sections) ? d.description.sections : []) for (const it of Array.isArray(sec?.items) ? sec.items : []) if (it?.type === "TEXT" && typeof it.content === "string") html.push(it.content);
+  const joined = html.join("\n");
+  const headings = [...joined.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map((m) => htmlText(m[1]!)).filter(Boolean).slice(0, 30);
+  const bullets = [...joined.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => htmlText(m[1]!)).filter(Boolean).slice(0, 40);
+  const raw: any[] = [...(Array.isArray(d?.parameters) ? d.parameters : []), ...((Array.isArray(d?.productSet) ? d.productSet : []).flatMap((x: any) => Array.isArray(x?.product?.parameters) ? x.product.parameters : []))];
+  const seen = new Set<string>();
+  const params = raw.flatMap((p) => { const name = String(p?.name ?? "").trim(); const value = paramValue(p); if (!name || !value || seen.has(name)) return []; seen.add(name); return [{ name: name.slice(0, 80), value }]; }).slice(0, 60);
+  const images = (Array.isArray(d?.images) ? d.images : []).map((x: unknown) => safeImageUrl(typeof x === "string" ? x : (x as { url?: unknown } | null)?.url)).filter((u: string | null): u is string => !!u).slice(0, 20);
+  const price = Number(d?.sellingMode?.price?.amount);
+  const handling = typeof d?.delivery?.handlingTime === "string" ? d.delivery.handlingTime : null;
+  return {
+    title: String(d?.name ?? ""), price: price > 0 ? price : null, currency: typeof d?.sellingMode?.price?.currency === "string" ? d.sellingMode.price.currency : null, images,
+    description: htmlText(joined).slice(0, 8000), headings, bullets, params, url: `https://allegro.pl/oferta/${encodeURIComponent(offerId)}`,
+    delivery: handling ? `ships in ${handling.replace(/^PT?/, "").toLowerCase()}` : null, rating: null, reviews: null, sold: null,
+  };
+}
+
 // ---------------- into the shared dataset ----------------
 /** Ad spend per offer per day, from billing entries classified as ads. Revenue is not attributed here (Allegro does not report it per ad); real sales come in as orders. */
 export function buildAllegroDataset(o: { sellerId: string; sellerName: string; currency: string; fees: FeeEntry[]; offers: OfferInfo[]; orders: Dataset["orders"] }): Dataset {

@@ -25,7 +25,7 @@ export function Shell({ children, workspaces, currentId, markets, market, email,
   const here = itemFor(path);
   const shown = new Set(present);
   const groups = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.needsData || shown.has(i.href)) })).filter((g) => g.items.length);
-  const tabs = (here ? TABS[here.href] : undefined)?.filter((t) => shown.has(t.href));
+  const tabs = (here ? TABS[here.href] : undefined)?.filter((t) => t.always || shown.has(t.href));
   const activeTab = tabs?.filter((t) => path === t.href || path.startsWith(`${t.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   // Phones: the sidebar is a drawer opened from the top bar. It closes on navigation and on Escape.
   const [open, setOpen] = useState(false);

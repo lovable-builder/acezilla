@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { adMentions, adSearchTerm, marketOf, parseTrendsWeekly, tiktokAdvertiserMatches, trendsFallbacks, weekStart } from "@acezilla/models";
+import { adMentions, adRef, adSearchTerm, cleanAd, cleanLanding, cleanListing, listingRef, marketOf, parseTrendsWeekly, tiktokAdvertiserMatches, trendsFallbacks, weekStart } from "@acezilla/models";
 import { likeExact } from "@/lib/explorer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scannerFamily, workspaceForToken } from "@/lib/scanner";
@@ -52,6 +52,37 @@ export async function POST(req: Request) {
 
   if (body.ok !== true) {
     await admin.from("scan_request").update({ status: "failed", error: String(body.error ?? "Scan failed").slice(0, 200), completed_at: new Date().toISOString() }).eq("id", request.id);
+    return NextResponse.json({ ok: true });
+  }
+  // Copy tab: one listing, one ad's detail page, or the page that ad links to. The address is in search_term; the keyword is
+  // the item's key ("allegro:123", "meta_ad:456") so the landing page can be filed under its ad.
+  if (request.marketplace === "listing" || request.marketplace === "ad_detail" || request.marketplace === "landing") {
+    const now = new Date().toISOString();
+    const url = typeof request.search_term === "string" ? request.search_term : "";
+    const fail = async (error: string) => { await admin.from("scan_request").update({ status: "failed", error, completed_at: now }).eq("id", request.id); return NextResponse.json({ ok: true }); };
+    let row: { source: string; external_id: string; url: string | null; data: unknown } | null = null;
+    if (request.marketplace === "listing") {
+      const ref = listingRef(url); const facts = cleanListing(body.detail);
+      if (!ref || !facts) return fail("The listing page could not be read");
+      row = { source: ref.source, external_id: ref.id, url: ref.url, data: facts };
+    } else if (request.marketplace === "ad_detail") {
+      const ref = adRef(url); const facts = cleanAd(body.detail);
+      if (!ref || !facts) return fail("The ad page could not be read (it may have ended)");
+      row = { source: ref.source, external_id: ref.id, url: ref.url, data: facts };
+      // Then the page the ad sends people to, once per ad.
+      if (facts.landing) {
+        const key = `${ref.source}:${ref.id}`;
+        const { data: busy } = await admin.from("scan_request").select("id").eq("workspace_id", ws).eq("marketplace", "landing").eq("keyword", key).in("status", ["pending", "claimed"]).limit(1);
+        if (!busy?.length) await admin.from("scan_request").insert({ workspace_id: ws, category_id: null, keyword: key, marketplace: "landing", search_term: facts.landing });
+      }
+    } else {
+      const facts = cleanLanding(body.detail);
+      if (!facts || !/^(meta_ad|tiktok_ad|bing_ad):\d+$/.test(String(request.keyword))) return fail("The landing page could not be read");
+      row = { source: "landing", external_id: String(request.keyword), url: facts.url, data: facts };
+    }
+    const { error: saveError } = await admin.from("listing_read").upsert({ workspace_id: ws, ...row, read_at: now }, { onConflict: "workspace_id,source,external_id" });
+    if (saveError) return fail(`Could not save the result: ${saveError.message}`.slice(0, 200));
+    await admin.from("scan_request").update({ status: "done", completed_at: now }).eq("id", request.id);
     return NextResponse.json({ ok: true });
   }
   // Google Trends read in your browser (the server is often blocked): the weekly series goes into the keyword's demand.

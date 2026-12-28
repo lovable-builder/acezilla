@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { Dataset } from "./dataset";
 import { safeImageUrl } from "./image-url";
+import { htmlText, type ListingDetail } from "./allegro";
 
 /**
  * WooCommerce connects through the acezilla plugin installed on the store. The plugin pairs with a one-time code,
@@ -181,4 +182,29 @@ export function parseWooPush(body: unknown): WooPush | null {
     };
   }
   return null;
+}
+
+/**
+ * One product from the shop's public Store API (`/wp-json/wc/store/v1/products/<id>`), the same data any visitor sees.
+ * No key is used. Prices come in minor units with `currency_minor_unit`.
+ */
+export async function loadWooProductPublic(host: string, productId: string, f: typeof fetch = fetch): Promise<ListingDetail> {
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(host) || !/^\d{1,12}$/.test(productId)) throw new Error("Bad shop or product");
+  const res = await f(`https://${host}/wp-json/wc/store/v1/products/${productId}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`The shop answered ${res.status}`);
+  const p = (await res.json()) as any;
+  const html = `${p?.short_description ?? ""}\n${p?.description ?? ""}`;
+  const minor = Number(p?.prices?.currency_minor_unit ?? 2);
+  const price = Number(p?.prices?.price) / 10 ** (Number.isFinite(minor) ? minor : 2);
+  const attrs: any[] = Array.isArray(p?.attributes) ? p.attributes : [];
+  return {
+    title: htmlText(String(p?.name ?? "")), price: price > 0 ? price : null, currency: typeof p?.prices?.currency_code === "string" ? p.prices.currency_code : null,
+    images: (Array.isArray(p?.images) ? p.images : []).map((i: any) => safeImageUrl(i?.src)).filter((u: string | null): u is string => !!u).slice(0, 20),
+    description: htmlText(html).slice(0, 8000),
+    headings: [...html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map((m) => htmlText(m[1]!)).filter(Boolean).slice(0, 30),
+    bullets: [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => htmlText(m[1]!)).filter(Boolean).slice(0, 40),
+    params: attrs.flatMap((a) => { const name = htmlText(String(a?.name ?? "")); const value = (Array.isArray(a?.terms) ? a.terms : []).map((t: any) => htmlText(String(t?.name ?? ""))).filter(Boolean).join(", "); return name && value ? [{ name: name.slice(0, 80), value: value.slice(0, 120) }] : []; }).slice(0, 60),
+    url: typeof p?.permalink === "string" && p.permalink.startsWith("https://") ? p.permalink : null,
+    delivery: null, rating: Number(p?.average_rating) > 0 ? Number(p.average_rating) : null, reviews: Number(p?.review_count) > 0 ? Number(p.review_count) : null, sold: null,
+  };
 }

@@ -66,3 +66,9 @@ $('now').onclick = () => {
     chrome.storage.local.get('lastStatus', (s) => { if (!fromLast(s.lastStatus)) showStatus('ok', 'Up to date', 'No searches waiting.'); btn.disabled = false })
   }, 1500))
 }
+
+// Landing pages can be on any shop: the optional "https://*/*" permission, asked for only when you press the button.
+const ALL_SITES = { origins: ['https://*/*'] }
+function landingState() { chrome.permissions.contains(ALL_SITES, (ok) => { $('allowLanding').textContent = ok ? 'Landing pages allowed ✓' : 'Allow landing pages'; $('allowLanding').disabled = ok }) }
+landingState()
+$('allowLanding').onclick = () => chrome.permissions.request(ALL_SITES, (ok) => { out(ok ? 'Landing pages can now be read. Press Retry on the waiting one in acezilla.' : 'Not allowed. The ad itself is still read; only its landing page is skipped.'); landingState() })

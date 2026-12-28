@@ -1,6 +1,7 @@
 import type { MarketBrief } from "@acezilla/models";
 import { marketName, unitsLabel, type SellerRow } from "@/lib/best-sellers";
 import { int, money } from "@/lib/format";
+import { CopyLink } from "./copy-link";
 
 /** One line per product: picture, title linked to the listing, pieces, price, rating. Pieces, never money, lead the row. */
 export function SellerList({ rows, currency, showKeyword = true, country }: { rows: SellerRow[]; currency: string; showKeyword?: boolean; country?: string }) {
@@ -18,6 +19,7 @@ export function SellerList({ rows, currency, showKeyword = true, country }: { ro
               {r.sponsored ? <span className="tag">Sponsored</span> : null}
               {r.rating !== null ? ` ★ ${r.rating.toFixed(1)}` : ""}{r.reviews !== null && r.market !== "amazon" ? ` (${int(r.reviews)})` : ""}
               {showKeyword ? ` · found for “${r.keyword}”` : ""}
+              {" "}<CopyLink url={r.url} keyword={r.keyword} className="link seller-copy" />
             </small>
           </div>
           <div className="seller-num">
@@ -42,7 +44,7 @@ export function AdList({ rows, country }: { rows: SellerRow[]; country?: string 
           {r.image ? <img className="seller-img" src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="seller-img seller-img-empty" aria-hidden="true">{marketName(r.market, country).slice(0, 1)}</span>}
           <div className="seller-main">
             {r.url ? <a href={r.url} target="_blank" rel="noopener noreferrer nofollow" className="seller-title">{r.name || "Advertiser"}</a> : <span className="seller-title">{r.name}</span>}
-            <small className="muted"><span className="tag">{marketName(r.market, country)}</span> · “{r.keyword}”{r.started ? ` · running since ${r.started}` : ""}</small>
+            <small className="muted"><span className="tag">{marketName(r.market, country)}</span> · “{r.keyword}”{r.started ? ` · running since ${r.started}` : ""} <CopyLink url={r.url} keyword={r.keyword} className="link seller-copy" /></small>
           </div>
           <div className="seller-num">{(r.market === "meta_ads" || r.market === "tiktok_ads" || r.market === "bing_ads") && r.units !== null ? <><b className="tabnum">{int(r.units)}</b><small className="muted">days running</small></> : null}</div>
         </li>

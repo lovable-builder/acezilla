@@ -122,3 +122,22 @@ test("reviews push: approved kept (HTML stripped, no reviewer), others removed, 
   assert.equal(parseWooPush({ type: "reviews", reviews: [{ id: 1, status: "approved", date_gmt: "nope" }] }), null);
   assert.equal((parseWooPush({ type: "reviews", reviews: [{ id: 1, status: "approved", rating: 9, date_gmt: "2026-10-01T08:00:00Z" }] }) as { reviews: { rating: number | null }[] }).reviews[0]!.rating, null);
 });
+
+test("public product: Store API read without a key, prices in minor units, attributes as parameters", async () => {
+  const { loadWooProductPublic } = await import("./woocommerce");
+  let url = "";
+  const f = (async (u: string) => { url = u; return new Response(JSON.stringify({
+    name: "Lampa &amp; wentylator", permalink: "https://rimfya.pl/p/lampa", prices: { price: "34900", currency_code: "PLN", currency_minor_unit: 2 },
+    short_description: "<p>Krótko</p>", description: "<h3>Dlaczego</h3><ul><li>Cicha</li></ul>",
+    images: [{ src: "https://rimfya.pl/a.jpg" }], attributes: [{ name: "Kolor", terms: [{ name: "Czarny" }, { name: "Biały" }] }], average_rating: "4.50", review_count: 12,
+  }), { status: 200 }); }) as unknown as typeof fetch;
+  const d = await loadWooProductPublic("rimfya.pl", "42", f);
+  assert.equal(url, "https://rimfya.pl/wp-json/wc/store/v1/products/42");
+  assert.equal(d.title, "Lampa & wentylator");
+  assert.equal(d.price, 349);
+  assert.deepEqual(d.params, [{ name: "Kolor", value: "Czarny, Biały" }]);
+  assert.deepEqual(d.headings, ["Dlaczego"]);
+  assert.equal(d.reviews, 12);
+  await assert.rejects(loadWooProductPublic("evil.com/x", "42", f));
+  await assert.rejects(loadWooProductPublic("rimfya.pl", "../1", f));
+});

@@ -54,6 +54,8 @@ export async function GET(req: Request) {
   q = q.neq("marketplace", "bing_ads");
   // Google Trends jobs only go to scanners that can read Trends (0.9.7+); an older one would open the wrong page.
   if (version < 9007) q = q.neq("marketplace", "google_trends");
+  // Copy tab jobs (one listing, one ad, one landing page) need the readers added in 0.10.0.
+  if (version < 10000) q = q.not("marketplace", "in", "(listing,ad_detail,landing)");
   const { data: queue } = await q.order("created_at").limit(60);
   // A shop that does not exist in the job's market (Allegro or Ceneo for Germany) is answered here instead of opened.
   const all = (queue ?? []) as QueueRow[];

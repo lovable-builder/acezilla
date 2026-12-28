@@ -9,7 +9,19 @@ const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
 const TAB_TIMEOUT_MS = 45000
 const REFUSED_MS = 60 * 60 * 1000 // a site that refuses automated reading (Amazon's error page) is skipped this long
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends' }
+const COPY_JOBS = new Set(['listing', 'ad_detail', 'landing'])
+// Only https pages; listings only on the shops the scanner knows, ad details only in the two ad libraries.
+function copyUrlProblem(raw, marketplace) {
+  let u
+  try { u = new URL(raw) } catch (_e) { return 'That is not a web address' }
+  if (u.protocol !== 'https:') return 'Only https pages are read'
+  const h = u.hostname
+  if (marketplace === 'listing' && !/(^|\.)(allegro\.pl|amazon\.(pl|de)|aliexpress\.com|ceneo\.pl)$/.test(h)) return 'Listings are read on Allegro, Amazon, AliExpress and Ceneo only'
+  if (marketplace === 'ad_detail' && !/^(www\.facebook\.com|library\.tiktok\.com)$/.test(h)) return 'Ad details are read in the Meta and TikTok ad libraries only'
+  if (marketplace === 'landing' && /(^|\.)(localhost|local|internal)$|^\d+\.\d+\.\d+\.\d+$/.test(h)) return 'That address is not a public shop page'
+  return null
+}
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends', listing: 'Listing page', ad_detail: 'Ad details', landing: 'Landing page' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -87,7 +99,7 @@ async function poll() {
         return status('Blocked: paused for 30 minutes')
       }
       if (!out.offers.length && out.offerTotal == null) { await report(r.id, false, out.error || 'Nothing could be read from the page'); continue }
-      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null, trend: out.trend || null }) })
+      await api('/api/ingest/scan-result', { method: 'POST', body: JSON.stringify({ requestId: r.id, ok: true, offerTotal: out.offerTotal, offers: out.offers, currency: out.currency || null, trend: out.trend || null, detail: out.detail || null }) })
       await status(`Scanned "${r.keyword}" on ${NAMES[r.marketplace] || 'Allegro'}: ${out.offers.length} offers`)
     }
   } catch (e) {
@@ -143,8 +155,20 @@ async function scan(keyword, marketplace, competitor = false, country = 'PL') {
     tiktok_ads: [`https://library.tiktok.com/ads?region=${M}&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
     // Google Trends blocks acezilla's server often; from your own browser it answers. The page is only the place to ask from.
     google_trends: [`https://trends.google.com/trends/?geo=${M}`, readTrends],
+    // Copy tab: the job's "keyword" is the address of the one page to read (checked below).
+    listing: [keyword, readListingPage],
+    ad_detail: [keyword, readAdDetail],
+    landing: [keyword, readLandingPage],
   }
   const page = PAGES[marketplace]
+  if (COPY_JOBS.has(marketplace)) {
+    const bad = copyUrlProblem(keyword, marketplace)
+    if (bad) return { blocked: false, offers: [], offerTotal: null, error: bad }
+    // A landing page can be on any shop's site: Chrome asks you once to let the scanner read other sites (Settings > Allow).
+    if (marketplace === 'landing' && !(await chrome.permissions.contains({ origins: [`${new URL(keyword).origin}/*`] }))) {
+      return { blocked: false, offers: [], offerTotal: null, error: 'The scanner may not read this shop\'s page yet. Open the scanner (puzzle icon > acezilla), press "Allow landing pages", then press Retry.' }
+    }
+  }
   const url = page ? page[0] : amazon ? `https://${C.amazon}/s?k=${encodeURIComponent(keyword)}`
     : ali ? `https://${C.ali}/w/wholesale-${encodeURIComponent(aliSlug)}.html?shipFromCountry=${M}` // only offers shipped from inside the market: what a local buyer compares with
     : `https://allegro.pl/listing?string=${encodeURIComponent(keyword)}`
@@ -716,4 +740,159 @@ async function readTrends(keyword, geo = 'PL', hl = 'pl') {
     } catch (e) { await sleepIn(3000) }
   }
   return { blocked: false, offers: [], offerTotal: null, error: 'Google Trends kept saying it is busy; press Retry in a few minutes' }
+}
+
+// ---------------- Copy: one listing, one ad, one landing page ----------------
+// These read ONE page each, chosen by you in acezilla's Copy tab. A check page hands the tab to you (needsYou), it never pauses
+// the whole scanner. Text only: nothing on the page is clicked except "see more" style toggles that only reveal text.
+
+// A best seller's full listing (Allegro offer, Amazon /dp/, AliExpress /item/, Ceneo product): what a buyer reads before buying.
+async function readListingPage() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const body = () => (document.body && document.body.innerText) || ''
+  const head = body().slice(0, 4000)
+  if (/captcha|challenge|datadome|validateCaptcha|\/sorry/i.test(location.href) || document.querySelector('form[action*="validateCaptcha"], iframe[src*="captcha"]') || /Potwierdź,? że nie jesteś robotem|Enter the characters you see|Wpisz znaki|Geben Sie die Zeichen|unusual traffic|confirm you are not a robot|slide to verify|przesuń/i.test(head)) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'The shop asked for a check: solve it in the open tab, then press Continue' }
+  }
+  // Text below the fold is often lazy: scroll down in steps like a reader, then back up.
+  for (let i = 0; i < 6; i++) { window.scrollBy({ top: window.innerHeight, behavior: 'smooth' }); await wait(900 + Math.random() * 600) }
+  for (const b of document.querySelectorAll('button, a')) { const t = (b.innerText || '').trim(); if (/^(pokaż (więcej|cały opis|pełny opis)|rozwiń|mehr anzeigen|see more|read more|weiterlesen)$/i.test(t) && b.offsetParent) { try { b.click() } catch (_e) { /* ignore */ } } }
+  await wait(1200)
+  window.scrollTo({ top: 0 })
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim()
+  const num = (s) => { if (s == null) return null; const t = String(s).replace(/[^\d,.\s]/g, '').trim().replace(/[\s\u00a0\u202f]/g, ''); const v = parseFloat(/,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); return Number.isFinite(v) && v > 0 ? v : null }
+  // Structured data first: Allegro, Ceneo and many shops describe the product in JSON-LD.
+  let ld = null
+  for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+    try { const j = JSON.parse(s.textContent || ''); const list = Array.isArray(j) ? j : j['@graph'] || [j]; ld = list.find((x) => x && /Product/.test(String(x['@type']))) || ld } catch (_e) { /* ignore */ }
+  }
+  const offer = ld && (Array.isArray(ld.offers) ? ld.offers[0] : ld.offers)
+  const meta = (p) => { const m = document.querySelector(`meta[property="${p}"], meta[name="${p}"], meta[itemprop="${p}"]`); return m ? m.getAttribute('content') : null }
+  const host = location.hostname
+  const amazon = /amazon\./.test(host)
+  const title = clean((amazon && document.querySelector('#productTitle')?.innerText) || ld?.name || document.querySelector('h1')?.innerText || meta('og:title') || document.title).slice(0, 300)
+  const priceText = (amazon && (document.querySelector('#corePrice_feature_div .a-offscreen, .priceToPay .a-offscreen, #price_inside_buybox')?.textContent)) || (offer && (offer.price || offer.lowPrice)) || meta('product:price:amount') || meta('price') || document.querySelector('[itemprop="price"]')?.getAttribute('content') || document.querySelector('[aria-label*="cena" i], [class*="price" i]')?.textContent
+  const currency = (offer && offer.priceCurrency) || meta('product:price:currency') || (/amazon\.de|aliexpress/.test(host) && /€/.test(String(priceText)) ? 'EUR' : null)
+  // Photos: structured data, Amazon's image map, then large images in the gallery.
+  const imgs = new Set()
+  const addImg = (u) => { if (typeof u === 'string' && /^https:\/\//.test(u) && !/sprite|icon|logo|avatar|\.svg/i.test(u)) imgs.add(u) }
+  ;(Array.isArray(ld?.image) ? ld.image : ld?.image ? [ld.image] : []).forEach((x) => addImg(typeof x === 'string' ? x : x && x.url))
+  if (amazon) { try { Object.keys(JSON.parse(document.querySelector('#landingImage')?.getAttribute('data-a-dynamic-image') || '{}')).forEach(addImg) } catch (_e) { /* ignore */ } document.querySelectorAll('#altImages img').forEach((i) => addImg((i.getAttribute('src') || '').replace(/\._[^.]+_\./, '.'))) }
+  document.querySelectorAll('img').forEach((i) => { if ((i.naturalWidth || i.width) >= 300) addImg(i.currentSrc || i.src) })
+  addImg(meta('og:image'))
+  // Parameters: two-cell table rows and definition lists ("Moc: 42 W").
+  const params = []
+  const seen = new Set()
+  const addParam = (n, v) => { n = clean(n).replace(/:$/, ''); v = clean(v); if (n && v && n.length <= 60 && v.length <= 160 && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); params.push({ name: n, value: v }) } }
+  document.querySelectorAll('tr').forEach((tr) => { const c = tr.querySelectorAll('th, td'); if (c.length === 2) addParam(c[0].innerText, c[1].innerText) })
+  document.querySelectorAll('dl').forEach((dl) => { const dt = dl.querySelectorAll('dt'); const dd = dl.querySelectorAll('dd'); dt.forEach((t, i) => dd[i] && addParam(t.innerText, dd[i].innerText)) })
+  if (ld && Array.isArray(ld.additionalProperty)) ld.additionalProperty.forEach((p) => addParam(p.name, p.value))
+  // Description: Amazon's own blocks, else the section under a "Opis / Beschreibung / Description" heading, else the longest text block.
+  let descEl = amazon ? document.querySelector('#productDescription, #aplus, #aplus_feature_div') : null
+  if (!descEl) {
+    const h = [...document.querySelectorAll('h2, h3, h4, [role="heading"]')].find((x) => /^(opis|opis produktu|beschreibung|produktbeschreibung|description|product description|szczegóły)/i.test(clean(x.innerText)))
+    descEl = h ? (h.closest('section, article') || h.parentElement) : null
+  }
+  if (!descEl || clean(descEl.innerText).length < 80) {
+    let best = null
+    document.querySelectorAll('section, article, div[class*="description" i], div[id*="description" i]').forEach((el) => { const n = clean(el.innerText).length; if (n > 200 && n < 20000 && (!best || n > clean(best.innerText).length) && !el.querySelector('nav, footer')) best = el })
+    descEl = best || descEl
+  }
+  const description = descEl ? String(descEl.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 8000) : clean(ld?.description).slice(0, 8000)
+  const headings = descEl ? [...descEl.querySelectorAll('h1, h2, h3, h4, b, strong')].map((x) => clean(x.innerText)).filter((t) => t.length >= 3 && t.length <= 120).slice(0, 30) : []
+  const bulletRoot = (amazon && document.querySelector('#feature-bullets')) || descEl
+  const bullets = bulletRoot ? [...bulletRoot.querySelectorAll('li')].map((x) => clean(x.innerText)).filter((t) => t.length >= 3 && t.length <= 400).slice(0, 40) : []
+  const text = body()
+  const ratingM = ld?.aggregateRating?.ratingValue || (amazon && document.querySelector('#acrPopover')?.getAttribute('title')) || (text.match(/(\d[,.]\d{1,2})\s*(?:\/\s*5|z 5|von 5|out of 5)/) || [])[1]
+  const reviewsM = ld?.aggregateRating?.reviewCount || ld?.aggregateRating?.ratingCount || (amazon && document.querySelector('#acrCustomerReviewText')?.textContent) || (text.match(/(\d[\d\s.]*)\s*(?:ocen|opini|recenzji|Bewertungen|ratings|reviews)/i) || [])[1]
+  const soldM = text.match(/(\d[\d\s.]*)\s*(?:osób kupiło|osoby kupiły|kupiło|sprzedanych|sold|verkauft|bought in past month|kupionych)/i)
+  const deliveryM = text.match(/(darmowa dostawa[^\n]{0,60}|dostawa (?:od|za|już)[^\n]{0,50}|kostenlose[rn]? (?:Versand|Lieferung)[^\n]{0,50}|free (?:delivery|shipping)[^\n]{0,50}|Smart!?[^\n]{0,30})/i)
+  const badges = ['Smart', 'Super Sprzedawca', 'Allegro Smart', 'Amazon\'s Choice', 'Bestseller', 'Choice', 'Prime', 'Gwarancja najniższej ceny', 'Top Seller'].filter((b) => text.includes(b))
+  const variants = [...document.querySelectorAll('[role="radiogroup"] [role="radio"], [class*="variant" i] li, #twister li')].map((x) => clean(x.getAttribute('title') || x.innerText)).filter((t) => t && t.length <= 60).slice(0, 20)
+  const seller = clean(ld?.brand?.name || (amazon && document.querySelector('#sellerProfileTriggerId, #bylineInfo')?.innerText) || '').slice(0, 80) || null
+  const detail = {
+    title, price: num(priceText), currency: currency || null, images: [...imgs].slice(0, 20), description, headings, bullets, params: params.slice(0, 60),
+    url: location.href.split('#')[0], delivery: deliveryM ? clean(deliveryM[1]).slice(0, 80) : null, rating: num(ratingM), reviews: reviewsM ? parseInt(String(reviewsM).replace(/\D/g, ''), 10) || null : null,
+    sold: soldM ? parseInt(soldM[1].replace(/\D/g, ''), 10) || null : null, badges, variants, seller,
+  }
+  if (!detail.title) return { blocked: false, offers: [], offerTotal: null, error: 'The listing page could not be read' }
+  return { blocked: false, offers: [], offerTotal: 1, detail }
+}
+
+// One ad's own page in the Meta or TikTok ad library: every text, the button, where it links, how long it runs, and in the
+// EU the transparency numbers (reach, age, gender, countries) that the library publishes for each ad.
+async function readAdDetail() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const body = () => (document.body && document.body.innerText) || ''
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim()
+  const tiktok = /tiktok\.com/.test(location.hostname)
+  if (/Select \d+ objects|Verify to continue|Drag the slider|Przeciągnij suwak|captcha/i.test(body().slice(0, 3000)) || document.querySelector('[class*="captcha"], iframe[src*="captcha"]')) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'The ad library asked for a check: solve it in the open tab, then press Continue' }
+  }
+  await wait(2500)
+  // Meta keeps the EU numbers behind "See ad details" / "European Union transparency": open them (they only reveal text).
+  const opens = /^(zobacz szczegóły reklamy|see ad details|szczegóły reklamy|anzeigendetails ansehen|see summary details|przejrzystość w ue|european union transparency|transparenz in der eu|eu transparency|about the advertiser)$/i
+  for (let round = 0; round < 3; round++) {
+    let clicked = false
+    for (const b of document.querySelectorAll('[role="button"], button, a[role="link"], div[tabindex="0"]')) { const t = clean(b.innerText); if (opens.test(t) && !b.dataset.azOpened) { b.dataset.azOpened = '1'; try { b.click(); clicked = true } catch (_e) { /* ignore */ } } }
+    if (!clicked) break
+    await wait(2500)
+  }
+  const text = body()
+  const lines = text.split('\n').map(clean).filter(Boolean)
+  const after = (re, n = 1) => { const i = lines.findIndex((l) => re.test(l)); return i >= 0 ? lines.slice(i + 1, i + 1 + n) : [] }
+  const pick = (re) => { const m = text.match(re); return m ? clean(m[1]) : null }
+  const parseNum = (s) => { if (!s) return null; const m = String(s).replace(/\u00a0/g, ' ').match(/([\d][\d\s.,]*)\s*(tys\.?|mln|K|M|Tsd\.?|Mio\.?)?/i); if (!m) return null; let v = parseFloat(m[1].replace(/[\s.]/g, '').replace(',', '.')); const u = (m[2] || '').toLowerCase(); if (/^(tys|k|tsd)/.test(u)) v *= 1e3; if (/^(mln|m|mio)/.test(u)) v *= 1e6; return Number.isFinite(v) ? Math.round(v) : null }
+  // Where the ad sends people: the first outbound link (Meta wraps it in l.facebook.com/l.php?u=...).
+  let landing = null
+  for (const a of document.querySelectorAll('a[href]')) {
+    let h = a.getAttribute('href') || ''
+    try { const u = new URL(h, location.href); if (/^l\.facebook\.com$|^lm\.facebook\.com$/.test(u.hostname) && u.searchParams.get('u')) h = u.searchParams.get('u'); else h = u.toString() } catch (_e) { continue }
+    try { const u = new URL(h); if (u.protocol === 'https:' && !/(facebook|fb|instagram|meta|tiktok|messenger|whatsapp)\.(com|me|net)$/.test(u.hostname) && !/(^|\.)(facebook|instagram|tiktok|tiktokcdn|fbcdn)\./.test(u.hostname)) { landing = u.toString(); break } } catch (_e) { /* ignore */ }
+  }
+  const ctaWords = /^(kup teraz|zamów teraz|dowiedz się więcej|sprawdź|zobacz więcej|zarejestruj się|pobierz|shop now|buy now|learn more|sign up|order now|get offer|jetzt kaufen|mehr dazu|jetzt bestellen|angebot sichern|wyślij wiadomość|send message)$/i
+  const cta = lines.find((l) => ctaWords.test(l)) || null
+  // Ad texts: Meta shows each version; take the long paragraphs that are not page chrome.
+  const chrome = /biblioteka reklam|ad library|identyfikator biblioteki|library id|sponsorowane|sponsored|zobacz szczegóły|see ad details|platformy|platforms|aktywn|active|started running|rozpoczęto wyświetlanie|szczegóły|details|zasięg|reach|cookie|zaloguj|log in/i
+  const texts = [...new Set(lines.filter((l) => l.length >= 40 && !chrome.test(l.slice(0, 40))))].slice(0, 6)
+  const headline = lines.find((l, i) => l.length >= 8 && l.length <= 90 && lines[i + 1] && ctaWords.test(lines[i + 1])) || null
+  const platforms = ['Facebook', 'Instagram', 'Messenger', 'Audience Network', 'Threads', 'TikTok'].filter((p) => new RegExp(`\\b${p}\\b`).test(text))
+  const format = document.querySelector('video') ? 'video' : document.querySelectorAll('[aria-label*="karuzel" i], [aria-label*="carousel" i]').length || /karuzela|carousel/i.test(text) ? 'carousel' : 'image'
+  const started = pick(/(?:Rozpoczęto wyświetlanie|Started running on|Läuft seit|Erstmals geschaltet am|First shown)[:\s]*([^\n·]{6,40})/i)
+  const versions = parseNum(pick(/(\d+)\s*(?:reklamy używają tej kreacji|ads use this creative|Anzeigen verwenden)/i))
+  // EU transparency: reach, then age and gender splits and countries, as the library prints them.
+  const reach = parseNum(pick(/(?:Zasięg w UE|EU reach|Reichweite in der EU|Unique users seen|Zasięg)[:\s]*([\d][\d\s.,]*\s*(?:tys\.?|mln|K|M)?)/i) || (after(/^(zasięg w ue|eu reach|reichweite in der eu)$/i)[0]))
+  const ages = [...text.matchAll(/\b(13-17|18-24|25-34|35-44|45-54|55-64|65\+)\b[^\d\n]{0,12}([\d][\d\s.,]*%?)/g)].map((m) => ({ band: m[1], value: clean(m[2]) })).slice(0, 14)
+  const gender = { women: pick(/(?:Kobiety|Women|Frauen|Female)[:\s]*([\d][\d\s.,]*%?)/i), men: pick(/(?:Mężczyźni|Men|Männer|Male)[:\s]*([\d][\d\s.,]*%?)/i) }
+  const countries = [...new Set([...text.matchAll(/\b(Polska|Poland|Niemcy|Germany|Deutschland|Czechy|Czechia|Austria|Österreich|Słowacja|Slovakia|Litwa|Lithuania)\b/g)].map((m) => m[1]))].slice(0, 8)
+  const targeting = tiktok ? { age: pick(/(?:Age|Wiek)[:\s]*([^\n]{2,60})/i), gender: pick(/(?:Gender|Płeć)[:\s]*([^\n]{2,40})/i), location: pick(/(?:Location|Lokalizacja|Region)[:\s]*([^\n]{2,80})/i), lastShown: pick(/(?:Last shown|Ostatnio wyświetlono)[:\s]*([^\n]{6,30})/i), firstShown: pick(/(?:First shown|Pierwsze wyświetlenie)[:\s]*([^\n]{6,30})/i) } : null
+  const advertiser = clean(document.querySelector('a[href*="view_all_page_id"], a[href*="/ads/library/?"][role="link"] span, h1, [class*="advertiser" i]')?.innerText || '').slice(0, 80) || null
+  const detail = { platform: tiktok ? 'tiktok' : 'meta', advertiser, texts, headline, cta, landing, platforms, format, started, versions, reach, ages, gender, countries, targeting, url: location.href.split('#')[0] }
+  if (!texts.length && !landing && reach == null) return { blocked: false, offers: [], offerTotal: null, error: 'The ad page could not be read (it may have ended or need you to log in)' }
+  return { blocked: false, offers: [], offerTotal: 1, detail }
+}
+
+// The page an ad sends people to: what the offer really is (price, discount, delivery, bundles, guarantee, urgency, reviews).
+async function readLandingPage() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim()
+  for (let i = 0; i < 4; i++) { window.scrollBy({ top: window.innerHeight, behavior: 'smooth' }); await wait(800) }
+  window.scrollTo({ top: 0 })
+  const text = ((document.body && document.body.innerText) || '').slice(0, 30000)
+  if (/captcha|verify you are human|potwierdź, że nie jesteś robotem|checking your browser/i.test(text.slice(0, 2000))) return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'The page asked for a check: solve it in the open tab, then press Continue' }
+  const all = (re, n = 6) => [...new Set([...text.matchAll(re)].map((m) => clean(m[0]).slice(0, 120)))].slice(0, n)
+  const prices = all(/\d[\d\s.]*[,.]\d{2}\s?(?:zł|PLN|€|EUR)|(?:zł|€)\s?\d[\d\s.]*[,.]?\d{0,2}/gi, 8)
+  const detail = {
+    url: location.href.split('#')[0], host: location.hostname, title: clean(document.title).slice(0, 200), headline: clean(document.querySelector('h1')?.innerText).slice(0, 200) || null,
+    subheads: [...document.querySelectorAll('h2, h3')].map((h) => clean(h.innerText)).filter((t) => t.length >= 3 && t.length <= 120).slice(0, 12),
+    prices, discounts: all(/-\s?\d{1,2}\s?%|\d{1,2}\s?%\s?(?:taniej|rabat|zniżk|off|Rabatt)|(?:rabat|kod|code|gutschein)[^\n]{0,40}/gi),
+    delivery: all(/(?:darmowa|bezpłatna) (?:dostawa|wysyłka)[^\n]{0,50}|wysyłka (?:w|24|do)[^\n]{0,40}|kostenlose[rn]? (?:Versand|Lieferung)[^\n]{0,40}|free (?:delivery|shipping)[^\n]{0,40}/gi),
+    bundles: all(/(?:\d+\s?(?:\+|za|w cenie)\s?\d+|kup \d+[^\n]{0,40}|zestaw[^\n]{0,40}|2 szt[^\n]{0,30}|bundle[^\n]{0,30}|im Set[^\n]{0,30})/gi),
+    guarantee: all(/(?:\d+\s?(?:dni|days|Tage) (?:na zwrot|zwrotu|returns?|Rückgabe)[^\n]{0,30}|gwarancj[^\n]{0,50}|garantie[^\n]{0,50}|guarantee[^\n]{0,50}|zwrot pieniędzy[^\n]{0,30})/gi),
+    urgency: all(/(?:tylko|jeszcze|nur noch|only)\s\d+\s(?:szt|sztuk|left|Stück)[^\n]{0,20}|(?:promocja|oferta|angebot|offer) (?:kończy|trwa do|endet|ends)[^\n]{0,30}|\d{1,2}:\d{2}:\d{2}/gi),
+    reviews: all(/\d[,.]\d\s?(?:\/\s?5|z 5|von 5|out of 5)|\d[\d\s.]*\s(?:opinii|ocen|recenzji|Bewertungen|reviews)/gi, 4),
+    payments: ['BLIK', 'PayPo', 'Przelewy24', 'PayU', 'Klarna', 'PayPal', 'Apple Pay', 'Google Pay', 'za pobraniem', 'raty', 'Ratenkauf'].filter((p) => text.toLowerCase().includes(p.toLowerCase())),
+    excerpt: clean(text).slice(0, 2500),
+  }
+  return { blocked: false, offers: [], offerTotal: 1, detail }
 }

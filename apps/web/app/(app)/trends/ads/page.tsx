@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CopyLink } from "@/components/trends/copy-link";
 import { marketOf } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
@@ -134,7 +135,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
                   <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}{a.ended ? <small className="muted"> to {a.ended}</small> : null}</td>
                   <td className="num"><span className="ca-days"><i><s style={{ width: `${Math.min(100, ((a.daysRunning ?? 0) / maxDays) * 100)}%` }} /></i><b className="tabnum">{a.daysRunning === null ? "—" : int(a.daysRunning)}</b></span></td>
                   {shown.some((x) => x.reach) && <td className="num tabnum ca-opt">{a.reach ?? "—"}</td>}
-                  <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
+                  <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null} <CopyLink url={a.url} keyword={a.keywords[0]} /></td>
                 </tr>
               ))}
             </tbody>

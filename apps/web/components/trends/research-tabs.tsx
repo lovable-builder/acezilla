@@ -1,4 +1,5 @@
 import "server-only";
+import { CopyLink } from "@/components/trends/copy-link";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCompetitorAds, PLATFORM_NAME, type CompetitorAd } from "@/lib/competitor-ads";
@@ -93,7 +94,7 @@ export async function CompetitorsTab({ supabase, ws, selected }: { supabase: Sup
                     <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{PLATFORM_NAME[a.platform]}</span></td>
                     <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}{a.ended ? <small className="muted"> to {a.ended}</small> : null}</td>
                     <td className="num tabnum">{a.daysRunning === null ? "—" : int(a.daysRunning)}</td>
-                    <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null}</td>
+                    <td className="num ca-opt">{a.url ? <a className="link" href={a.url} target="_blank" rel="noopener noreferrer nofollow">Open ad ↗</a> : null} <CopyLink url={a.url} keyword={a.keywords[0]} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -1,4 +1,4 @@
-export type IconName = "globe" | "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users";
+export type IconName = "globe" | "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users" | "copy";
 export interface NavItem { href: string; name: string; icon: IconName; /** Shown only when the page has data (see lib/presence). */ needsData?: boolean; /** Other paths that belong to this entry. */ match?: string[] }
 export interface NavGroup { label: string; items: NavItem[] }
 
@@ -12,6 +12,7 @@ export const NAV: NavGroup[] = [
     { href: "/trends", name: "Trends", icon: "trend", needsData: true },
     { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
     { href: "/trends/ads", name: "Competitor ads", icon: "target" },
+    { href: "/copy", name: "Copy", icon: "copy" },
   ] },
   { label: "Growth", items: [
     { href: "/seo", name: "SEO & AI search", icon: "globe", needsData: true },
@@ -31,7 +32,8 @@ export const NAV: NavGroup[] = [
 ];
 
 /** Sub-pages shown as tabs at the top of a section, only those with data. */
-export const TABS: Record<string, { href: string; name: string }[]> = {
+export const TABS: Record<string, { href: string; name: string; /** Shown even before its page has data. */ always?: boolean }[]> = {
+  "/copy": [{ href: "/copy/listing", name: "Copy a best seller", always: true }, { href: "/copy/ad", name: "Copy an ad", always: true }],
   "/sales": [{ href: "/sales", name: "By category" }, { href: "/sales/hit-rate", name: "Hit rate" }],
   "/decisions": [{ href: "/decisions", name: "Drafts" }, { href: "/decisions/history", name: "History" }],
 };
