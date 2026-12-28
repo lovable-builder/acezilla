@@ -17,7 +17,7 @@ export async function readAbroadNow() {
   try {
     const { workspace } = await requireWriter();
     const r = await queueAbroad(createAdminClient(), workspace.id, true);
-    msg = r.keywords ? (r.queued ? `${r.queued} Google Trends reads queued for ${r.keywords} keywords. Keep Chrome open; the scanner reads them one by one.` : "Everything is already read or waiting in the scanner.") : "Track a keyword in Market research or add niche keywords first.";
+    msg = r.keywords ? (r.queued ? `${r.queued} Google Trends reads queued for ${r.keywords} keywords${r.promoted ? ` (${r.promoted} of them new: searches rising abroad, now checked at home too)` : ""}. Keep Chrome open; the scanner reads them one by one, up to 60 a day.` : "Everything is already read or waiting in the scanner.") : "Track a keyword in Market research or add niche keywords first.";
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not queue the reads" }); }
   revalidatePath("/trends/abroad");
   back({ note: msg });

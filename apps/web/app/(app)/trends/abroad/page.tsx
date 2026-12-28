@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { LeadGeo, MarketCode } from "@acezilla/models";
+import { RISING, type LeadGeo, type MarketCode } from "@acezilla/models";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { CompareChart } from "@/components/trends/charts";
 import { Sparkline } from "@/components/trends/marks";
@@ -60,6 +60,46 @@ function why(it: AbroadItem, v: View): string {
   return `${pct(b.leadChange)} in ${GEO_NAME[b.geo]} vs last year${b.leadOnset ? `, rising since ${fmtDay(b.leadOnset)}` : ""}; ${H} ${b.plTooFew ? "has too few searches" : `${pct(b.plChange)}`}. ${lag}`;
 }
 
+/**
+ * "Rising there, quiet here" is empty: say exactly what was tested and what the data shows, instead of implying that
+ * nothing at all is rising abroad.
+ */
+function NothingQuiet({ v, unread }: { v: View; unread: number }) {
+  const H = v.home.name;
+  const read = v.items.filter((i) => i.best.leadChange !== null);
+  const roseToo = read.filter((i) => (i.best.leadChange ?? 0) >= RISING);
+  const thin = v.items.length - read.length;
+  const top = [...read].sort((a, b) => (b.best.leadChange ?? 0) - (a.best.leadChange ?? 0)).slice(0, 8);
+  return (
+    <section className="card">
+      <p style={{ margin: 0 }}>
+        None of the <b className="tabnum">{v.items.length}</b> products read so far rose 30%+ in the US or the UK (last 12 weeks vs the same weeks a year earlier) while {H} stayed quiet.
+        {roseToo.length > 0 && <> {roseToo.length} rose abroad, but {H} is rising too: see On its way / Already here.</>}
+        {thin > 0 && <> {thin} have too few searches abroad to judge.</>}
+        {unread > 0 && <> {unread} are not read yet.</>}
+      </p>
+      {top.length > 0 && (
+        <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+          Change abroad vs last year: {top.map((i, n) => <span key={i.keyword}>{n ? " · " : ""}{i.keyword} {FLAG[i.best.geo]} <b className={`tabnum ${(i.best.leadChange ?? 0) > 0 ? "pos" : ""}`}>{pct(i.best.leadChange)}</b></span>)}
+        </p>
+      )}
+      <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>These are broad category words, which rarely jump. The searches rising abroad (New from abroad) are put into {v.home.adjective} and checked the same way on each read, up to 15 at a time.</p>
+    </section>
+  );
+}
+
+/** What is still waiting in the scanner and what failed, so a short list is never mistaken for a full one. */
+function ReadStatus({ v }: { v: View }) {
+  const waiting = (Object.entries(v.pending) as [Geo, number][]).filter(([, n]) => n > 0);
+  if (!waiting.length && !v.failed.count) return null;
+  return (
+    <p className="muted" style={{ fontSize: 13 }}>
+      {waiting.length > 0 && <>Waiting in the scanner: {waiting.map(([g, n], i) => <span key={g}>{i ? " · " : ""}{FLAG[g]} <b className="tabnum">{n}</b></span>)}{v.pending.GB ? " (the UK needs scanner 0.11.3 or newer)" : ""}. </>}
+      {v.failed.count > 0 && <><b className="tabnum">{v.failed.count}</b> reads failed{v.failed.capped ? ` (${v.failed.capped} on the scanner’s daily Google Trends limit)` : ""}: Read now queues them again.</>}
+    </p>
+  );
+}
+
 function Row({ it, v }: { it: AbroadItem; v: View }) {
   const b = it.best; const { home, shop, twins } = v;
   const lead = it.series.byGeo[b.geo] ?? [];
@@ -71,6 +111,7 @@ function Row({ it, v }: { it: AbroadItem; v: View }) {
           <span className="muted"> · {FLAG[b.geo]} <G q={b.phrase} geo={b.geo} /></span>
         </div>
         <div className="rd-tags">
+          {it.found && <span className="tag rd-fit" title={`Google listed “${it.found.query}” as a rising search in ${GEO_NAME[it.found.geo]}`}>Found rising in {FLAG[it.found.geo]} {GEO_NAME[it.found.geo]}</span>}
           <span className="tag">{b.cls === "rising_there_quiet_here" ? "Rising there, quiet here" : b.cls === "on_its_way" ? "On its way" : b.cls === "already_here" ? "Already here" : "Not rising abroad"}</span>
           <span className="tag">{shop.name}: {it.allegro.offers === null ? "not scanned" : `${int(it.allegro.offers)} offers`}</span>
           {it.readings.filter((r) => r.geo !== b.geo).map((r) => <span key={r.geo} className="tag tabnum">{FLAG[r.geo]} {pct(r.leadChange)}</span>)}
@@ -136,10 +177,12 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
       <div className="az-kpis">
         <div className="az-kpi"><span>Rising there, quiet here</span><b className={`tabnum ${quiet.length ? "pos" : ""}`}>{quiet.length}</b><small className="muted">the best moment to get in</small></div>
         <div className="az-kpi"><span>On its way</span><b className="tabnum">{onWay.length}</b><small className="muted">{H} has just started</small></div>
-        <div className="az-kpi"><span>Keywords watched</span><b className="tabnum">{v.keywords.length}</b><small className="muted">{v.waiting ? `${v.waiting} reads waiting in the scanner` : "tracked + niche keywords"}</small></div>
+        <div className="az-kpi"><span>Keywords watched</span><b className="tabnum">{v.keywords.length}</b><small className="muted">{v.waiting ? `${v.waiting} reads waiting in the scanner` : `tracked + niche${v.items.some((i) => i.found) || v.keywords.length > 25 ? " + rising abroad" : ""}`}</small></div>
         {LEAD_GEOS.map((g) => <div key={g} className="az-kpi"><span>{FLAG[g]} {H} behind {GEO_NAME[g]}</span><b className="tabnum" style={{ fontSize: 18 }}>{v.usual[g] ? `${v.usual[g]!.weeks} weeks` : "learning"}</b><small className="muted">{v.usual[g] ? `from ${v.usual[g]!.from} products` : "needs a few products with 2+ years"}</small></div>)}
-        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.3+</small></div>
+        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.4</small></div>
       </div>
+
+      <ReadStatus v={v} />
 
       {prepare.length > 0 && (
         <section className="card">
@@ -182,8 +225,8 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         ) : <section className="card"><p className="muted" style={{ margin: 0 }}>They appear after the first reads.</p></section>
       ) : rows.length ? (
         <section className="card rd-list">{rows.map((it) => <Row key={it.keyword} it={it} v={v} />)}</section>
-      ) : (
-        <section className="card"><p className="muted" style={{ margin: 0 }}>{!v.items.length ? (unread.length ? "No readings yet: press Read now and keep Chrome open." : "Track keywords in Market research to watch them abroad.") : tab === "quiet" ? `Nothing rising abroad that ${H} has not picked up yet.` : "None right now."}</p></section>
+      ) : tab === "quiet" && v.items.length ? <NothingQuiet v={v} unread={unread.length} /> : (
+        <section className="card"><p className="muted" style={{ margin: 0 }}>{!v.items.length ? (unread.length ? "No readings yet: press Read now and keep Chrome open." : "Track keywords in Market research to watch them abroad.") : "None right now."}</p></section>
       )}
       {unread.length > 0 && tab !== "new" && <p className="muted" style={{ fontSize: 13 }}>Not read yet ({unread.length}): {unread.join(" · ")}</p>}
       <p className="muted" style={{ fontSize: 13 }}>Google Trends shows interest, not sales, and each country’s line is scaled 0–100 on its own. Year on year compares the last 12 weeks with the same weeks a year earlier, so a normal yearly peak is not a trend. The arrival date is the rise abroad plus {H}’s delay behind that country, learned from products that went through it before: a hint from past patterns, never a promise. Order 6 weeks before, content 3 weeks, ads from the week before.</p>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arrival, estimateLag, marketLag, onset, parsePolish, parseTwins, readLead, tooFewSearches, yoy, type Weekly } from "./lead-lag";
+import { arrival, estimateLag, marketLag, onset, parsePolish, parseRisingToHome, parseTwins, readLead, tooFewSearches, yoy, type Weekly } from "./lead-lag";
 
 const START = Date.parse("2022-01-02T00:00:00Z");
 const week = (i: number) => new Date(START + i * 7 * 86400000).toISOString().slice(0, 10);
@@ -76,4 +76,10 @@ test("twin phrases are matched back to the asked keywords, cleaned, unknown ones
   assert.deepEqual(out, [{ keyword: "podświetlenie tv", uk: "telly backlight", us: "tv backlight" }]);
   assert.equal(parsePolish({ polish: "-" }), null);
   assert.equal(parsePolish({ polish: "Lampa Księżyc 3D" }), "lampa księżyc 3d");
+});
+
+test("rising searches abroad: products get a local phrase, the rest are marked as not a product", () => {
+  const out = parseRisingToHome({ items: [{ query: "Sunset Lamp", local: "\"Lampa Zachód Słońca\"" }, { query: "taylor swift", local: "-" }, { query: "unknown", local: "x" }, { query: "sunset lamp", local: "dup" }] }, ["sunset lamp", "taylor swift"]);
+  assert.deepEqual(out, [{ query: "sunset lamp", local: "lampa zachód słońca" }, { query: "taylor swift", local: null }]);
+  assert.equal(parseRisingToHome({ nope: 1 }, ["a"]), null);
 });

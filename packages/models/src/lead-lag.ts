@@ -198,3 +198,33 @@ Answer with the Polish phrase only (1-5 words, lower case, no brands unless the 
 ${DATA_RULES}`;
 export const TO_POLISH_SCHEMA = { type: "object", properties: { polish: S }, required: ["polish"] } as const;
 export const parsePolish = (raw: unknown): string | null => { const p = phrase(((raw ?? {}) as { polish?: unknown }).polish); return p && p !== "-" && p.length >= 2 ? p : null; };
+
+// ---------------- Rising searches abroad, checked like keywords ----------------
+
+/** Rising searches in the US / UK turned into the home market's search phrase (Polish or German), so the home side can be read. */
+export const risingToHomeSystem = (language: string, country: string) => `You turn search phrases that are rising in the United Kingdom or the United States into what a shopper in ${country} would type into Google for the SAME product, in ${language}.
+Give the most common everyday phrase, 1-5 words, lower case, no brands unless the phrase is only a brand. If a phrase is not a physical product you could sell online (a person, film, game, news, service, how-to question), answer "-" for it.
+Return one item per input phrase, with the phrase copied exactly.
+${DATA_RULES}`;
+export const RISING_TO_HOME_SCHEMA = {
+  type: "object",
+  properties: { items: { type: "array", items: { type: "object", properties: { query: S, local: S }, required: ["query", "local"] } } },
+  required: ["items"],
+} as const;
+export const buildRisingToHomePrompt = (queries: string[]) => `${dataBlock("phrases", queries)}\nGive the local search phrase for each, or "-".`;
+/** One entry per phrase the AI answered: local = null when it is not a product. */
+export function parseRisingToHome(raw: unknown, queries: string[]): { query: string; local: string | null }[] | null {
+  const items = ((raw ?? {}) as { items?: unknown }).items;
+  if (!Array.isArray(items)) return null;
+  const want = new Map(queries.map((q) => [q.toLowerCase(), q]));
+  const seen = new Set<string>();
+  const out = items.flatMap((i) => {
+    const o = (i ?? {}) as Record<string, unknown>;
+    const q = want.get(cleanLine(o.query, 80).toLowerCase());
+    if (!q || seen.has(q)) return [];
+    seen.add(q);
+    const l = phrase(o.local);
+    return [{ query: q, local: l && l !== "-" && l.length >= 2 ? l : null }];
+  });
+  return out.length ? out : null;
+}

@@ -33,9 +33,14 @@ function pickBatch(queue: QueueRow[], n: number): QueueRow[] {
 export async function POST(req: Request) {
   const ws = await workspaceForToken(req);
   if (!ws) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
-  if (new URL(req.url).searchParams.get("release") !== "1") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  const sp = new URL(req.url).searchParams;
+  if (sp.get("release") !== "1") return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   const ids = [...(await scannerFamily(ws))].map(([id]) => id);
-  const { data } = await createAdminClient().from("scan_request").update({ status: "pending", claimed_at: null }).in("workspace_id", ids).eq("status", "claimed").select("id");
+  // ?ids=… hands back only those jobs (the site's daily limit is used: they wait for tomorrow); without it, every claim.
+  const only = (sp.get("ids") ?? "").split(",").filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 20);
+  let q = createAdminClient().from("scan_request").update({ status: "pending", claimed_at: null }).in("workspace_id", ids).eq("status", "claimed");
+  if (only.length) q = q.in("id", only);
+  const { data } = await q.select("id");
   return NextResponse.json({ ok: true, released: data?.length ?? 0 });
 }
 
@@ -65,6 +70,9 @@ export async function GET(req: Request) {
   if (tiktokApiReady()) q = q.neq("marketplace", "tiktok_ads");
   // Bing ads come from Microsoft's public library on the server; Chrome never gets them.
   q = q.neq("marketplace", "bing_ads");
+  // Sites whose daily limit the scanner has used (0.11.4+ says so): their jobs keep waiting instead of being handed out.
+  const full = (new URL(req.url).searchParams.get("full") ?? "").split(",").filter((x) => /^[a-z_]{2,30}$/.test(x)).slice(0, 20);
+  if (full.length) q = q.not("marketplace", "in", `(${full.join(",")})`);
   // Google Trends jobs only go to scanners that can read Trends (0.9.7+); an older one would open the wrong page.
   if (version < 9007) q = q.neq("marketplace", "google_trends");
   // Copy tab jobs (one listing, one ad, one landing page) need the readers added in 0.10.0.

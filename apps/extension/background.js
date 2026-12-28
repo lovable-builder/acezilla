@@ -7,6 +7,9 @@ const GAP_MS = [20000, 40000] // pause between two searches on the SAME site
 const SWITCH_MS = [2000, 5000] // pause when the next search is on a different site
 const COOLDOWN_MS = 30 * 60 * 1000 // after any block signal
 const DAY_CAP = 25 // scans per site per day: a site that keeps blocking (TikTok puzzles) no longer uses up the other sites' scans
+// Google Trends answers one small chart request per read and rarely pushes back: 60 a day fits a full US + UK + home read.
+const SITE_CAP = { google_trends: 60 }
+const capFor = (site) => SITE_CAP[site] || DAY_CAP
 const TAB_TIMEOUT_MS = 45000
 const REFUSED_MS = 60 * 60 * 1000 // a site that refuses automated reading (Amazon's error page) is skipped this long
 const COPY_JOBS = new Set(['listing', 'ad_detail', 'landing'])
@@ -77,13 +80,19 @@ async function poll() {
     if (st.cooldownUntil && st.cooldownUntil > Date.now()) return status(`Paused after a block signal until ${new Date(st.cooldownUntil).toLocaleTimeString()}`)
     const today = new Date().toISOString().slice(0, 10)
     let day = st.day && st.day.date === today && st.day.bySite ? st.day : { date: today, bySite: {} }
-    const { requests, more } = await api('/api/ingest/scan-requests')
+    // Sites whose daily limit is used: acezilla keeps their jobs waiting until tomorrow instead of handing them out.
+    const full = Object.keys(day.bySite).filter((site) => day.bySite[site] >= capFor(site))
+    const { requests, more } = await api('/api/ingest/scan-requests' + (full.length ? `?full=${encodeURIComponent(full.join(','))}` : ''))
     if (!requests.length) return status('Nothing waiting')
     // The server hands out a few at a time: come straight back for the rest.
     if (more) again = true
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i]
-      if ((day.bySite[r.marketplace] || 0) >= DAY_CAP) { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace}: today's ${DAY_CAP} scans on this site are used up (it keeps the scanner looking like a person). Other sites still work; this one resets at midnight UTC.`); continue }
+      if ((day.bySite[r.marketplace] || 0) >= capFor(r.marketplace)) {
+        // Today's limit on this site is used: hand the job back so it waits for tomorrow instead of failing.
+        try { await api(`/api/ingest/scan-requests?release=1&ids=${encodeURIComponent(r.id)}`, { method: 'POST', body: '{}' }) } catch { await report(r.id, false, `${NAMES[r.marketplace] || r.marketplace}: today's ${capFor(r.marketplace)} scans on this site are used up. It resets at midnight UTC.`) }
+        continue
+      }
       // Slow on the same site (like a person), quick when switching to another site.
       const since = Date.now() - (lastAt[r.marketplace] || 0)
       const gap = rand(GAP_MS)

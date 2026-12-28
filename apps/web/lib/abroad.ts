@@ -2,8 +2,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JsonSchema } from "@acezilla/llm";
 import {
-  TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildTwinPrompt, marketLag, parseTwins, readLead,
-  type LeadGeo, type LeadReading, type Market, type PrepEvent, type PrepStep, type Weekly,
+  RISING_TO_HOME_SCHEMA, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
+  parseTwins, readLead, risingToHomeSystem,
+  type LeadGeo, type LeadReading, type Market, type MarketCode, type PrepEvent, type PrepStep, type Weekly,
 } from "@acezilla/models";
 import { takeAiQuota } from "@/lib/ai-guard";
 import { likeExact, normKeyword } from "@/lib/explorer";
@@ -20,15 +21,64 @@ import { ensureCategories, seedNiches } from "@/lib/trends";
 export const LEAD_GEOS: LeadGeo[] = ["US", "GB"];
 export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", GB: "the UK" };
 const MAX_KEYWORDS = 25;
+/** Rising searches abroad watched like keywords: the newest ones, on top of the 25. */
+const MAX_RISING = 15;
+const PROMOTE_PER_RUN = 10;
 const FRESH_DAYS = 7;
 
-/** The keywords to watch: tracked research keywords first, then the niche keywords; English seed words left out, at most 25. */
+/**
+ * The keywords to watch: tracked research keywords first, then the niche keywords (English seed words left out, at most 25),
+ * then up to 15 searches that were rising abroad, in their home-language phrase, so they get the same check.
+ */
 export async function abroadKeywords(db: SupabaseClient, ws: string): Promise<string[]> {
   const { data: tracked } = await db.from("keyword_check").select("keyword").eq("workspace_id", ws).eq("tracked", true).order("tracked_at", { ascending: false }).limit(MAX_KEYWORDS);
   const cats = await ensureCategories(db, ws);
   const english = new Set(seedNiches("DE").flatMap((n) => n.keywords).filter((k) => /^[a-z0-9 ]+$/.test(k)));
   const all = [...(tracked ?? []).map((t) => String(t.keyword)), ...cats.flatMap((c) => c.keywords)].map(normKeyword).filter((k) => k.length >= 2 && !english.has(k));
-  return [...new Set(all)].slice(0, MAX_KEYWORDS);
+  const base = [...new Set(all)].slice(0, MAX_KEYWORDS);
+  const { data: rising } = await db.from("keyword_twin").select("keyword").eq("workspace_id", ws).eq("source", "rising").order("created_at", { ascending: false }).limit(MAX_RISING * 2);
+  const extra = [...new Set((rising ?? []).map((r) => normKeyword(String(r.keyword))))].filter((k) => k.length >= 2 && !base.includes(k)).slice(0, MAX_RISING);
+  return [...base, ...extra];
+}
+
+/**
+ * The searches rising in the US / UK (Google's "rising" list next to each product) are not just shown as ideas: the
+ * strongest new ones are put into the home language by the AI and saved as watched keywords (keyword_twin source
+ * 'rising', the phrase abroad = the rising search), so the next read checks the home market for them too. Ones that are
+ * not a product are remembered as 'skip' and not asked about again. Returns how many were added.
+ */
+async function promoteRising(admin: SupabaseClient, ws: string, home: Market, keywords: string[]): Promise<number> {
+  const [{ data: reads }, { data: tw }] = await Promise.all([
+    admin.from("abroad_trend").select("geo,rising").eq("workspace_id", ws).in("geo", LEAD_GEOS),
+    admin.from("keyword_twin").select("keyword,phrase").eq("workspace_id", ws),
+  ]);
+  const known = new Set([...keywords, ...(tw ?? []).flatMap((t) => [String(t.keyword), String(t.phrase)])].map((x) => x.toLowerCase()));
+  const cands = new Map<string, { query: string; geo: LeadGeo; breakout: boolean; value: number }>();
+  for (const r of reads ?? []) for (const q of ((r.rising as { query: string; value: number | null; breakout: boolean }[] | null) ?? [])) {
+    const query = normKeyword(String(q.query ?? "")).slice(0, 80);
+    if (query.length < 2 || known.has(query) || cands.has(query)) continue;
+    cands.set(query, { query, geo: r.geo as LeadGeo, breakout: !!q.breakout, value: q.value ?? 0 });
+  }
+  const top = [...cands.values()].sort((a, b) => Number(b.breakout) - Number(a.breakout) || b.value - a.value).slice(0, PROMOTE_PER_RUN);
+  if (!top.length || !(await takeAiQuota(ws, "abroad"))) return 0;
+  const queries = top.map((c) => c.query);
+  try {
+    const out = await getLlm(home).generateJson({ system: risingToHomeSystem(home.adjective, home.name), user: buildRisingToHomePrompt(queries), schema: RISING_TO_HOME_SCHEMA as unknown as JsonSchema, maxOutputTokens: 1500, temperature: 0, validate: (x: unknown) => parseRisingToHome(x, queries) });
+    const rows: { workspace_id: string; keyword: string; geo: LeadGeo; phrase: string; source: "rising" | "skip" }[] = [];
+    for (const o of out) {
+      const c = cands.get(o.query);
+      if (!c) continue;
+      const local = o.local ? normKeyword(o.local).slice(0, 80) : null;
+      // Already watched under that name (or not a product): remember the search so it is not asked about again.
+      if (local && local.length >= 2 && !known.has(local)) { known.add(local); rows.push({ workspace_id: ws, keyword: local, geo: c.geo, phrase: c.query, source: "rising" }); }
+      else rows.push({ workspace_id: ws, keyword: c.query, geo: c.geo, phrase: c.query, source: "skip" });
+    }
+    if (rows.length) await admin.from("keyword_twin").upsert(rows, { onConflict: "workspace_id,keyword,geo", ignoreDuplicates: true });
+    return rows.filter((r) => r.source === "rising").length;
+  } catch (e) {
+    console.warn(`[abroad] rising searches not promoted for ${ws}: ${e instanceof Error ? e.message : String(e)}`);
+    return 0;
+  }
 }
 
 /** Twin phrases for these keywords: saved ones (your edits win), the AI for the rest (one call). Germany is a full market of its own, not a lead market here. */
@@ -56,11 +106,14 @@ export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: s
  * Queues the Chrome scanner's Google Trends reads: each keyword in the US and the UK (its twin phrase), and at home when
  * acezilla has no home series yet. Skips reads younger than a week (unless forced) and ones already waiting.
  */
-export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number }> {
-  const keywords = await abroadKeywords(admin, ws);
-  if (!keywords.length) return { queued: 0, keywords: 0 };
+export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number; promoted: number }> {
+  const market = await marketFor(admin, ws);
+  let keywords = await abroadKeywords(admin, ws);
+  const promoted = await promoteRising(admin, ws, market, keywords);
+  if (promoted) keywords = await abroadKeywords(admin, ws);
+  if (!keywords.length) return { queued: 0, keywords: 0, promoted };
   const twins = await ensureTwins(admin, ws, keywords);
-  const home = (await marketFor(admin, ws)).code;
+  const home = market.code;
   const [{ data: read }, { data: waiting }, { data: checks }] = await Promise.all([
     admin.from("abroad_trend").select("keyword,geo,read_at").eq("workspace_id", ws).in("keyword", keywords),
     admin.from("scan_request").select("keyword,geo").eq("workspace_id", ws).eq("marketplace", "google_trends").in("status", ["pending", "claimed"]),
@@ -81,9 +134,10 @@ export async function queueAbroad(admin: SupabaseClient, ws: string, force = fal
       rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", ...(plSeries.has(k) ? {} : { search_term: k, geo: home }) });
     }
   }
-  const batch = rows.slice(0, 75);
+  // 40 keywords × (US + UK + home) at most; the scanner leaves Trends jobs waiting once its daily Trends limit is used.
+  const batch = rows.slice(0, 150);
   if (batch.length) await admin.from("scan_request").insert(batch);
-  return { queued: batch.length, keywords: keywords.length };
+  return { queued: batch.length, keywords: keywords.length, promoted };
 }
 
 export interface AbroadItem {
@@ -93,6 +147,8 @@ export interface AbroadItem {
   series: { pl: Weekly; byGeo: Partial<Record<LeadGeo, Weekly>> };
   allegro: { offers: number | null; sponsored: number | null; at: string | null };
   score: number;
+  /** Set when this keyword came from a search that was rising abroad (not one you track). */
+  found: { geo: LeadGeo; query: string } | null;
 }
 export interface AbroadIdea { query: string; geo: LeadGeo; from: string; breakout: boolean; value: number | null }
 export interface AbroadView {
@@ -101,6 +157,9 @@ export interface AbroadView {
   twins: Map<string, { phrase: string; source: string }>;
   keywords: string[];
   waiting: number;
+  /** Reads still waiting per country, and reads that failed and have not succeeded since (last 7 days). */
+  pending: Partial<Record<LeadGeo | MarketCode, number>>;
+  failed: { count: number; capped: number };
   lastRead: string | null;
   ideas: AbroadIdea[];
   /** The market the products should arrive in, and the shop whose offer count shows the room there. */
@@ -114,14 +173,31 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
   const home = await marketFor(db, ws);
   const shopId = home.defaultShops[0] ?? "allegro";
   const shop = { id: shopId, name: ({ allegro: "Allegro", aliexpress: "AliExpress", amazon: home.mainShop, ceneo: "Ceneo" } as Record<string, string>)[shopId] ?? shopId };
-  const [{ data: twinRows }, { data: reads }, { data: checks }, { data: snaps }, { count: waiting }] = await Promise.all([
+  const [{ data: twinRows }, { data: reads }, { data: checks }, { data: snaps }, { data: jobs }] = await Promise.all([
     db.from("keyword_twin").select("keyword,geo,phrase,source").eq("workspace_id", ws),
     db.from("abroad_trend").select("keyword,geo,phrase,trend,rising,read_at").eq("workspace_id", ws),
     db.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords.length ? keywords : ["-"]),
     db.from("market_snapshot").select("keyword,offer_total,sponsored_share,scanned_at").eq("workspace_id", ws).eq("marketplace", shop.id).is("competitor", null).order("scanned_at", { ascending: false }).limit(500),
-    db.from("scan_request").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("marketplace", "google_trends").not("geo", "is", null).in("status", ["pending", "claimed"]),
+    db.from("scan_request").select("keyword,geo,status,error,completed_at").eq("workspace_id", ws).eq("marketplace", "google_trends").not("geo", "is", null).gte("created_at", new Date(Date.now() - 7 * 86400000).toISOString()).limit(2000),
   ]);
+  const pending: AbroadView["pending"] = {};
+  let waiting = 0;
+  const readAt = new Map((reads ?? []).map((r) => [`${r.keyword}|${r.geo}`, String(r.read_at)]));
+  const queued = new Set<string>();
+  for (const j of jobs ?? []) if (j.status === "pending" || j.status === "claimed") {
+    const g = j.geo as LeadGeo | MarketCode;
+    pending[g] = (pending[g] ?? 0) + 1; waiting++; queued.add(`${j.keyword}|${g}`);
+  }
+  // A failed read counts until a later read of the same keyword and country succeeded, or it is queued again.
+  const failedKeys = new Map<string, boolean>();
+  for (const j of jobs ?? []) {
+    const key = `${j.keyword}|${j.geo}`;
+    if (j.status !== "failed" || queued.has(key) || (readAt.get(key) ?? "") > String(j.completed_at ?? "")) continue;
+    failedKeys.set(key, (failedKeys.get(key) ?? false) || /used up/i.test(String(j.error ?? "")));
+  }
+  const failed = { count: failedKeys.size, capped: [...failedKeys.values()].filter(Boolean).length };
   const twins = new Map((twinRows ?? []).map((t) => [`${t.keyword}|${t.geo}`, { phrase: String(t.phrase), source: String(t.source) }]));
+  const found = new Map((twinRows ?? []).filter((t) => t.source === "rising").map((t) => [String(t.keyword), { geo: t.geo as LeadGeo, query: String(t.phrase) }]));
   const pl = new Map((checks ?? []).map((c) => [String(c.keyword), (((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? [])]));
   // Home series: your Market research entry first, else the home read kept for this page only.
   const isLead = (g: unknown) => (LEAD_GEOS as unknown[]).includes(g);
@@ -142,7 +218,7 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
     const room = allegro.get(k) ?? { offers: null, sponsored: null, at: null };
     const byGeo: Partial<Record<LeadGeo, Weekly>> = {};
     for (const g of LEAD_GEOS) { const a = abroad.get(`${k}|${g}`); if (a) byGeo[g] = a.trend; }
-    return { keyword: k, best, readings: withArrival, series: { pl: pl.get(k) ?? [], byGeo }, allegro: room, score: abroadScore(best, room.offers) };
+    return { keyword: k, best, readings: withArrival, series: { pl: pl.get(k) ?? [], byGeo }, allegro: room, score: abroadScore(best, room.offers), found: found.get(k) ?? null };
   }).sort((a, b) => b.score - a.score);
 
   // New ideas: what people abroad started searching for around these products, minus what is already watched here.
@@ -159,7 +235,7 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
   }
   ideas.sort((x, y) => Number(y.breakout) - Number(x.breakout) || (y.value ?? 0) - (x.value ?? 0));
   const lastRead = (reads ?? []).filter((r) => isLead(r.geo)).map((r) => String(r.read_at)).sort().pop() ?? null;
-  return { items, usual, twins, keywords, waiting: waiting ?? 0, lastRead, ideas: ideas.slice(0, 60), home, shop };
+  return { items, usual, twins, keywords, waiting, pending, failed, lastRead, ideas: ideas.slice(0, 60), home, shop };
 }
 
 /** Whether a keyword already has a research entry. */
