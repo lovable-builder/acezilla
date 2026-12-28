@@ -97,7 +97,7 @@ function Row({ it, v }: { it: AbroadItem; v: View }) {
         {lead.length ? <><Sparkline points={recent(lead).map(([, n]) => n)} width={160} height={44} /><small className="muted">{FLAG[b.geo]} Google interest, last 3 years</small></> : <small className="muted">read on the next run</small>}
       </div>
       <div className="rd-num">
-        <b className="tabnum pos">{pct(b.leadChange)}</b>
+        <b className={`tabnum ${(b.leadChange ?? 0) > 0 ? "pos" : ""}`}>{pct(b.leadChange)}</b>
         <small className="muted">vs last year in {GEO_NAME[b.geo]}</small>
       </div>
     </article>
