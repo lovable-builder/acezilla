@@ -22,6 +22,8 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const mk = marketOf(current.country);
+  // Each find opens a normal Google search in that market (google.pl / google.de, in its language) in a new tab.
+  const google = (term: string) => `https://${mk.googleHost}/search?q=${encodeURIComponent(term)}&hl=${mk.lang}`;
   const canWrite = true; // actions check the role again (requireWriter)
   const [{ data }, { data: briefRow }, { data: modelRow }] = await Promise.all([
     supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape,analysis,analysis_at,updated_at")
@@ -115,7 +117,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
                 {prepare.map(({ r, t }) => (
                   <li key={r.term}>
                     <span className="rd-prep-date tabnum">{fmtDay(t.orderBy ?? t.stockBy)}<small className="muted">{t.orderBy ? "order by" : "stock by"}</small></span>
-                    <span className="rd-prep-what"><b>{r.term}</b>{r.en && r.en.toLowerCase() !== r.term ? <span className="muted"> · {r.en}</span> : null}<br /><small className="muted">{t.kind === "now" ? `rising now: test with local stock${t.peak ? ` · top around ${fmtDay(t.peak)}` : ""}` : `${t.riseFrom ? `rises from ${fmtDay(t.riseFrom)} · ` : ""}peak ${fmtDay(t.peak)}${t.liftPct ? ` (+${t.liftPct}%)` : ""} · stock by ${fmtDay(t.stockBy)} · ads from ${fmtDay(t.adsFrom)}`}</small></span>
+                    <span className="rd-prep-what"><a className="rd-google" href={google(r.term)} target="_blank" rel="noopener noreferrer" title={`Search “${r.term}” on Google`}><b>{r.term}</b><span aria-hidden="true"> ↗</span></a>{r.en && r.en.toLowerCase() !== r.term ? <span className="muted"> · {r.en}</span> : null}<br /><small className="muted">{t.kind === "now" ? `rising now: test with local stock${t.peak ? ` · top around ${fmtDay(t.peak)}` : ""}` : `${t.riseFrom ? `rises from ${fmtDay(t.riseFrom)} · ` : ""}peak ${fmtDay(t.peak)}${t.liftPct ? ` (+${t.liftPct}%)` : ""} · stock by ${fmtDay(t.stockBy)} · ads from ${fmtDay(t.adsFrom)}`}</small></span>
                     {r.fits && <span className="tag rd-fit">Fits</span>}
                   </li>
                 ))}
@@ -148,7 +150,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
                 <div className="rd-main">
                   <div className="rd-title">
                     {canWrite && r.product === true && <input type="checkbox" className="rd-pick" value={r.term} aria-label={`Forecast ${r.term}`} title={r.shape?.forecast ? "Tick to update its forecast" : "Tick to forecast it"} />}
-                    <b className="rd-term">{r.term}</b>
+                    <a className="rd-google" href={google(r.term)} target="_blank" rel="noopener noreferrer" title={`Search “${r.term}” on Google`}><b className="rd-term">{r.term}</b><span aria-hidden="true"> ↗</span></a>
                     {r.en && r.en.toLowerCase() !== r.term && <span className="muted"> · {r.en}</span>}
                   </div>
                   <div className="rd-tags">
