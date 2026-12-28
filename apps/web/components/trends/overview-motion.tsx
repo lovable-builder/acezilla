@@ -1,7 +1,7 @@
 "use client";
 import { SlideCarousel } from "@/components/motion/slide-carousel";
 import { BrandCard } from "@/components/motion/brand-card";
-import { PULSE_NARROW, PULSE_WIDE, RevenueScene, SeoScene, WeatherScene, type RevenueProps, type SeoProps, type WeatherProps } from "@/components/motion/pulse-scenes";
+import { PULSE_NARROW, PULSE_WIDE, PrepScene, RevenueScene, SeoScene, WeatherScene, type PrepProps, type RevenueProps, type SeoProps, type WeatherProps } from "@/components/motion/pulse-scenes";
 import { MarketCarouselScene, OVERVIEW_NARROW, OVERVIEW_WIDE, RadarCarouselScene, type MarketSlide, type RadarSlide } from "@/components/motion/overview-scenes";
 
 /** Overview: best sellers, one searched keyword per slide. */
@@ -39,4 +39,10 @@ export function WeatherPulse(p: WeatherProps) {
 export function SeoPulse(p: SeoProps) {
   return <BrandCard component={SeoScene} inputProps={p} wide={PULSE_WIDE} narrow={PULSE_NARROW}
     label={`Search visibility: ${p.sites.map((s) => `${s.host} SEO ${s.seo}, GEO ${s.geo}, AEO ${s.aeo}`).join("; ")}.`} />;
+}
+
+/** Overview: what to prepare next (shopping days and radar forecasts) on a countdown track. */
+export function PrepPulse(p: PrepProps) {
+  return <BrandCard component={PrepScene} inputProps={p} wide={PULSE_WIDE} narrow={PULSE_NARROW}
+    label={`Coming up in ${p.market}: ${p.moments.map((m) => `${m.stepLabel} for ${m.subject} in ${m.days} days`).join("; ")}.`} />;
 }

@@ -8,7 +8,7 @@ import { marketForecast, todayPL } from "@/lib/weather";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
 import { DraftButtons, RefreshButton } from "@/components/trends/buttons";
 import { PLATFORM_NAME } from "@/components/trends/drafts";
-import { MarketCarousel, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
+import { MarketCarousel, PrepPulse, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
 import type { MarketSlide, RadarSlide } from "@/components/motion/overview-scenes";
 import { upcomingEvents } from "@/lib/prep-alerts";
 import { STEP_LABEL, daysUntil } from "@acezilla/models";
@@ -91,19 +91,8 @@ export default async function Overview() {
       )}
       {coming.length > 0 && (
         <section className="card">
-          <div className="az-card-head"><h3>Coming up: get ready</h3><Link href="/workspace" className="link">Email alerts →</Link></div>
-          <ul className="prep-list">
-            {coming.map((e) => {
-              const n = daysUntil(e.date, today);
-              return (
-                <li key={e.key} className={`prep-item prep-${e.step}`}>
-                  <span className="prep-when tabular-nums">{n === 0 ? "Today" : n === 1 ? "Tomorrow" : `${n} days`}</span>
-                  <span className="prep-what"><b>{e.emoji} {e.subject}</b><small className="muted">{STEP_LABEL[e.step]} by {e.date}{e.target && e.target !== e.date ? ` · for ${e.target}` : ""}</small></span>
-                  <Link className="link" href={e.source === "radar" ? "/trends/radar" : "/trends"}>{e.source === "radar" ? "Radar" : "Niches"} →</Link>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="az-card-head"><h3>Coming up: get ready</h3><span className="inline-actions"><Link className="link" href="/trends/radar">Radar</Link><Link href="/workspace" className="link">Email alerts →</Link></span></div>
+          <PrepPulse market={marketOf(current.country).name} moments={coming.map((e) => ({ key: e.key, emoji: e.emoji, subject: e.subject, step: e.step, stepLabel: STEP_LABEL[e.step], days: daysUntil(e.date, today), date: e.date, radar: e.source === "radar" }))} />
         </section>
       )}
       {marketSlides.length > 0 && (

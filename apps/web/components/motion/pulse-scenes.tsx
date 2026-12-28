@@ -190,3 +190,110 @@ export function SeoScene({ sites }: SeoProps) {
     </AbsoluteFill>
   );
 }
+
+export interface PrepMoment { key: string; emoji: string; subject: string; step: string; stepLabel: string; days: number; date: string; radar: boolean }
+export interface PrepProps extends Record<string, unknown> { moments: PrepMoment[]; market: string }
+
+const STEP_COLOR: Record<string, string> = { order: HOT, ads: NEG, breakout: NEG, content: "var(--st-accent-ink, #B7A6FF)", peak: "var(--st-pos, oklch(0.74 0.13 155))" };
+const when = (n: number) => (n <= 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`);
+
+/** Coming up: the next step counts down on the left; the next weeks run as a glowing track with each moment's card pinned to its day. */
+export function PrepScene({ moments, market }: PrepProps) {
+  const frame = useCurrentFrame();
+  const { fps, width: W, height: H } = useVideoConfig();
+  const narrow = W < 700;
+  const next = moments[0];
+  if (!next) return <AbsoluteFill><Backdrop frame={frame} W={W} H={H} dust={12} /></AbsoluteFill>;
+  const c0 = STEP_COLOR[next.step] ?? T.accentInk;
+  const count = Math.round(next.days * ease(frame, 6, 40));
+  const head = (
+    <div style={{ position: "absolute", left: narrow ? 28 : 44, top: narrow ? 28 : 40, width: narrow ? W - 56 : 360, display: "flex", flexDirection: "column", gap: 8 }}>
+      <Eyebrow><Live frame={frame} />Coming up · {market}</Eyebrow>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+        <span style={{ fontSize: narrow ? 52 : 64, fontWeight: 800, letterSpacing: "-0.04em", color: c0, fontVariantNumeric: "tabular-nums", textShadow: `0 0 36px ${c0}` }}>{next.days <= 0 ? "Now" : count}</span>
+        {next.days > 0 && <span style={{ fontSize: 20, fontWeight: 700, color: T.ink2 }}>{next.days === 1 ? "day" : "days"}</span>}
+      </div>
+      <div style={{ fontSize: narrow ? 19 : 21, fontWeight: 800, letterSpacing: "-0.02em", opacity: ease(frame, 14, 34) }}>{next.stepLabel}</div>
+      <div style={{ fontSize: 15, color: T.ink2, opacity: ease(frame, 20, 40), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{next.emoji} {next.subject}</div>
+      <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.08em", opacity: ease(frame, 30, 50) }}>SHOPPING DAYS + TREND RADAR · EMAILED AHEAD</div>
+    </div>
+  );
+
+  if (narrow) {
+    const list = moments.slice(0, 4);
+    const top = 300, rowH = 78, lineX = 40;
+    return (
+      <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
+        <Backdrop frame={frame} W={W} H={H} dust={12} />
+        {head}
+        <div style={{ position: "absolute", left: lineX, top: top + 10, width: 2, height: (list.length - 1) * rowH * ease(frame, 20, 60), background: `linear-gradient(${T.accent}, ${T.accentInk})`, boxShadow: `0 0 10px ${T.accent}` }} />
+        {list.map((m, i) => {
+          const p = spring({ frame: frame - 24 - i * 8, fps, config: { damping: 15 } });
+          const c = STEP_COLOR[m.step] ?? T.accentInk;
+          return (
+            <div key={m.key} style={{ position: "absolute", left: 28, top: top + i * rowH, width: W - 56, display: "flex", gap: 14, alignItems: "center", opacity: p, transform: `translateX(${(1 - p) * 20}px)` }}>
+              <span style={{ width: 26, height: 26, borderRadius: 13, flex: "0 0 auto", background: T.bg, border: `2px solid ${c}`, boxShadow: `0 0 ${8 + Math.sin(frame / 9 + i) * 4}px ${c}` }} />
+              <div style={{ ...glass, flex: 1, padding: "10px 12px", minWidth: 0 }}>
+                <div style={{ fontFamily: MONO, fontSize: 11, color: c, letterSpacing: "0.06em", textTransform: "uppercase" }}>{when(m.days)} · {m.stepLabel}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.emoji} {m.subject}</div>
+              </div>
+            </div>
+          );
+        })}
+      </AbsoluteFill>
+    );
+  }
+
+  const list = moments.slice(0, 4);
+  const x0 = 450, x1 = W - 44, trackY = 262;
+  const span = Math.max(28, (list[list.length - 1]?.days ?? 0) + 6);
+  const nodeX = (d: number) => x0 + 10 + (Math.max(0, d) / span) * (x1 - x0 - 20);
+  const gap = 12, cw = (x1 - x0 - gap * (list.length - 1)) / list.length, cardTop = 40, cardH = 140;
+  const grow = ease(frame, 10, 60);
+  const pulse = (frame % 120) / 120;
+  return (
+    <AbsoluteFill style={{ fontFamily: FONT, color: T.ink }}>
+      <Backdrop frame={frame} W={W} H={H} dust={14} />
+      {head}
+      <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
+        <defs>
+          <linearGradient id="pp-track" x1="0" x2="1"><stop offset="0" stopColor={T.accentInk} /><stop offset="1" stopColor={T.accent} stopOpacity="0.2" /></linearGradient>
+          <filter id="pp-glow"><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+        </defs>
+        <line x1={x0} x2={x0 + (x1 - x0) * grow} y1={trackY} y2={trackY} stroke="url(#pp-track)" strokeWidth={3} filter="url(#pp-glow)" />
+        <circle cx={x0 + (x1 - x0) * pulse} cy={trackY} r={3} fill={T.accentInk} opacity={grow * (1 - pulse)} />
+        {Array.from({ length: Math.floor(span / 14) + 1 }, (_, k) => k * 14).map((d) => (
+          <g key={d} opacity={ease(frame, 30, 50)}>
+            <line x1={nodeX(d)} x2={nodeX(d)} y1={trackY - 5} y2={trackY + 5} stroke={T.line2} />
+            <text x={nodeX(d)} y={trackY + 24} textAnchor="middle" fill={T.ink3} fontSize={11} fontFamily={MONO}>{d === 0 ? "TODAY" : `+${d / 7}W`}</text>
+          </g>
+        ))}
+        {list.map((m, i) => {
+          const p = ease(frame, 34 + i * 8, 54 + i * 8);
+          const c = STEP_COLOR[m.step] ?? T.accentInk;
+          const cx = x0 + i * (cw + gap) + cw / 2, nx = nodeX(m.days);
+          return (
+            <g key={m.key} opacity={p}>
+              <path d={`M${cx},${cardTop + cardH} C${cx},${cardTop + cardH + 34} ${nx},${trackY - 40} ${nx},${trackY - 8}`} fill="none" stroke={c} strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="4 4" />
+              <circle cx={nx} cy={trackY} r={6 + (m.days <= 7 ? Math.sin(frame / 6 + i) * 1.8 : 0)} fill={T.bg} stroke={c} strokeWidth={3} filter="url(#pp-glow)" />
+            </g>
+          );
+        })}
+      </svg>
+      {list.map((m, i) => {
+        const p = spring({ frame: frame - 20 - i * 8, fps, config: { damping: 15 } });
+        const c = STEP_COLOR[m.step] ?? T.accentInk;
+        const urgent = m.days <= 7 && (m.step === "order" || m.step === "ads" || m.step === "breakout");
+        return (
+          <div key={m.key} style={{ ...glass, position: "absolute", left: x0 + i * (cw + gap), top: cardTop, width: cw, height: cardH, padding: "14px 14px", display: "flex", flexDirection: "column", gap: 6,
+            borderColor: urgent ? c : undefined, boxShadow: urgent ? `0 0 26px -6px ${c}, ${glass.boxShadow}` : glass.boxShadow, opacity: p, transform: `translateY(${(1 - p) * 18}px)` }}>
+            <span style={{ alignSelf: "flex-start", fontFamily: MONO, fontSize: 11, fontWeight: 700, color: "#111015", background: c, borderRadius: 999, padding: "3px 9px", fontVariantNumeric: "tabular-nums" }}>{when(m.days)}</span>
+            <div style={{ fontSize: 15.5, fontWeight: 800, lineHeight: 1.25, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{m.emoji} {m.subject}</div>
+            <div style={{ fontFamily: MONO, fontSize: 11, color: c, letterSpacing: "0.05em", textTransform: "uppercase", marginTop: "auto" }}>{m.stepLabel}</div>
+            <div style={{ fontFamily: MONO, fontSize: 10.5, color: T.ink3 }}>{m.radar ? "RADAR FORECAST" : "SHOPPING DAY"} · {m.date.slice(8)}.{m.date.slice(5, 7)}</div>
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+}
