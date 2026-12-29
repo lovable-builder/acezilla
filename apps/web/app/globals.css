@@ -1508,3 +1508,10 @@ details > summary::-webkit-details-marker { display: none; }
 .cp-pick .cp-picklist { background: var(--surface); border-radius: var(--radius-sm); }
 .bs-filter .az-search-row { background: var(--surface); }
 @media (max-width: 640px) { .az-section-head, .az-section-body { padding-left: 14px; padding-right: 14px; } .az-step-num { width: 28px; height: 28px; font-size: 13px; } }
+
+/* Click feedback: a thin accent bar while the next page loads, and the clicked link dims (components/shell/nav-progress.tsx). */
+.az-navbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 1000; overflow: hidden; background: var(--accent-soft); pointer-events: none; }
+.az-navbar::after { content: ""; position: absolute; top: 0; bottom: 0; left: -40%; width: 40%; background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: az-navbar 1s ease-in-out infinite; }
+@keyframes az-navbar { to { left: 100%; } }
+a.az-busy { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: reduce) { .az-navbar::after { animation: none; left: 0; width: 100%; opacity: .7; } }

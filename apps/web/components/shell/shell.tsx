@@ -2,7 +2,8 @@
 import { BrandMark } from "@/components/brand/brand-mark";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { NavProgress } from "./nav-progress";
 import { NAV, TABS, itemFor } from "./nav";
 import { Icon } from "./icon";
 import { ThemeToggle } from "./theme-toggle";
@@ -40,6 +41,7 @@ export function Shell({ children, workspaces, currentId, markets, market, email,
 
   return (
     <div className="az">
+      <Suspense fallback={null}><NavProgress /></Suspense>
       <header className="az-mbar">
         <button type="button" className="az-menu-btn" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="az-side" onClick={() => setOpen((v) => !v)}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">{open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}</svg>

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { checkCompetitor, rescanKeyword } from "@/app/(app)/trends/explore/actions";
+import { navBusy } from "@/components/shell/nav-progress";
 import { useRouter } from "next/navigation";
 import { MotionPlayer } from "@/components/motion/player";
 import { SCAN_NARROW, SCAN_WIDE, ScanDoneScene, ScanningScene } from "@/components/motion/scan-scene";
@@ -73,9 +74,9 @@ export function ScanProgress({ rows, keyword, competitor, country }: { rows: Sca
     if (!open) return;
     // Every page refresh costs database requests (Supabase free-plan logs): refresh every 6 s, only while the tab is visible,
     // and once straight away when you come back to it.
-    const r = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 6000);
+    const r = setInterval(() => { if (document.visibilityState === "visible" && !navBusy()) router.refresh(); }, 6000);
     const c = setInterval(() => setNow(Date.now()), 1000);
-    const back = () => { if (document.visibilityState === "visible") router.refresh(); };
+    const back = () => { if (document.visibilityState === "visible" && !navBusy()) router.refresh(); };
     document.addEventListener("visibilitychange", back);
     return () => { clearInterval(r); clearInterval(c); document.removeEventListener("visibilitychange", back); };
   }, [open, router]);
