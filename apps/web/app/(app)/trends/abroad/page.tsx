@@ -98,7 +98,7 @@ function ReadStatus({ v }: { v: View }) {
   return (
     <p className="muted" style={{ fontSize: 13 }}>
       {waiting.length > 0 && <>Waiting in the scanner: {waiting.map(([g, n], i) => <span key={g}>{i ? " · " : ""}{FLAG[g]} <b className="tabnum">{n}</b></span>)}{v.pending.GB ? " (the UK needs scanner 0.11.3 or newer)" : ""}. </>}
-      {v.failed.count > 0 && <><b className="tabnum">{v.failed.count}</b> reads failed{v.failed.capped ? ` (${v.failed.capped} on the scanner’s daily Google Trends limit)` : ""}: Read now queues them again.</>}
+      {v.failed.count > 0 && <><b className="tabnum">{v.failed.count}</b> reads failed{v.failed.capped ? ` (${v.failed.capped} on the scanner’s daily Google Trends limit)` : ""}: Read now tries them again.</>}
     </p>
   );
 }
@@ -184,7 +184,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
           <h1 className="page">Coming from abroad</h1>
           <p className="sub">Products rising in 🇺🇸 the US and 🇬🇧 the UK while {v.home.flag} {H} is still quiet. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories there (like Here now does at home), plus your own keywords. Trends there usually reach {H} weeks to months later: this is the time to stock up, list and collect reviews.</p>
         </div>
-        <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Reading…" className="btn" hint="about 2 minutes: it reads every category in the US and the UK, keep the page open" /></form>
+        <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Reading…" className="btn" hint="about 3 minutes, keep the page open. Uses Firecrawl credits (5 a read) only for reads older than a week" /></form>
       </header>
       <RadarTabs on="abroad" />
       <AutoRefresh active={v.waiting > 0} every={10000} />
@@ -196,7 +196,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         <div className="az-kpi"><span>On its way</span><b className="tabnum">{onWay.length}</b><small className="muted">{H} has just started</small></div>
         <div className="az-kpi"><span>Keywords watched</span><b className="tabnum">{v.keywords.length}</b><small className="muted">{v.waiting ? `${v.waiting} reads waiting in the scanner` : `tracked + niche${v.items.some((i) => i.found) || v.keywords.length > 25 ? " + rising abroad" : ""}`}</small></div>
         {LEAD_GEOS.map((g) => <div key={g} className="az-kpi"><span>{FLAG[g]} {H} behind {GEO_NAME[g]}</span><b className="tabnum" style={{ fontSize: 18 }}>{v.usual[g] ? `${v.usual[g]!.weeks} weeks` : "learning"}</b><small className="muted">{v.usual[g] ? `from ${v.usual[g]!.from} products` : "needs a few products with 2+ years"}</small></div>)}
-        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">weekly · scanner 0.11.5</small></div>
+        <div className="az-kpi"><span>Last read</span><b className="tabnum" style={{ fontSize: 18 }}>{v.lastRead ? ago(v.lastRead) : "—"}</b><small className="muted">through Firecrawl, when you press Read now</small></div>
       </div>
 
       <ReadStatus v={v} />
@@ -264,7 +264,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
       ) : rows.length ? (
         <section className="card rd-list">{rows.map((it) => <Row key={it.keyword} it={it} v={v} />)}</section>
       ) : tab === "quiet" && v.items.length ? <NothingQuiet v={v} unread={unread.length} /> : (
-        <section className="card"><p className="muted" style={{ margin: 0 }}>{!v.items.length ? (unread.length ? "No readings yet: press Read now and keep Chrome open." : "Track keywords in Market research to watch them abroad.") : "None right now."}</p></section>
+        <section className="card"><p className="muted" style={{ margin: 0 }}>{!v.items.length ? (unread.length ? "No readings yet: press Read now." : "Track keywords in Market research to watch them abroad.") : "None right now."}</p></section>
       )}
       {unread.length > 0 && tab !== "new" && <p className="muted" style={{ fontSize: 13 }}>Not read yet ({unread.length}): {unread.join(" · ")}</p>}
       <p className="muted" style={{ fontSize: 13 }}>Google Trends shows interest, not sales, and each country’s line is scaled 0–100 on its own. Year on year compares the last 12 weeks with the same weeks a year earlier, so a normal yearly peak is not a trend. The arrival date is the rise abroad plus {H}’s delay behind that country, learned from products that went through it before: a hint from past patterns, never a promise. Order 6 weeks before, content 3 weeks, ads from the week before.</p>

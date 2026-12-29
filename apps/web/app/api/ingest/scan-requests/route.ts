@@ -81,9 +81,10 @@ export async function GET(req: Request) {
   if (version < 11000) q = q.is("geo", null);
   // The UK needs 0.11.3: older scanners do not know it and would read Poland instead.
   else if (version < 11003) q = q.or("geo.is.null,geo.neq.GB");
-  const { data: queue } = await q.order("created_at").limit(60);
-  // A shop that does not exist in the job's market (Allegro or Ceneo for Germany) is answered here instead of opened.
-  const all = (queue ?? []) as QueueRow[];
+  const { data: queue } = await q.order("created_at").limit(300);
+  // Your own research (Market research, Copy, competitors: geo null) goes first; Coming from abroad's background reads
+  // (geo set) wait behind it, so a page you are looking at is never stuck behind a batch of abroad reads.
+  const all = ((queue ?? []) as QueueRow[]).sort((a, b) => Number(!!a.geo) - Number(!!b.geo) || a.created_at.localeCompare(b.created_at)).slice(0, 60);
   const wrong = all.filter((r) => !sourceAvailable(r.marketplace, marketOf(family.get(r.workspace_id))));
   if (wrong.length) await admin.from("scan_request").update({ status: "failed", error: "This shop is not in this market", completed_at: new Date().toISOString() }).in("id", wrong.map((r) => r.id));
   const picked = pickBatch(all.filter((r) => !wrong.includes(r)), BATCH);

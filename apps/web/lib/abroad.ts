@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JsonSchema } from "@acezilla/llm";
 import {
   ABROAD_CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, MARKETS, RADAR_CATEGORIES, RISING_TO_HOME_SCHEMA, buildClassifyPrompt, parseClassify, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
-  parseTwins, readLead, risingToHomeSystem,
+  parseTrendsWeekly, parseTwins, readLead, risingToHomeSystem, trendsFallbacks,
   type LeadGeo, type LeadReading, type Market, type MarketCode, type PrepEvent, type PrepStep, type Weekly,
 } from "@acezilla/models";
 import { takeAiQuota } from "@/lib/ai-guard";
@@ -12,10 +12,11 @@ import { getLlm } from "@/lib/llm";
 import { marketFor } from "@/lib/market";
 import { ensureCategories, seedNiches } from "@/lib/trends";
 import { trendsCookie, trendsRising } from "@/lib/signals";
+import { MONTHLY_CREDITS, TRENDS_CREDITS, creditsUsed, logCredits, trendsOverTime } from "@/lib/firecrawl";
 
 /**
  * Coming from abroad: the home market's keywords (Poland or Germany; tracked ones and the niche keywords), the phrase shoppers in the US and the UK
- * use for the same product, five years of Google Trends there (read by the Chrome scanner), and the comparison with home.
+ * use for the same product, five years of Google Trends there (read through Firecrawl when you press Read now), and the comparison with home.
  * Read-only towards every platform: it only reads Google Trends and acezilla's own scans.
  */
 
@@ -206,42 +207,77 @@ export async function ensureTwins(admin: SupabaseClient, ws: string, keywords: s
   return twins;
 }
 
+/** Most Trends reads one Read now may spend (5 credits each): 80 reads = 400 credits. */
+const MAX_READS_PER_RUN = 80;
+
 /**
- * Queues the Chrome scanner's Google Trends reads: each keyword in the US and the UK (its twin phrase), and at home when
- * acezilla has no home series yet. Skips reads younger than a week (unless forced) and ones already waiting.
+ * Reads Google Trends through Firecrawl on the server (no Chrome scanner): each keyword's five years in the US and the UK
+ * (its twin phrase), and at home when acezilla has no home series yet. Only when you press Read now. Skips reads younger
+ * than a week, and never goes past the month's Firecrawl budget (5 credits a read, firecrawl_usage logs them).
  */
-export async function queueAbroad(admin: SupabaseClient, ws: string, force = false): Promise<{ queued: number; keywords: number; promoted: number }> {
+export async function readAbroad(admin: SupabaseClient, ws: string, deadline: number): Promise<{ read: number; failed: number; todo: number; keywords: number; promoted: number; credits: number; left: number; stopped?: string }> {
+  const key = process.env.FIRECRAWL_API_KEY;
   const market = await marketFor(admin, ws);
   let keywords = await abroadKeywords(admin, ws);
   const promoted = await promoteRising(admin, ws, market, keywords);
   if (promoted) keywords = await abroadKeywords(admin, ws);
-  if (!keywords.length) return { queued: 0, keywords: 0, promoted };
+  const left0 = MONTHLY_CREDITS - (await creditsUsed(admin));
+  const base = { read: 0, failed: 0, todo: 0, keywords: keywords.length, promoted, credits: 0, left: left0 };
+  if (!keywords.length) return base;
+  if (!key) return { ...base, stopped: "FIRECRAWL_API_KEY is not set" };
   const twins = await ensureTwins(admin, ws, keywords);
   const home = market.code;
-  const [{ data: read }, { data: waiting }, { data: checks }] = await Promise.all([
+  const [{ data: read }, { data: checks }] = await Promise.all([
     admin.from("abroad_trend").select("keyword,geo,read_at").eq("workspace_id", ws).in("keyword", keywords),
-    admin.from("scan_request").select("keyword,geo").eq("workspace_id", ws).eq("marketplace", "google_trends").in("status", ["pending", "claimed"]),
     admin.from("keyword_check").select("keyword,demand").eq("workspace_id", ws).in("keyword", keywords),
   ]);
-  const fresh = new Set((read ?? []).filter((r) => force ? false : Date.now() - Date.parse(String(r.read_at)) < FRESH_DAYS * 86400000).map((r) => `${r.keyword}|${r.geo}`));
-  const busy = new Set((waiting ?? []).map((w) => `${String(w.keyword).toLowerCase()}|${w.geo ?? home}`));
+  const fresh = new Set((read ?? []).filter((r) => Date.now() - Date.parse(String(r.read_at)) < FRESH_DAYS * 86400000).map((r) => `${r.keyword}|${r.geo}`));
   const plSeries = new Map((checks ?? []).map((c) => [String(c.keyword), ((c.demand as { trend?: unknown } | null)?.trend as Weekly | undefined) ?? []]));
-  const rows: Record<string, unknown>[] = [];
+  const todo: { keyword: string; geo: string; phrase: string }[] = [];
   for (const k of keywords) {
     for (const g of LEAD_GEOS) {
       const phrase = twins.get(`${k}|${g}`);
-      if (phrase && !fresh.has(`${k}|${g}`) && !busy.has(`${k}|${g}`)) rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", search_term: phrase, geo: g });
+      if (phrase && !fresh.has(`${k}|${g}`)) todo.push({ keyword: k, geo: g, phrase });
     }
-    // Home needs its own five years too. A keyword you researched refreshes its Market research entry (geo null); any other
-    // keyword (niche list) is read with geo = home (PL / DE) and kept in abroad_trend only, so it never appears in Market research.
-    if ((plSeries.get(k)?.length ?? 0) < 20 && !busy.has(`${k}|${home}`) && !fresh.has(`${k}|${home}`)) {
-      rows.push({ workspace_id: ws, category_id: null, keyword: k, marketplace: "google_trends", ...(plSeries.has(k) ? {} : { search_term: k, geo: home }) });
-    }
+    // Home needs its own five years too, unless your Market research entry already has them.
+    if ((plSeries.get(k)?.length ?? 0) < 20 && !fresh.has(`${k}|${home}`)) todo.push({ keyword: k, geo: home, phrase: k });
   }
-  // 40 keywords × (US + UK + home) at most; the scanner leaves Trends jobs waiting once its daily Trends limit is used.
-  const batch = rows.slice(0, 150);
-  if (batch.length) await admin.from("scan_request").insert(batch);
-  return { queued: batch.length, keywords: keywords.length, promoted };
+  const budget = Math.max(0, Math.floor(left0 / TRENDS_CREDITS));
+  const run = todo.slice(0, Math.min(MAX_READS_PER_RUN, budget));
+  let reads = 0, ok = 0, failed = 0, next = 0, slot = Date.now();
+  let stop: string | undefined;
+  const one = async (phrase: string, geo: string) => {
+    reads++;
+    return [...parseTrendsWeekly({ default: { timelineData: await trendsOverTime(key, phrase, geo) } })].filter(([, v]) => v >= 0 && v <= 100).sort(([x], [y]) => x.localeCompare(y)) as Weekly;
+  };
+  const worker = async () => {
+    while (next < run.length && !stop && Date.now() < deadline) {
+      const t = run[next++]!;
+      const wait = slot - Date.now();
+      slot = Math.max(slot, Date.now()) + 2500;
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+      try {
+        let phrase = t.phrase;
+        let series = await one(phrase, t.geo);
+        // Too few searches for the exact phrase: one more try with the next shorter phrase (5 more credits), not the whole chain.
+        const shorter = trendsFallbacks(phrase)[0];
+        if (series.length < 20 && shorter && reads < budget) { phrase = shorter; series = await one(phrase, t.geo); }
+        if (series.length < 20) { failed++; continue; }
+        await admin.from("abroad_trend").upsert({ workspace_id: ws, keyword: t.keyword, geo: t.geo, phrase, trend: series, read_at: new Date().toISOString() }, { onConflict: "workspace_id,keyword,geo" });
+        ok++;
+      } catch (e) {
+        failed++;
+        const status = (e as { status?: number }).status;
+        if (status === 401 || status === 402 || status === 403 || status === 429) stop = e instanceof Error ? e.message : "Firecrawl refused";
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  const credits = reads * TRENDS_CREDITS;
+  await logCredits(admin, "abroad", credits);
+  if (!stop && next < run.length) stop = "time (press Read now again for the rest)";
+  else if (!stop && run.length < todo.length) stop = budget < todo.length ? "the month's Firecrawl budget" : `${MAX_READS_PER_RUN} reads a press (press Read now again for the rest)`;
+  return { read: ok, failed, todo: todo.length, keywords: keywords.length, promoted, credits, left: left0 - credits, stopped: stop };
 }
 
 export interface AbroadItem {

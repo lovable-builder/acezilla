@@ -1,4 +1,5 @@
 import "server-only";
+import { MONTHLY_CREDITS, creditsUsed, logCredits } from "@/lib/firecrawl";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { chartMoves, readChart, type ChartItem, type ChartMove, type ChartRequest, type ChartSource } from "@acezilla/connectors";
 
@@ -54,7 +55,9 @@ export async function runCharts(admin: SupabaseClient, minHours = 6 * 24): Promi
   const since = new Date(Date.now() - minHours * 3600000).toISOString();
   const { data: done } = await admin.from("market_chart").select("source,category").is("error", null).gte("read_at", since).limit(2000);
   const fresh = new Set((done ?? []).map((d) => `${d.source as string}|${d.category as string}`));
-  const todo = CHART_LISTS.filter((r) => !fresh.has(`${r.source}|${r.category}`));
+  const left = MONTHLY_CREDITS - (await creditsUsed(admin));
+  const todo = CHART_LISTS.filter((r) => !fresh.has(`${r.source}|${r.category}`)).slice(0, Math.max(0, Math.floor(left / 5)));
+  if (!todo.length && left < 5) return { read: 0, failed: 0, skipped: "this month's Firecrawl budget is used up" };
   if (!todo.length) return { read: 0, failed: 0, skipped: `every list was read in the last ${minHours}h` };
   let read = 0, failed = 0, next = 0, slot = Date.now();
   let stop: string | null = null;
@@ -80,6 +83,7 @@ export async function runCharts(admin: SupabaseClient, minHours = 6 * 24): Promi
     }
   };
   await Promise.all(Array.from({ length: 3 }, worker));
+  await logCredits(admin, "charts", (read + failed) * 5);
   await admin.from("market_chart").delete().lt("read_at", new Date(Date.now() - 180 * 86400000).toISOString());
   return { read, failed, ...(stop ? { skipped: stop } : {}) };
 }
