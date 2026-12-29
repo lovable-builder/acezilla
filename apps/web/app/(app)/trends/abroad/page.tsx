@@ -148,7 +148,7 @@ function Row({ it, v }: { it: AbroadItem; v: View }) {
   );
 }
 
-export default async function Abroad({ searchParams }: { searchParams: Promise<{ note?: string; error?: string; v?: string }> }) {
+export default async function Abroad({ searchParams }: { searchParams: Promise<{ note?: string; error?: string; v?: string; q?: string; g?: string; cat?: string; sort?: string }> }) {
   const sp = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
@@ -160,7 +160,20 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
   const unread = v.keywords.filter((k) => !v.items.some((i) => i.keyword === k));
   const TABS: [Tab, string, number][] = [["quiet", "Rising there, quiet here", quiet.length], ["way", "On its way", onWay.length], ["here", "Already here / no lead", rest.length], ["new", "New from abroad", v.ideas.length]];
   const tab: Tab = (TABS.map((t) => t[0]) as string[]).includes(sp.v ?? "") ? (sp.v as Tab) : quiet.length || !v.ideas.length ? "quiet" : "new";
-  const rows = tab === "quiet" ? quiet : tab === "way" ? onWay : tab === "here" ? rest : [];
+  // Filters (same bar as Best sellers → Everything): words, country, category (New from abroad), sort.
+  const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
+  const geo = (LEAD_GEOS as string[]).includes(sp.g ?? "") ? (sp.g as typeof LEAD_GEOS[number]) : null;
+  const ideaCats = [...new Set(v.ideas.filter((i) => i.cat).map((i) => i.from))].sort();
+  const cat = sp.cat && (ideaCats.includes(sp.cat) || sp.cat === "near") ? sp.cat : null;
+  const sort = sp.sort === "growth" ? "growth" : "strong";
+  const hit = (...texts: string[]) => !q || texts.some((t) => t.toLowerCase().includes(q));
+  const rows = (tab === "quiet" ? quiet : tab === "way" ? onWay : tab === "here" ? rest : [])
+    .filter((i) => hit(i.keyword, ...i.readings.map((r) => r.phrase)) && (!geo || i.readings.some((r) => r.geo === geo)));
+  const allIdeas = v.ideas.filter((i) => hit(i.query, i.from) && (!geo || i.geo === geo) && (!cat || (cat === "near" ? !i.cat : i.cat && i.from === cat)));
+  if (sort === "growth") allIdeas.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+  const ideas = allIdeas.slice(0, 100);
+  const filtering = !!(q || geo || cat || sort !== "strong");
+  const keep = (extra: Record<string, string>) => `/trends/abroad?${new URLSearchParams({ ...(tab ? { v: tab } : {}), ...extra })}`;
   const prepare = [...quiet, ...onWay].filter((i) => i.best.arrival).sort((a, b) => Number(b.best.arrival!.due) - Number(a.best.arrival!.due) || a.best.arrival!.week.localeCompare(b.best.arrival!.week)).slice(0, 8);
 
   return (
@@ -171,7 +184,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
           <h1 className="page">Coming from abroad</h1>
           <p className="sub">Products rising in 🇺🇸 the US and 🇬🇧 the UK while {v.home.flag} {H} is still quiet. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories there (like Here now does at home), plus your own keywords. Trends there usually reach {H} weeks to months later: this is the time to stock up, list and collect reviews.</p>
         </div>
-        <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn" /></form>
+        <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Reading…" className="btn" hint="about 2 minutes: it reads every category in the US and the UK, keep the page open" /></form>
       </header>
       <RadarTabs on="abroad" />
       <AutoRefresh active={v.waiting > 0} every={10000} />
@@ -204,14 +217,35 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
 
       <div className="rd-bar">
         <div className="az-seg" role="tablist" aria-label="Coming from abroad view">
-          {TABS.map(([id, label, n]) => <Link key={id} href={`/trends/abroad?v=${id}`} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} scroll={false}>{label} <span className="tabnum muted">{n}</span></Link>)}
+          {TABS.map(([id, label, n]) => <Link key={id} href={`/trends/abroad?${new URLSearchParams({ v: id, ...(sp.q ? { q: sp.q } : {}), ...(geo ? { g: geo } : {}) })}`} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} scroll={false}>{label} <span className="tabnum muted">{n}</span></Link>)}
         </div>
       </div>
 
+      <form method="get" action="/trends/abroad" className="card bs-filter">
+        <input type="hidden" name="v" value={tab} />
+        <div className="az-search-row">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
+          <input name="q" defaultValue={sp.q ?? ""} placeholder="Search products, e.g. lamp, fan, heater" aria-label="Search products" maxLength={80} />
+          <button className="btn" type="submit">Search</button>
+        </div>
+        <div className="bs-grid">
+          <label>Country<select name="g" defaultValue={geo ?? ""}><option value="">US and UK</option>{LEAD_GEOS.map((g) => <option key={g} value={g}>{FLAG[g]} {GEO_NAME[g]}</option>)}</select></label>
+          {tab === "new" && <label>Category<select name="cat" defaultValue={cat ?? ""}><option value="">All ({ideaCats.length} categories + your keywords)</option><option value="near">Next to your keywords</option>{ideaCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
+          {tab === "new" && <label>Sort by<select name="sort" defaultValue={sort}><option value="strong">Breakouts first</option><option value="growth">Biggest growth</option></select></label>}
+        </div>
+        <div className="bs-foot">
+          <small className="muted">{tab === "new" ? `Showing ${ideas.length} of ${allIdeas.length}${filtering ? ` (filtered from ${v.ideas.length})` : ""}` : `Showing ${rows.length}`}</small>
+          <div className="inline-actions">
+            {filtering && <Link href={keep({})} className="btn btn-sm btn-ghost">Clear</Link>}
+            <button className="btn btn-sm" type="submit">Apply</button>
+          </div>
+        </div>
+      </form>
+
       {tab === "new" ? (
-        v.ideas.length ? (
+        ideas.length ? (
           <section className="card rd-list">
-            {v.ideas.map((i) => (
+            {ideas.map((i) => (
               <article key={`${i.geo}|${i.query}`} className="rd-row">
                 <div className="rd-main">
                   <div className="rd-title">{FLAG[i.geo]} <G q={i.query} geo={i.geo} bold /></div>
@@ -226,7 +260,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
               </article>
             ))}
           </section>
-        ) : <section className="card"><p className="muted" style={{ margin: 0 }}>They appear after the first reads.</p></section>
+        ) : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : "They appear after the first reads."}</p></section>
       ) : rows.length ? (
         <section className="card rd-list">{rows.map((it) => <Row key={it.keyword} it={it} v={v} />)}</section>
       ) : tab === "quiet" && v.items.length ? <NothingQuiet v={v} unread={unread.length} /> : (

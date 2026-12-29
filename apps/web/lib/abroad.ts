@@ -29,7 +29,7 @@ const FRESH_DAYS = 7;
 
 const GEO_LANG: Record<LeadGeo, string> = { US: "en-US", GB: "en-GB" };
 const CATEGORY_NAME = new Map(RADAR_CATEGORIES.map((c) => [c.id, c.name]));
-const SWEEP_EVERY_H = 20;
+const SWEEP_EVERY_H = 12;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -44,6 +44,7 @@ export async function sweepAbroad(admin: SupabaseClient, deadline: number): Prom
     const m = { code: geo, lang: GEO_LANG[geo] };
     const cookie = await trendsCookie(m);
     if (!cookie) { failed += RADAR_CATEGORIES.length; continue; }
+    if (geo !== LEAD_GEOS[0]) await sleep(15000); // a pause between countries, so Google does not block the second one
     let inARow = 0;
     for (const c of RADAR_CATEGORIES) {
       if (Date.now() > deadline || inARow >= 4) break;
@@ -288,7 +289,7 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
   }
   ideas.sort((x, y) => Number(y.breakout) - Number(x.breakout) || (y.value ?? 0) - (x.value ?? 0));
   const lastRead = (reads ?? []).filter((r) => isLead(r.geo)).map((r) => String(r.read_at)).sort().pop() ?? null;
-  return { items, usual, twins, keywords, waiting, pending, failed, lastRead, ideas: ideas.slice(0, 100), home, shop };
+  return { items, usual, twins, keywords, waiting, pending, failed, lastRead, ideas: ideas.slice(0, 500), home, shop };
 }
 
 /** Whether a keyword already has a research entry. */
