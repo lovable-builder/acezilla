@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
 // Public: legal pages (platform reviews need them) and the cron endpoint (it checks its own secret).
-const PUBLIC = ["/privacy", "/terms", "/data-deletion", "/api/cron", "/api/ingest", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/auth/clerk", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
+// `/api/mcp` is the MCP server for Claude (Bearer key or OAuth token); `/.well-known` and `/api/oauth` are its OAuth endpoints.
+const PUBLIC = ["/api/mcp", "/.well-known", "/api/oauth", "/privacy", "/terms", "/data-deletion", "/api/cron", "/api/ingest", "/api/connect/woocommerce/pair", "/api/connect/woocommerce/events", "/auth/callback", "/auth/clerk", "/forgot-password", "/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image", "/twitter-image"];
 
 async function guard(req: NextRequest) {
   const path = req.nextUrl.pathname;
@@ -33,8 +34,10 @@ async function guard(req: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = !!data?.claims;
   const isAuthPage = path.startsWith("/login");
-  if (!signedIn && !isAuthPage) return NextResponse.redirect(new URL("/login", req.url));
-  if (signedIn && isAuthPage) return NextResponse.redirect(new URL("/dashboard", req.url));
+  // Signing in returns to the page you came for (e.g. Claude's "Allow acezilla" page), never to another site.
+  const next = (to: string | null) => (to && to.startsWith("/") && !to.startsWith("//") ? to : "/dashboard");
+  if (!signedIn && !isAuthPage) return NextResponse.redirect(new URL(path === "/dashboard" ? "/login" : `/login?next=${encodeURIComponent(path + req.nextUrl.search)}`, req.url));
+  if (signedIn && isAuthPage) return NextResponse.redirect(new URL(next(req.nextUrl.searchParams.get("next")), req.url));
   return res;
 }
 

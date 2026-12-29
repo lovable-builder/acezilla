@@ -14,10 +14,14 @@ export default function Login() {
   const [msg, setMsg] = useState<string | null>(null);
   const [info, setInfo] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Where to go after signing in (?next=, e.g. Claude's "Allow acezilla" page); only paths on this site.
+  const [next, setNext] = useState("/dashboard");
   // Landing-page buttons link here with ?mode=signup
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (q.get("mode") === "signup") setMode("up");
+    const n = q.get("next");
+    if (n && n.startsWith("/") && !n.startsWith("//")) setNext(n);
     const e = q.get("error");
     if (e) setMsg(e);
   }, []);
@@ -31,11 +35,11 @@ export default function Login() {
     const { data, error } =
       mode === "in"
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard` } });
+        : await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` } });
     setBusy(false);
     if (error) return setMsg(error.message);
     if (!data.session) { setInfo(true); return setMsg("Check your email to confirm your account, then sign in."); }
-    router.replace("/dashboard");
+    router.replace(next);
     router.refresh();
   }
 
@@ -47,7 +51,7 @@ export default function Login() {
           <span className="logo-word">acezilla</span>
         </div>
         <h1 className="page" style={{ fontSize: 26 }}>{mode === "in" ? "Welcome back" : "Create your workspace"}</h1>
-        <SignInButton mode="modal" forceRedirectUrl="/auth/clerk" signUpForceRedirectUrl="/auth/clerk">
+        <SignInButton mode="modal" forceRedirectUrl={`/auth/clerk?next=${encodeURIComponent(next)}`} signUpForceRedirectUrl={`/auth/clerk?next=${encodeURIComponent(next)}`}>
           <button type="button" className="btn" style={{ background: "var(--surface)", color: "var(--ink)", border: "1px solid var(--line2)" }}>Continue with Google</button>
         </SignInButton>
         <div className="eyebrow" style={{ textAlign: "center" }}>or with email</div>

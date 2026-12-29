@@ -31,5 +31,6 @@ export async function GET(req: Request) {
     console.warn(`[auth/clerk] verifyOtp failed: ${verr.message}`);
     return fail("Could not finish signing in. Please try again.");
   }
-  return NextResponse.redirect(`${origin}/dashboard`);
+  const next = new URL(req.url).searchParams.get("next");
+  return NextResponse.redirect(`${origin}${next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard"}`);
 }

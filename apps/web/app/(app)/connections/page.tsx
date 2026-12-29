@@ -172,6 +172,10 @@ export default async function Connections({ searchParams }: { searchParams: Prom
           health={scannerHealth} lastSync={scanSeen ?? undefined} accounts={["your Chrome"]} accountWord="browser"
           action={<Button asChild variant="outline" size="sm"><Link href="/connections/scanner">{scannerHealth ? "Choose searches" : "Set up"}</Link></Button>}
         />
+        <Connector
+          logo={<span className="logo-tile" title="Claude" style={{ background: "var(--accent-soft)", color: "var(--accent-ink)" }}>AI</span>} name="Claude" desc="Let Claude (claude.ai, the apps, Claude Code) read all acezilla data and dig through it with you"
+          health={null} action={<Button asChild variant="outline" size="sm"><Link href="/connections/claude">Set up</Link></Button>}
+        />
         <Connector logo={<BrandLogo brand="shopify" />} name="Shopify" desc="Orders and customers for real ROAS" health={null} action={<Button variant="outline" size="sm" disabled>Coming soon</Button>} />
       </Group>
 
