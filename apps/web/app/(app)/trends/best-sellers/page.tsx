@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
 import { loadBestSellers, marketName, type Market, type SellerRow } from "@/lib/best-sellers";
-import { SellerList } from "@/components/trends/sellers";
+import { BestSellerTabs, SellerList } from "@/components/trends/sellers";
 import { int, money } from "@/lib/format";
 
 export const metadata = { title: "Best sellers · acezilla" };
@@ -69,6 +69,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
         </div>
         <div className="inline-actions"><Link href="/trends/ads" className="btn btn-sm btn-ghost">Competitor ads</Link><Link href="/trends/explore" className="btn btn-sm btn-ghost">Scan a new keyword</Link></div>
       </header>
+      <BestSellerTabs on="keywords" />
 
       <form method="get" action="/trends/best-sellers" className="card bs-filter">
         <div className="az-search-row">

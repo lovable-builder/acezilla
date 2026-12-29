@@ -16,3 +16,4 @@ export * from "./searchconsole";
 export * from "./tiktok";
 export * from "./tiktok-adlib";
 export * from "./bing-adlib";
+export * from "./firecrawl";
