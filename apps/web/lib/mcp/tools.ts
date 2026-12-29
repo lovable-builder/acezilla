@@ -167,8 +167,12 @@ export function registerTools(server: McpServer, u: McpUser) {
   });
 
   tool("everything_charts", "Best sellers → Everything", "Whole-category best-seller lists read weekly through Firecrawl (not tied to your keywords): AliExpress and Amazon per category, with moves since the previous read.", {
-    source: z.enum(Object.keys(SOURCE_NAME) as [string, ...string[]]).describe(Object.entries(SOURCE_NAME).map(([k, v]) => `${k} = ${v}`).join("; ")),
-  }, async (a) => loadCharts(admin, a.source as keyof typeof SOURCE_NAME));
+    source: z.enum(Object.keys(SOURCE_NAME) as [string, ...string[]]).optional().describe(`Leave out for every list. ${Object.entries(SOURCE_NAME).map(([k, v]) => `${k} = ${v}`).join("; ")}`),
+  }, async (a) => {
+    if (a.source) return loadCharts(admin, a.source as keyof typeof SOURCE_NAME);
+    const keys = Object.keys(SOURCE_NAME) as (keyof typeof SOURCE_NAME)[];
+    return Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await loadCharts(admin, k)] as const)));
+  });
 
   tool("trend_radar", "Trend radar (here now)", "Searches rising now in the home market's Google (all categories), AI-checked for being a product, with level (hot/rising/…), growth, shape over time and analysis.", {
     ...wsArg, products_only: z.boolean().optional(), limit: z.number().int().min(1).max(300).optional(),
