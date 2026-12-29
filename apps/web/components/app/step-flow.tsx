@@ -10,15 +10,22 @@ export function StepFlow({ children }: { id: string; children: ReactNode; value?
   const steps = Children.toArray(children).filter((c): c is ReactElement<StepProps> => isValidElement(c) && typeof (c.props as StepProps).label === "string");
   return (
     <div className="az-sections">
-      {steps.map((s, i) => (
+      {steps.map((s, i) => {
+        // "1 · Their listing" → a numbered badge and the title.
+        const m = /^(\d+)\s*·\s*(.+)$/.exec(s.props.label);
+        return (
         <section key={i} className="az-section">
           <header className="az-section-head">
-            <h2>{s.props.label}{s.props.badge ? <span className="az-badge-warn">{s.props.badge}</span> : null}</h2>
+            {m && <span className="az-step-num tabnum" aria-hidden="true">{m[1]}</span>}
+            <div>
+            <h2>{m ? <><span className="sr-only">Step {m[1]}: </span>{m[2]}</> : s.props.label}{s.props.badge ? <span className="az-badge-warn">{s.props.badge}</span> : null}</h2>
             {s.props.hint ? <p>{s.props.hint}</p> : null}
+            </div>
           </header>
-          {s.props.children}
+          <div className="az-section-body">{s.props.children}</div>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }

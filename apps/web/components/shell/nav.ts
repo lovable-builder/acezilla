@@ -33,7 +33,6 @@ export const NAV: NavGroup[] = [
 
 /** Sub-pages shown as tabs at the top of a section, only those with data. */
 export const TABS: Record<string, { href: string; name: string; /** Shown even before its page has data. */ always?: boolean }[]> = {
-  "/copy": [{ href: "/copy/listing", name: "Copy a best seller", always: true }, { href: "/copy/ad", name: "Copy an ad", always: true }],
   "/sales": [{ href: "/sales", name: "By category" }, { href: "/sales/hit-rate", name: "Hit rate" }],
   "/decisions": [{ href: "/decisions", name: "Drafts" }, { href: "/decisions/history", name: "History" }],
 };

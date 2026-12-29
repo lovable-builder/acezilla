@@ -10,6 +10,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { int } from "@/lib/format";
 import { adviseListing, analyseListing, readListing } from "../actions";
 import { ReadStatus } from "../read-status";
+import { CopyTabs } from "@/components/app/view-switch";
 import { MinePicker } from "../mine-picker";
 
 export const metadata = { title: "Copy a best seller · acezilla" };
@@ -155,6 +156,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
           <p className="sub">Pick one best-selling listing. acezilla reads it in full in your Chrome and shows what makes it sell. Then, if you want to go deeper, set it next to one of yours and get what to change.</p>
         </div>
       </header>
+      <CopyTabs on="listing" />
       {sp.error && <p className="card cp-error">{sp.error}</p>}
 
       <StepFlow id="copy-listing">
@@ -173,11 +175,17 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
             </div>
           ) : (
             <>
-              <form action={readListing} className="card az-search-row">
-                <input name="offer" placeholder="https://allegro.pl/oferta/… or an Amazon / AliExpress / Ceneo product address" aria-label="Listing address" maxLength={600} />
-                <button className="btn" type="submit">Use this listing</button>
+              <form action={readListing} className="card bs-filter">
+                <div className="az-card-head"><h3>Paste an address</h3><small className="muted">Allegro, Amazon, AliExpress or Ceneo product page</small></div>
+                <div className="az-search-row">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" /></svg>
+                  <input name="offer" placeholder="https://allegro.pl/oferta/… or an Amazon / AliExpress / Ceneo product address" aria-label="Listing address" maxLength={600} />
+                  <button className="btn" type="submit">Use this listing</button>
+                </div>
               </form>
-              {choices.length > 0 && <LiveFilter scope="cp-their-list" placeholder="Filter your scanned best sellers" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All shops", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: LISTING_SOURCE_NAME[v] })) }]} />}
+              <div className="card cp-pick">
+                <div className="az-card-head"><h3>Or pick a best seller from your scans</h3>{choices.length > 0 && <small className="muted tabnum">{choices.length} found</small>}</div>
+                {choices.length > 0 && <LiveFilter scope="cp-their-list" placeholder="Filter your scanned best sellers" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All shops", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: LISTING_SOURCE_NAME[v] })) }]} />}
               {!choices.length ? <p className="muted">No shop listings in your scans yet. Search a keyword in <Link className="link" href="/trends/explore">Market research</Link> first.</p> : (
                 <table className="t cp-picklist" id="cp-their-list">
                   <thead><tr><th /><th style={{ textAlign: "left" }}>Listing</th><th>Shop</th><th className="num">Price</th><th className="num">Sold / reviews</th><th /></tr></thead>
@@ -193,6 +201,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
                   ))}</tbody>
                 </table>
               )}
+              </div>
             </>
           )}
         </Step>

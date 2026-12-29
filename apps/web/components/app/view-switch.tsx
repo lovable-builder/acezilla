@@ -16,6 +16,15 @@ export function ViewSwitch({ items, label }: { items: ViewItem[]; label: string 
   );
 }
 
+export function CopyTabs({ on }: { on: "listing" | "ad" }) {
+  return (
+    <ViewSwitch label="Copy view" items={[
+      { href: "/copy/listing", title: "Copy a best seller", desc: "Read a best-selling listing, see why it sells, and write your own version.", on: on === "listing" },
+      { href: "/copy/ad", title: "Copy an ad", desc: "Read a competitor ad and the page behind it, then write your ad with the same strategy.", on: on === "ad" },
+    ]} />
+  );
+}
+
 export function RadarTabs({ on }: { on: "here" | "abroad" }) {
   return (
     <ViewSwitch label="Trend radar view" items={[

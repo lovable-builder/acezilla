@@ -1492,3 +1492,19 @@ details > summary::-webkit-details-marker { display: none; }
 [data-theme="dark"] .az-seg a.on, [data-theme="dark"] .az-seg button.on, [data-theme="dark"] .az-seg [aria-selected="true"], [data-theme="dark"] .az-seg [aria-current="page"] { color: var(--bg); }
 @media (max-width: 760px) { .az-seg a, .az-seg button { padding: 10px 14px; min-height: 44px; } }
 .az-seg .on .muted, .az-seg [aria-selected="true"] .muted { color: inherit; opacity: .85; }
+/* Steps (StepFlow: Copy, Ads vs real sales, forecaster): each step is a defined card with a numbered badge */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.az-sections { gap: 20px; }
+.az-section { background: var(--surface); border: 1px solid var(--line2); border-radius: var(--radius); box-shadow: var(--shadow); padding: 0; gap: 0; overflow: hidden; }
+.az-section-head { display: flex; gap: 14px; align-items: flex-start; padding: 18px 22px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, var(--surface2), var(--surface)); }
+.az-section-head h2 { font-size: 17px; }
+.az-step-num { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: var(--accent); color: #fff; box-shadow: 0 0 0 4px var(--accent-soft); }
+[data-theme="dark"] .az-step-num { color: var(--bg); }
+.az-section-body { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+/* cards inside a step: lighter, so there is no card-in-card box */
+.az-section-body > .card, .az-section-body .cp-pick, .az-section-body > form.card { background: var(--bg); box-shadow: none; border-color: var(--line); }
+.az-section-body > p.muted:only-child { margin: 0; padding: 14px 16px; border: 1px dashed var(--line2); border-radius: var(--radius-sm); background: var(--bg); }
+.cp-pick { display: flex; flex-direction: column; gap: 12px; }
+.cp-pick .cp-picklist { background: var(--surface); border-radius: var(--radius-sm); }
+.bs-filter .az-search-row { background: var(--surface); }
+@media (max-width: 640px) { .az-section-head, .az-section-body { padding-left: 14px; padding-right: 14px; } .az-step-num { width: 28px; height: 28px; font-size: 13px; } }

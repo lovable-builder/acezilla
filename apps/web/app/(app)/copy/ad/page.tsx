@@ -10,6 +10,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { int } from "@/lib/format";
 import { adviseAd, readAd, readLanding } from "../actions";
 import { ReadStatus } from "../read-status";
+import { CopyTabs } from "@/components/app/view-switch";
 import { MinePicker } from "../mine-picker";
 
 export const metadata = { title: "Copy an ad strategy · acezilla" };
@@ -101,6 +102,7 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
           <p className="sub">Pick one competitor ad. acezilla reads that ad in full (texts, button, run time and, in the EU, who it reached) and the page it sends people to, then writes your version for one of your products.</p>
         </div>
       </header>
+      <CopyTabs on="ad" />
       {sp.error && <p className="card cp-error">{sp.error}</p>}
 
       <StepFlow id="copy-ad">
@@ -115,11 +117,17 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
             </div>
           ) : (
             <>
-              <form action={readAd} className="card az-search-row">
-                <input name="ad" placeholder="https://www.facebook.com/ads/library/?id=… or a TikTok / Bing ad library address" aria-label="Ad address" maxLength={600} />
-                <button className="btn" type="submit">Use this ad</button>
+              <form action={readAd} className="card bs-filter">
+                <div className="az-card-head"><h3>Paste an address</h3><small className="muted">Meta, TikTok or Bing ad library address</small></div>
+                <div className="az-search-row">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" /></svg>
+                  <input name="ad" placeholder="https://www.facebook.com/ads/library/?id=… or a TikTok / Bing ad library address" aria-label="Ad address" maxLength={600} />
+                  <button className="btn" type="submit">Use this ad</button>
+                </div>
               </form>
-              {choices.length > 0 && <LiveFilter scope="cp-ad-list" placeholder="Filter by advertiser, text or keyword" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All platforms", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: AD_SOURCE_NAME[v] })) }]} />}
+              <div className="card cp-pick">
+                <div className="az-card-head"><h3>Or pick an ad from your scans</h3>{choices.length > 0 && <small className="muted tabnum">{choices.length} found</small>}</div>
+                {choices.length > 0 && <LiveFilter scope="cp-ad-list" placeholder="Filter by advertiser, text or keyword" choices={[{ attr: "kw", label: "All keywords", values: [...new Set(choices.map((c) => c.keyword))].sort().map((v) => ({ value: v, label: v })) }, { attr: "src", label: "All platforms", values: [...new Set(choices.map((c) => c.source))].map((v) => ({ value: v, label: AD_SOURCE_NAME[v] })) }]} />}
               {!choices.length ? <p className="muted">No ads in your scans yet. Search a keyword in <Link className="link" href="/trends/explore">Market research</Link> first.</p> : (
                 <table className="t cp-picklist" id="cp-ad-list">
                   <thead><tr><th style={{ textAlign: "left" }}>Advertiser and ad</th><th>Platform</th><th className="num">Days running</th><th /></tr></thead>
@@ -133,6 +141,7 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
                   ))}</tbody>
                 </table>
               )}
+              </div>
             </>
           )}
         </Step>
