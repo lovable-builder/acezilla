@@ -1446,8 +1446,11 @@ table.t th { font-size: 12px; }
 .bw-need, .bw-meter .mark span, .bw-asset .tag, .bw-gallery .count { font-size: 11px; }
 .az-chart .az-axis { font-size: 12px; }
 /* bigger targets, no layout change: padding grows the hit area, negative margin keeps the spacing */
-input.rd-pick { width: 20px; height: 20px; }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+input.rd-pick { width: 22px; height: 22px; }
+.rd-verdict { font-size: 12px; }
+.rd-heat-num small { font-size: 12px; }
+.rd-heat-num small.pos { color: color-mix(in oklab, var(--pos) 72%, var(--ink)); }
 .link-btn, .rd-google, .ab-photos, a.seller-title, .seller a, .card-head a, .az-crumb a { padding-block: 3px; margin-block: -3px; }
 .link-btn, .ab-photos, .card-head a { display: inline-block; min-height: 24px; line-height: 18px; }
 details > summary { min-height: 24px; display: flex; align-items: center; gap: 6px; }
@@ -1455,5 +1458,5 @@ details > summary::-webkit-details-marker { display: none; }
 .az-x { width: 28px; height: 28px; }
 @media (pointer: coarse) {
   .link-btn, .rd-google, .ab-photos, .card-head a, details > summary { min-height: 44px; }
-  .rd-pick, input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+  input.rd-pick, input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
 }
