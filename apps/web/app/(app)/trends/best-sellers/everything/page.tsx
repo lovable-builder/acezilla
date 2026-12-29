@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { CHART_SOURCES, type ChartSource } from "@acezilla/connectors";
+import { cachedCharts } from "@/lib/cached";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { CATEGORY_NAME, CREDITS_PER_RUN, SOURCE_NAME, SOURCE_NOTE, chartsConfigured, loadCharts, type ChartRow } from "@/lib/charts";
+import { CATEGORY_NAME, CREDITS_PER_RUN, SOURCE_NAME, SOURCE_NOTE, chartsConfigured, type ChartRow } from "@/lib/charts";
 import { BestSellerTabs } from "@/components/trends/sellers";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { ago, int, money } from "@/lib/format";
@@ -24,7 +25,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
   if (!current) return null;
   const home: ChartSource = current.country === "DE" ? "amazon_de" : "aliexpress_pl";
   const source = CHART_SOURCES.includes(sp.s as ChartSource) ? (sp.s as ChartSource) : home;
-  const view = await loadCharts(supabase, source);
+  const view = await cachedCharts(source);
   const cats = [...new Set(view.rows.flatMap((r) => r.categories))].sort((a, b) => (CATEGORY_NAME[a] ?? a).localeCompare(CATEGORY_NAME[b] ?? b));
   const cat = sp.cat && cats.includes(sp.cat) ? sp.cat : null;
   const sort = sp.sort && SORTS[sp.sort] ? sp.sort : "top";

@@ -1,6 +1,7 @@
 import { marginFromTotals, shiftDate } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { loadAdRows, loadOfferProfit, loadOrders, todayUtc } from "@/lib/data";
+import { loadAdRows, loadOfferProfit, todayUtc } from "@/lib/data";
+import { cachedOrders } from "@/lib/cached";
 import { Card } from "@/components/ui/card";
 import { MoneyForm } from "@/components/money/money-form";
 
@@ -16,7 +17,7 @@ export default async function MoneyPage() {
   const end = rows.reduce((m, r) => (r.date > m ? r.date : m), "0000-00-00");
   const last = end === "0000-00-00" ? today : end;
   const [orders, { data: plan }, profit] = await Promise.all([
-    loadOrders(supabase, current.id, shiftDate(last, -89), last),
+    cachedOrders(current.id, shiftDate(last, -89), last),
     supabase.from("strategy_plan").select("goal,stage,margin,cushion,aov,budget,nodes,shares").eq("workspace_id", current.id).maybeSingle(),
     loadOfferProfit(supabase, current.id, shiftDate(last, -89), last),
   ]);

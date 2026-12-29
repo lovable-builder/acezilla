@@ -71,6 +71,13 @@ plugins/acezilla-for-woocommerce   PHP plugin; scripts/build-plugin.sh zips it i
 - **Animations** (`components/motion/*`, Remotion `@remotion/player`, client-only via `MotionPlayer`, colours from the README CSS variables, separate phone layouts below 640 px, reduced motion shows the last frame): Market research shows `ScanningScene` while marketplace scans run and `ScanDoneScene` once they finish (`scan-progress.tsx`), and `ForecastScene` for the opened keyword (the radar forecaster run on the keyword's 5-year series in `explore/page.tsx`, packed by `lib/forecast-clip.ts`). The radar shows `RadarSweepScene` after Run the radar now or Forecast selected, polling `radarProgress` (finds updated and forecasts built since the press) every 5 s, then `RadarDoneScene` with the strongest new forecasts (`radar-motion.tsx`; done when every pick is forecast, after 75 s without change, or after about 5 minutes). Remotion is free for individuals and companies of up to 3 people.
 - **Media plan extras** (`lib/media-plan.ts`, `packages/models/src/ad-economics.ts`): the product count comes from your real WooCommerce and Allegro products in the niche; a remarketing line is paid from unspent money once the website reaches 1,000 visitors a month.
 
+## Page cache
+
+Tabs open from memory instead of re-reading the database each time:
+
+- **Browser:** a page opened in the last 30 seconds reopens with no request (`experimental.staleTimes` in `next.config.mjs`). Saving anything and the live pages' own refresh still fetch fresh data.
+- **Server:** `lib/cached.ts` wraps the heavy reads (best sellers, competitor ads, trend board, Everything lists, orders) in `unstable_cache`, keyed by a per-workspace counter in `data_version` (`*` for the shared Everything lists). Database triggers on `market_snapshot`, `trend_scores`, `categories`, `order` and `market_chart` raise the counter on every change (migration 0057), so new data shows as soon as it is saved, whatever wrote it. Each page load then costs one tiny counter read. The cached reads use the service role, so callers pass only a workspace from `getWorkspaceContext`.
+
 ## Claude (MCP server)
 
 - **Endpoint:** `api/mcp/route.ts`, a remote MCP server (Streamable HTTP, stateless, JSON responses; `@modelcontextprotocol/sdk` `McpServer` + `WebStandardStreamableHTTPServerTransport`). A fresh server is built per request with the caller's tools.

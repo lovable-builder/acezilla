@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { loadBoard } from "@/lib/trends";
-import { loadOrders, todayUtc } from "@/lib/data";
-import { loadBestSellers, marketName } from "@/lib/best-sellers";
+import { todayUtc } from "@/lib/data";
+import { cachedBestSellers, cachedBoard, cachedOrders } from "@/lib/cached";
+import { marketName } from "@/lib/best-sellers";
 import { demandStats, isHeatNiche, shiftDate, weatherAdvice, marketOf, type KeywordDemand } from "@acezilla/models";
 import { marketForecast, todayPL } from "@/lib/weather";
 import { growthText, radarWhy, type RadarRow } from "@/components/trends/radar-view";
@@ -25,9 +25,9 @@ export default async function Overview() {
   if (!current) return <div className="empty"><b>No workspace yet</b>Create one in Workspace.</div>;
   const today = todayUtc();
   const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }, forecast, { data: checks }] = await Promise.all([
-    loadBoard(supabase, current.id),
-    loadOrders(supabase, current.id, shiftDate(today, -60)),
-    loadBestSellers(supabase, current.id, 30),
+    cachedBoard(current.id),
+    cachedOrders(current.id, shiftDate(today, -60)),
+    cachedBestSellers(current.id, 30),
     supabase.from("budget_recommendations").select("id,platform,suggested_shift_pct,rationale,status,categories(name)").eq("workspace_id", current.id).eq("status", "draft").order("created_at", { ascending: false }).limit(20),
     supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
     marketForecast(marketOf(current.country)),

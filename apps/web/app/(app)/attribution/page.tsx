@@ -14,7 +14,8 @@ import { shiftDate } from "@acezilla/models";
 import { PeriodBar } from "@/components/dash/period-bar";
 import { int, money, PLATFORM, x } from "@/lib/format";
 import { parsePeriod, periodQs, todayIso, windowStart } from "@/lib/period";
-import { loadAdImports, loadAdRows, loadAnalytics, loadOfferProfit, loadOrders } from "@/lib/data";
+import { loadAdImports, loadAdRows, loadAnalytics, loadOfferProfit } from "@/lib/data";
+import { cachedOrders } from "@/lib/cached";
 import { TrafficPanel } from "@/components/attribution/traffic-panel";
 import { deleteAdsReport, importAdsReport, saveOfferCost, saveVatRate } from "./actions";
 
@@ -38,7 +39,7 @@ export default async function Attribution({ searchParams }: { searchParams: Prom
   const start = windowStart(endDate, period.windowDays);
 
   // Store orders (what really sold)
-  const orders = await loadOrders(supabase, current.id, start, endDate);
+  const orders = await cachedOrders(current.id, start, endDate);
   const attr = buildAttribution({ platforms: d?.platforms ?? [], campaigns: d?.campaigns ?? [], orders, nonReporting: ["allegro"] });
   const totalSales = orders.reduce((s, o) => s + o.revenue, 0);
 

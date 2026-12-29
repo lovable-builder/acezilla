@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { loadBoard } from "@/lib/trends";
+import { cachedBoard } from "@/lib/cached";
 import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { SOURCE_LABEL } from "@/lib/trend-labels";
 import { RefreshButton } from "@/components/trends/buttons";
@@ -13,7 +13,7 @@ export default async function Trends({ searchParams }: { searchParams: Promise<{
   const sp = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return <div className="empty"><b>No workspace</b>Create one in Setup.</div>;
-  const { rows, week } = await loadBoard(supabase, current.id);
+  const { rows, week } = await cachedBoard(current.id);
   const filter = ["rising", "flat", "falling"].includes(sp.dir ?? "") ? sp.dir : null;
   const shown = rows.filter((r) => !filter || r.latest?.direction === filter);
   const sorted = [...shown].sort((a, b) => (b.latest?.score ?? -1) - (a.latest?.score ?? -1));

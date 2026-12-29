@@ -2,8 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { parseMarketBrief } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { loadBoard } from "@/lib/trends";
-import { loadBestSellers } from "@/lib/best-sellers";
+import { cachedBestSellers, cachedBoard } from "@/lib/cached";
 import { ConfidenceMeter, DirectionTag, ScoreRing, Sparkline } from "@/components/trends/marks";
 import { BriefButton } from "@/components/trends/buttons";
 import { NicheActions, NicheWords } from "@/components/trends/niche-controls";
@@ -18,7 +17,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) notFound();
-  const { rows } = await loadBoard(supabase, current.id);
+  const { rows } = await cachedBoard(current.id);
   const row = rows.find((r) => r.category.slug === slug);
   if (!row) notFound();
   const { category: c, latest, history } = row;
@@ -28,7 +27,7 @@ export default async function Category({ params }: { params: Promise<{ slug: str
     supabase.from("prediction_accuracy").select("hit").eq("category_id", c.id),
     supabase.from("trend_signals").select("detail").eq("category_id", c.id).eq("source", "google_trends").order("week", { ascending: false }).limit(1),
     supabase.from("ai_summary").select("content,day").eq("workspace_id", current.id).eq("kind", `market:${c.id}`).order("day", { ascending: false }).limit(1).maybeSingle(),
-    loadBestSellers(supabase, current.id, 60),
+    cachedBestSellers(current.id, 60),
   ]);
   const mine = sellers.filter((r) => r.categoryId === c.id || words.has(r.keyword.toLowerCase()));
   const top = mine.filter((r) => SHOPS.has(r.market)).sort((a, b) => (b.units ?? -1) - (a.units ?? -1)).slice(0, 10);

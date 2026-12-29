@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { loadBestSellers, marketName, type Market, type SellerRow } from "@/lib/best-sellers";
+import { cachedBestSellers } from "@/lib/cached";
+import { marketName, type Market, type SellerRow } from "@/lib/best-sellers";
 import { BestSellerTabs, SellerList } from "@/components/trends/sellers";
 import { int, money } from "@/lib/format";
 
@@ -21,7 +22,7 @@ export default async function BestSellers({ searchParams }: { searchParams: Prom
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const days = [7, 30, 60, 90].includes(Number(sp.days)) ? Number(sp.days) : 60;
-  const [rows, cats] = await Promise.all([loadBestSellers(supabase, current.id, days), ensureCategories(supabase, current.id)]);
+  const [rows, cats] = await Promise.all([cachedBestSellers(current.id, days), ensureCategories(supabase, current.id)]);
 
   const cat = cats.find((c) => c.slug === sp.niche);
   const market = SHOPS.includes(sp.market as Market) ? (sp.market as Market) : null;

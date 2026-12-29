@@ -16,5 +16,8 @@ export default {
   async redirects() {
     return [{ source: "/copy", destination: "/copy/listing", permanent: false }];
   },
+  // Tabs you opened in the last 30 seconds reopen from the browser's memory, with no request at all.
+  // Saving anything (a form, a button) and the live pages' own refresh still fetch fresh data.
+  experimental: { staleTimes: { dynamic: 30 } },
   transpilePackages: ["@acezilla/connectors", "@acezilla/llm", "@acezilla/models", "@acezilla/notify", "@acezilla/seo"],
 };

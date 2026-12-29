@@ -3,7 +3,8 @@ import { CopyLink } from "@/components/trends/copy-link";
 import { marketOf } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ensureCategories } from "@/lib/trends";
-import { AD_PLATFORMS, loadCompetitorAds, PLATFORM_NAME, type AdPlatform, type CompetitorAd } from "@/lib/competitor-ads";
+import { cachedCompetitorAds } from "@/lib/cached";
+import { AD_PLATFORMS, PLATFORM_NAME, type AdPlatform, type CompetitorAd } from "@/lib/competitor-ads";
 import { int } from "@/lib/format";
 
 export const metadata = { title: "Competitor ads · acezilla" };
@@ -19,7 +20,7 @@ export default async function CompetitorAds({ searchParams }: { searchParams: Pr
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
   const days = [30, 90, 180, 365].includes(Number(sp.days)) ? Number(sp.days) : 90;
-  const [{ ads, counts }, cats] = await Promise.all([loadCompetitorAds(supabase, current.id, days), ensureCategories(supabase, current.id)]);
+  const [{ ads, counts }, cats] = await Promise.all([cachedCompetitorAds(current.id, days), ensureCategories(supabase, current.id)]);
 
   const platform = AD_PLATFORMS.includes(sp.p as AdPlatform) ? (sp.p as AdPlatform) : null;
   const cat = cats.find((c) => c.slug === sp.niche);
