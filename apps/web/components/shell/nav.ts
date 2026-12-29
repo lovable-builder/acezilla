@@ -8,8 +8,7 @@ export const NAV: NavGroup[] = [
     { href: "/dashboard", name: "Overview", icon: "home" },
     { href: "/trends/explore", name: "Market research", icon: "search" },
     { href: "/competitors", name: "Competitor research", icon: "users" },
-    { href: "/trends/radar", name: "Trend radar", icon: "radar" },
-    { href: "/trends/abroad", name: "Coming from abroad", icon: "globe" },
+    { href: "/trends/radar", name: "Trend radar", icon: "radar", match: ["/trends/abroad"] },
     { href: "/trends", name: "Trends", icon: "trend", needsData: true },
     { href: "/trends/best-sellers", name: "Best sellers", icon: "trophy", needsData: true },
     { href: "/trends/ads", name: "Competitor ads", icon: "target" },
@@ -34,6 +33,7 @@ export const NAV: NavGroup[] = [
 
 /** Sub-pages shown as tabs at the top of a section, only those with data. */
 export const TABS: Record<string, { href: string; name: string; /** Shown even before its page has data. */ always?: boolean }[]> = {
+  "/trends/radar": [{ href: "/trends/radar", name: "Here now", always: true }, { href: "/trends/abroad", name: "Coming from abroad", always: true }],
   "/copy": [{ href: "/copy/listing", name: "Copy a best seller", always: true }, { href: "/copy/ad", name: "Copy an ad", always: true }],
   "/sales": [{ href: "/sales", name: "By category" }, { href: "/sales/hit-rate", name: "Hit rate" }],
   "/decisions": [{ href: "/decisions", name: "Drafts" }, { href: "/decisions/history", name: "History" }],
