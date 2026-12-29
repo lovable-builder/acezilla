@@ -164,12 +164,12 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
   const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
   const geo = (LEAD_GEOS as string[]).includes(sp.g ?? "") ? (sp.g as typeof LEAD_GEOS[number]) : null;
   const ideaCats = [...new Set(v.ideas.filter((i) => i.cat).map((i) => i.from))].sort();
-  const cat = sp.cat && (ideaCats.includes(sp.cat) || sp.cat === "near") ? sp.cat : null;
+  const cat = sp.cat && ideaCats.includes(sp.cat) ? sp.cat : null;
   const sort = sp.sort === "growth" ? "growth" : "strong";
   const hit = (...texts: string[]) => !q || texts.some((t) => t.toLowerCase().includes(q));
   const rows = (tab === "quiet" ? quiet : tab === "way" ? onWay : tab === "here" ? rest : [])
     .filter((i) => hit(i.keyword, ...i.readings.map((r) => r.phrase)) && (!geo || i.readings.some((r) => r.geo === geo)));
-  const allIdeas = v.ideas.filter((i) => hit(i.query, i.from) && (!geo || i.geo === geo) && (!cat || (cat === "near" ? !i.cat : i.cat && i.from === cat)));
+  const allIdeas = v.ideas.filter((i) => hit(i.query, i.from) && (!geo || i.geo === geo) && (!cat || i.from === cat));
   if (sort === "growth") allIdeas.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
   const ideas = allIdeas.slice(0, 100);
   const filtering = !!(q || geo || cat || sort !== "strong");
@@ -230,7 +230,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         </div>
         <div className="bs-grid">
           <label>Country<select name="g" defaultValue={geo ?? ""}><option value="">US and UK</option>{LEAD_GEOS.map((g) => <option key={g} value={g}>{FLAG[g]} {GEO_NAME[g]}</option>)}</select></label>
-          {tab === "new" && <label>Category<select name="cat" defaultValue={cat ?? ""}><option value="">All ({ideaCats.length} categories + your keywords)</option><option value="near">Next to your keywords</option>{ideaCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
+          {tab === "new" && <label>Category<select name="cat" defaultValue={cat ?? ""}><option value="">All ({ideaCats.length} product categories)</option>{ideaCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>}
           {tab === "new" && <label>Sort by<select name="sort" defaultValue={sort}><option value="strong">Breakouts first</option><option value="growth">Biggest growth</option></select></label>}
         </div>
         <div className="bs-foot">

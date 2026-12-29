@@ -37,6 +37,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function sweepAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; products?: number; skipped?: string }> {
   const r = await sweepGoogleAbroad(admin, deadline);
+  await collectNearRising(admin);
   const products = await classifyAbroad(admin, deadline + 60_000);
   return { ...r, products };
 }
@@ -76,8 +77,26 @@ async function classifyAbroad(admin: SupabaseClient, deadline: number): Promise<
   return products;
 }
 
+/** Google's rising searches next to the watched keywords (abroad_trend.rising) join abroad_rising as category 0, so they pass the same product check. */
+async function collectNearRising(admin: SupabaseClient): Promise<void> {
+  const since = new Date(Date.now() - 8 * 86400000).toISOString();
+  const [{ data: reads }, { data: have }] = await Promise.all([
+    admin.from("abroad_trend").select("geo,rising").in("geo", LEAD_GEOS).gte("read_at", since),
+    admin.from("abroad_rising").select("geo,term").gte("read_at", since).limit(5000),
+  ]);
+  const seen = new Set((have ?? []).map((h) => `${h.geo}|${h.term}`));
+  const rows: Record<string, unknown>[] = [];
+  for (const r of reads ?? []) for (const q of ((r.rising as { query: string; value: number | null; breakout: boolean }[] | null) ?? [])) {
+    const term = normKeyword(String(q.query ?? "")).slice(0, 80);
+    const key = `${r.geo}|${term}`;
+    if (term.length < 2 || seen.has(key)) continue;
+    seen.add(key); rows.push({ geo: r.geo, category_id: 0, term, growth: q.value ?? null, breakout: !!q.breakout });
+  }
+  for (let i = 0; i < rows.length; i += 500) await admin.from("abroad_rising").insert(rows.slice(i, i + 500));
+}
+
 async function sweepGoogleAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; skipped?: string }> {
-  const { data: last } = await admin.from("abroad_rising").select("read_at").order("read_at", { ascending: false }).limit(1);
+  const { data: last } = await admin.from("abroad_rising").select("read_at").neq("category_id", 0).order("read_at", { ascending: false }).limit(1);
   if (last?.[0] && Date.now() - Date.parse(String(last[0].read_at)) < SWEEP_EVERY_H * 3600000) return { read: 0, failed: 0, skipped: "read in the last 20 hours" };
   let read = 0, failed = 0;
   for (const geo of LEAD_GEOS) {
@@ -143,11 +162,6 @@ async function promoteRising(admin: SupabaseClient, ws: string, home: Market, ke
   ]);
   const known = new Set([...keywords, ...(tw ?? []).flatMap((t) => [String(t.keyword), String(t.phrase)])].map((x) => x.toLowerCase()));
   const cands = new Map<string, { query: string; geo: LeadGeo; breakout: boolean; value: number }>();
-  for (const r of reads ?? []) for (const q of ((r.rising as { query: string; value: number | null; breakout: boolean }[] | null) ?? [])) {
-    const query = normKeyword(String(q.query ?? "")).slice(0, 80);
-    if (query.length < 2 || known.has(query) || cands.has(query)) continue;
-    cands.set(query, { query, geo: r.geo as LeadGeo, breakout: !!q.breakout, value: q.value ?? 0 });
-  }
   for (const c of await categoryRising(admin)) if (!known.has(c.query) && !cands.has(c.query)) cands.set(c.query, { query: c.query, geo: c.geo, breakout: c.breakout, value: c.value });
   const top = [...cands.values()].sort((a, b) => Number(b.breakout) - Number(a.breakout) || b.value - a.value).slice(0, PROMOTE_PER_RUN);
   if (!top.length || !(await takeAiQuota(ws, "abroad"))) return 0;
@@ -315,14 +329,6 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
   const known = new Set([...keywords, ...[...twins.values()].map((t) => t.phrase)].map((x) => x.toLowerCase()));
   const seen = new Set<string>();
   const ideas: AbroadIdea[] = [];
-  for (const [key, a] of abroad) {
-    const [from, geo] = key.split("|") as [string, LeadGeo];
-    for (const r of a.rising) {
-      const q = r.query.toLowerCase();
-      if (known.has(q) || seen.has(q)) continue;
-      seen.add(q); ideas.push({ query: r.query, geo, from, breakout: r.breakout, value: r.value });
-    }
-  }
   for (const c of await categoryRising(db)) {
     if (known.has(c.query) || seen.has(c.query)) continue;
     seen.add(c.query); ideas.push({ query: c.query, geo: c.geo, from: c.category, breakout: c.breakout, value: c.value || null, cat: true });
