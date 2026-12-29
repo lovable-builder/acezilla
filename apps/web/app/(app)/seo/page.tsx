@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "SEO · acezilla" };
 export const maxDuration = 300;   // audits run after the response, inside this route's time budget
 
 type Scores = { seo: number; geo: number; aeo: number };
-const tone = (n: number) => (n >= 8 ? "var(--pos)" : n >= 5 ? "var(--warn)" : "var(--neg)");
+const tone = (n: number) => (n >= 8 ? "var(--pos-ink)" : n >= 5 ? "var(--warn-ink)" : "var(--neg)");
 
 export default async function SeoPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string; site?: string }> }) {
   const { error, notice, site } = await searchParams;

@@ -1460,3 +1460,9 @@ details > summary::-webkit-details-marker { display: none; }
   .link-btn, .rd-google, .ab-photos, .card-head a, details > summary { min-height: 44px; }
   input.rd-pick, input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
 }
+/* status colours as text: darker in light mode so small green/amber text reads (fills stay the same) */
+:root { --pos-ink: color-mix(in oklab, var(--pos) 70%, var(--ink)); }
+[data-theme="dark"] { --pos-ink: var(--pos); }
+.pos, .dir-pos, .prio-high, .ms-tag-spend, .kr-good, .cx-chip-ok, .num.pos { color: var(--pos-ink); }
+.prio { font-size: 12px; }
+.seller-num small, .kr-link small, .kr-label, .kx-menu-label, .mp-econ label small { font-size: 12px; }
