@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ViewSwitch } from "@/components/app/view-switch";
 import type { MarketBrief } from "@acezilla/models";
 import { marketName, unitsLabel, type SellerRow } from "@/lib/best-sellers";
 import { int, money } from "@/lib/format";
@@ -7,10 +8,10 @@ import { CopyLink } from "./copy-link";
 /** Best sellers has two views: the products found for your keywords, and everything that sells in whole categories. */
 export function BestSellerTabs({ on }: { on: "keywords" | "everything" }) {
   return (
-    <div className="az-seg" role="tablist" aria-label="Best sellers view">
-      <Link href="/trends/best-sellers" role="tab" aria-selected={on === "keywords"} className={on === "keywords" ? "on" : ""}>Your keywords</Link>
-      <Link href="/trends/best-sellers/everything" role="tab" aria-selected={on === "everything"} className={on === "everything" ? "on" : ""}>Everything</Link>
-    </div>
+    <ViewSwitch label="Best sellers view" items={[
+      { href: "/trends/best-sellers", title: "Your keywords", desc: "What sells for the keywords you research and track.", on: on === "keywords" },
+      { href: "/trends/best-sellers/everything", title: "Everything", desc: "The top sellers in whole categories, whatever you track. Read weekly.", on: on === "everything" },
+    ]} />
   );
 }
 

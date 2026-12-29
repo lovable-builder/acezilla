@@ -1466,3 +1466,28 @@ details > summary::-webkit-details-marker { display: none; }
 .pos, .dir-pos, .prio-high, .ms-tag-spend, .kr-good, .cx-chip-ok, .num.pos { color: var(--pos-ink); }
 .prio { font-size: 12px; }
 .seller-num small, .kr-link small, .kr-label, .kx-menu-label, .mp-econ label small { font-size: 12px; }
+/* View switch: big cards under the page title (Best sellers, Trend radar) */
+.az-views { display: grid; gap: 10px; }
+.az-view { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--radius); border: 1px solid var(--line2); background: var(--surface); color: var(--ink2); box-shadow: var(--shadow-sm); transition: border-color 150ms ease-out, background 150ms ease-out, transform 150ms ease-out; text-decoration: none; }
+.az-view:hover { border-color: var(--accent); color: var(--ink); transform: translateY(-1px); }
+.az-view-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.az-view-top b { font-size: 16px; font-weight: 650; color: var(--ink); }
+.az-view-desc { font-size: 13px; line-height: 1.45; }
+.az-view-go { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); white-space: nowrap; }
+.az-view-here { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--accent); color: #fff; white-space: nowrap; }
+.az-view.on { border: 2px solid var(--accent); padding: 13px 15px; background: var(--accent-soft); color: var(--ink2); }
+.az-view.on .az-view-top b { color: var(--accent-ink); }
+[data-theme="dark"] .az-view-here { color: var(--bg); }
+@media (prefers-reduced-motion: reduce) { .az-view { transition: none; } .az-view:hover { transform: none; } }
+@media (max-width: 640px) { .az-views { grid-template-columns: 1fr !important; } }
+/* Switchers you cannot miss: section tabs and pill switchers, the selected one filled in the accent */
+.tabs { gap: 4px; border-bottom: 2px solid var(--line2); }
+.tabs a { padding: 11px 16px; font-size: 14.5px; font-weight: 600; color: var(--ink2); border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 8px 8px 0 0; }
+.tabs a:hover { color: var(--ink); background: var(--surface2); }
+.tabs a.on, .tabs a[aria-current="page"] { color: var(--accent-ink); border-bottom-color: var(--accent); background: var(--accent-soft); }
+.az-seg { gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--line2); }
+.az-seg a, .az-seg button { padding: 8px 16px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--ink2); border: 0; background: transparent; cursor: pointer; min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+.az-seg a:hover, .az-seg button:hover { color: var(--ink); background: var(--surface); }
+.az-seg a.on, .az-seg button.on, .az-seg [aria-selected="true"], .az-seg [aria-current="page"] { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgb(16 18 27 / .12), 0 4px 12px -4px var(--accent); }
+[data-theme="dark"] .az-seg a.on, [data-theme="dark"] .az-seg button.on, [data-theme="dark"] .az-seg [aria-selected="true"], [data-theme="dark"] .az-seg [aria-current="page"] { color: var(--bg); }
+@media (max-width: 760px) { .az-seg a, .az-seg button { padding: 10px 14px; min-height: 44px; } }

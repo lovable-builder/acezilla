@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RadarTabs } from "@/components/app/view-switch";
 import { ALERT_LEVELS, RADAR_CATEGORIES, marketOf, categoryHeat, parseRadarAnalysis, parseRadarBrief, radarTiming, trackRecord, type ForecastStats, type RadarLevel } from "@acezilla/models";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago } from "@/lib/format";
@@ -81,6 +82,7 @@ export default async function Radar({ searchParams }: { searchParams: Promise<{ 
         </div>
         {canWrite && <RunRadarButton />}
       </header>
+      <RadarTabs on="here" />
       {canWrite && <RadarRunMotion only="run" />}
 
       <div className="az-kpis">

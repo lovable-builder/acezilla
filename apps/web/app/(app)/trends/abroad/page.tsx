@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RadarTabs } from "@/components/app/view-switch";
 import { RISING, type LeadGeo, type MarketCode } from "@acezilla/models";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { CompareChart } from "@/components/trends/charts";
@@ -170,6 +171,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         </div>
         <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn" /></form>
       </header>
+      <RadarTabs on="abroad" />
       <AutoRefresh active={v.waiting > 0} every={10000} />
       {sp.error && <p className="card cp-error">{sp.error}</p>}
       {sp.note && <div className="card az-callout"><span>{sp.note}</span></div>}
