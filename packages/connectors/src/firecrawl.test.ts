@@ -87,3 +87,11 @@ test("Amazon.pl: search sorted by best sellers, monthly 'bought' figure read, sp
   assert.equal(parseBought(null), null);
   assert.equal(parseBought("bestseller"), null);
 });
+
+test("read: a 429 waits as long as Firecrawl asks", async () => {
+  const { f, calls } = router((_, i) => (i === 0 ? res(429, { error: "Rate limit exceeded. please retry after 0s, resets at …" }) : res(200, wrap({ items: [] }))));
+  const t = Date.now();
+  await alexandriaRead("k", chartCall({ source: "aliexpress_pl", category: "led", arg: "led" }), { fetch: f, waitMs: 1 });
+  assert.equal(calls.length, 2);
+  assert.ok(Date.now() - t < 900, "0s asked: waits only the extra second");
+});

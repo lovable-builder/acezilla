@@ -103,9 +103,14 @@ export async function alexandriaRead(apiKey: string, call: { provider: string; c
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ alexandria: call }),
     });
-    if ((res.status === 429 || res.status >= 500) && attempt < retries) { await sleep((o.waitMs ?? 3000) * (attempt + 1)); continue; }
     let body: any = null;
     try { body = await res.json(); } catch { /* not JSON */ }
+    if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+      // Firecrawl says how long to wait ("please retry after 40s"); waiting less only burns another try.
+      const after = Number(String(body?.error ?? body?.message ?? "").match(/retry after (\d+)\s*s/i)?.[1]);
+      await sleep(res.status === 429 && after > 0 ? Math.min(after, 65) * 1000 + 1000 : (o.waitMs ?? 3000) * (attempt + 1));
+      continue;
+    }
     if (!res.ok) throw new FirecrawlError(String(body?.error ?? body?.message ?? `Firecrawl answered ${res.status}`).slice(0, 300), res.status, body?.code);
     const entry = (body?.data?.alexandria ?? body?.alexandria)?.[0];
     if (!entry) throw new FirecrawlError("Firecrawl returned no result", res.status);

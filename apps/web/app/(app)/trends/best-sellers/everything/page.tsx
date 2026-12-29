@@ -56,7 +56,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
         </div>
         <form action={readChartsNow} className="inline-actions">
           <input type="hidden" name="s" value={source} />
-          {chartsConfigured() && <PendingSubmit label="Read now" pending="Reading the lists…" className="btn btn-sm btn-ghost" hint={`about 1–2 minutes and ~${CREDITS_PER_RUN} Firecrawl credits, keep the page open`} />}
+          {chartsConfigured() && <PendingSubmit label="Read now" pending="Reading the lists…" className="btn btn-sm btn-ghost" hint={`about 3 minutes for all lists (~${CREDITS_PER_RUN} Firecrawl credits), keep the page open; pressing it again only redoes the lists that failed`} />}
         </form>
       </header>
       <BestSellerTabs on="everything" />
@@ -100,7 +100,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
       </div>
 
       {view.errors.length > 0 && (
-        <p className="card muted">Not read on the last try: {view.errors.map((e) => `${CATEGORY_NAME[e.category] ?? e.category} (${e.error})`).join(" · ")}</p>
+        <p className="card muted">Not read on the last try: {view.errors.map((e) => `${CATEGORY_NAME[e.category] ?? e.category} (${/rate limit/i.test(e.error) ? "Firecrawl's per-minute limit" : e.error.split(". ")[0]})`).join(" · ")}. Press Read now to read just these again.</p>
       )}
 
       <section className="card">

@@ -7,14 +7,14 @@ import { runCharts } from "@/lib/charts";
 
 const rethrow = (e: unknown) => { if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e; };
 
-/** Reads every Everything list now through Firecrawl (at most once every 20 hours, to protect the credits). */
+/** Reads the Everything lists not read well in the last 20 hours (so pressing it again only redoes the failed ones). */
 export async function readChartsNow(form: FormData) {
   const s = String(form.get("s") ?? "");
   let q: Record<string, string> = {};
   try {
     await requireWriter();
     const r = await runCharts(createAdminClient(), 20);
-    q = r.skipped && !r.read ? { error: r.skipped.startsWith("read ") ? `Already ${r.skipped}. The lists change slowly; read again tomorrow or wait for Monday.` : r.skipped }
+    q = r.skipped && !r.read ? { error: r.skipped.startsWith("every list") ? "Every list was read in the last 20 hours. The lists change slowly; wait for Monday's read." : r.skipped }
       : { note: `${r.read} lists read${r.failed ? `, ${r.failed} failed (see below)` : ""}.${r.skipped ? ` Stopped early: ${r.skipped}` : ""}` };
   } catch (e) { rethrow(e); q = { error: e instanceof Error ? e.message.slice(0, 200) : "Could not read the lists" }; }
   revalidatePath("/trends/best-sellers/everything");

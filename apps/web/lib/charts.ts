@@ -41,18 +41,30 @@ export const CREDITS_PER_RUN = CHART_LISTS.length * 5;
 
 export const chartsConfigured = () => !!process.env.FIRECRAWL_API_KEY;
 
-/** Reads every list, five at a time. Skipped when the last full read is newer than `minHours` (protects the credits). */
+/** Firecrawl allows about 30 requests a minute on the smaller plans: start one read every 2.5 seconds at most. */
+const GAP_MS = 2500;
+
+/**
+ * Reads every list that has no good read in the last `minHours` (so "Read now" again only redoes the ones that failed), three
+ * at a time and paced under Firecrawl's per-minute limit. Stops early on a bad key or no credits.
+ */
 export async function runCharts(admin: SupabaseClient, minHours = 6 * 24): Promise<{ read: number; failed: number; skipped?: string }> {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return { read: 0, failed: 0, skipped: "FIRECRAWL_API_KEY is not set" };
-  const { data: last } = await admin.from("market_chart").select("read_at").is("error", null).order("read_at", { ascending: false }).limit(1);
-  const lastAt = last?.[0]?.read_at as string | undefined;
-  if (lastAt && Date.now() - new Date(lastAt).getTime() < minHours * 3600000) return { read: 0, failed: 0, skipped: `read ${Math.round((Date.now() - new Date(lastAt).getTime()) / 3600000)}h ago` };
-  let read = 0, failed = 0, next = 0;
+  const since = new Date(Date.now() - minHours * 3600000).toISOString();
+  const { data: done } = await admin.from("market_chart").select("source,category").is("error", null).gte("read_at", since).limit(2000);
+  const fresh = new Set((done ?? []).map((d) => `${d.source as string}|${d.category as string}`));
+  const todo = CHART_LISTS.filter((r) => !fresh.has(`${r.source}|${r.category}`));
+  if (!todo.length) return { read: 0, failed: 0, skipped: `every list was read in the last ${minHours}h` };
+  let read = 0, failed = 0, next = 0, slot = Date.now();
   let stop: string | null = null;
   const worker = async () => {
-    while (next < CHART_LISTS.length && !stop) {
-      const r = CHART_LISTS[next++]!;
+    while (next < todo.length && !stop) {
+      const r = todo[next++]!;
+      const wait = slot - Date.now();
+      slot = Math.max(slot, Date.now()) + GAP_MS;
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+      if (stop) break;
       try {
         const items = await readChart(key, r);
         await admin.from("market_chart").insert({ source: r.source, category: r.category, items, error: items.length ? null : "The list came back empty" });
@@ -67,7 +79,7 @@ export async function runCharts(admin: SupabaseClient, minHours = 6 * 24): Promi
       }
     }
   };
-  await Promise.all(Array.from({ length: 5 }, worker));
+  await Promise.all(Array.from({ length: 3 }, worker));
   await admin.from("market_chart").delete().lt("read_at", new Date(Date.now() - 180 * 86400000).toISOString());
   return { read, failed, ...(stop ? { skipped: stop } : {}) };
 }
