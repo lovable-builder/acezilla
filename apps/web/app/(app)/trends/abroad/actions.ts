@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { forMarket, marketOf } from "@acezilla/models";
 import { normKeyword } from "@/lib/explorer";
-import { LEAD_GEOS, queueAbroad } from "@/lib/abroad";
+import { LEAD_GEOS, queueAbroad, sweepAbroad } from "@/lib/abroad";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 import { checkKeyword, toPolishKeyword } from "../explore/actions";
@@ -16,8 +16,9 @@ export async function readAbroadNow() {
   let msg = "";
   try {
     const { workspace } = await requireWriter();
+    const s = await sweepAbroad(createAdminClient(), Date.now() + 150_000);
     const r = await queueAbroad(createAdminClient(), workspace.id, true);
-    msg = r.keywords ? (r.queued ? `${r.queued} Google Trends reads queued for ${r.keywords} keywords${r.promoted ? ` (${r.promoted} of them new: searches rising abroad, now checked at home too)` : ""}. Keep Chrome open; the scanner reads them one by one, up to 60 a day.` : "Everything is already read or waiting in the scanner.") : "Track a keyword in Market research or add niche keywords first.";
+    msg = r.keywords ? (r.queued ? `${r.queued} Google Trends reads queued for ${r.keywords} keywords${r.promoted ? ` (${r.promoted} of them new: searches rising abroad, now checked at home too)` : ""}. Keep Chrome open; the scanner reads them one by one, up to 60 a day.` : "Everything is already read or waiting in the scanner.") + (s.read ? ` Read ${s.read} product categories in the US and the UK.` : "") : "Track a keyword in Market research or add niche keywords first.";
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not queue the reads" }); }
   revalidatePath("/trends/abroad");
   back({ note: msg });

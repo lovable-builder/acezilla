@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JsonSchema } from "@acezilla/llm";
 import {
-  RISING_TO_HOME_SCHEMA, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
+  RADAR_CATEGORIES, RISING_TO_HOME_SCHEMA, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
   parseTwins, readLead, risingToHomeSystem,
   type LeadGeo, type LeadReading, type Market, type MarketCode, type PrepEvent, type PrepStep, type Weekly,
 } from "@acezilla/models";
@@ -11,6 +11,7 @@ import { likeExact, normKeyword } from "@/lib/explorer";
 import { getLlm } from "@/lib/llm";
 import { marketFor } from "@/lib/market";
 import { ensureCategories, seedNiches } from "@/lib/trends";
+import { trendsCookie, trendsRising } from "@/lib/signals";
 
 /**
  * Coming from abroad: the home market's keywords (Poland or Germany; tracked ones and the niche keywords), the phrase shoppers in the US and the UK
@@ -22,9 +23,56 @@ export const LEAD_GEOS: LeadGeo[] = ["US", "GB"];
 export const GEO_NAME: Record<LeadGeo, string> = { US: "the US", GB: "the UK" };
 const MAX_KEYWORDS = 25;
 /** Rising searches abroad watched like keywords: the newest ones, on top of the 25. */
-const MAX_RISING = 15;
-const PROMOTE_PER_RUN = 10;
+const MAX_RISING = 30;
+const PROMOTE_PER_RUN = 15;
 const FRESH_DAYS = 7;
+
+const GEO_LANG: Record<LeadGeo, string> = { US: "en-US", GB: "en-GB" };
+const CATEGORY_NAME = new Map(RADAR_CATEGORIES.map((c) => [c.id, c.name]));
+const SWEEP_EVERY_H = 20;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The broad read, like Trend radar's "Here now" but in the US and the UK: Google's rising searches (last month) in every
+ * radar product category, no keywords. Stored in abroad_rising (shared), at most once every 20 hours. Stops when Google blocks.
+ */
+export async function sweepAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; skipped?: string }> {
+  const { data: last } = await admin.from("abroad_rising").select("read_at").order("read_at", { ascending: false }).limit(1);
+  if (last?.[0] && Date.now() - Date.parse(String(last[0].read_at)) < SWEEP_EVERY_H * 3600000) return { read: 0, failed: 0, skipped: "read in the last 20 hours" };
+  let read = 0, failed = 0;
+  for (const geo of LEAD_GEOS) {
+    const m = { code: geo, lang: GEO_LANG[geo] };
+    const cookie = await trendsCookie(m);
+    if (!cookie) { failed += RADAR_CATEGORIES.length; continue; }
+    let inARow = 0;
+    for (const c of RADAR_CATEGORIES) {
+      if (Date.now() > deadline || inARow >= 4) break;
+      try {
+        const hits = await trendsRising(cookie, c.id, "today 1-m", m);
+        if (hits.length) await admin.from("abroad_rising").insert(hits.map((h) => ({ geo, category_id: c.id, term: h.term, growth: Number.isFinite(h.growth) ? Math.round(Math.min(h.growth, 2e9)) : null, breakout: h.breakout })));
+        read++; inARow = 0;
+      } catch { failed++; inARow++; await sleep(4000); }
+      await sleep(1100);
+    }
+  }
+  await admin.from("abroad_rising").delete().lt("read_at", new Date(Date.now() - 30 * 86400000).toISOString());
+  return { read, failed };
+}
+
+/** The newest category-wide rising searches abroad (last 8 days), one per country and search, the strongest kept. */
+async function categoryRising(db: SupabaseClient): Promise<{ query: string; geo: LeadGeo; breakout: boolean; value: number; category: string }[]> {
+  const { data } = await db.from("abroad_rising").select("geo,category_id,term,growth,breakout").gte("read_at", new Date(Date.now() - 8 * 86400000).toISOString()).limit(3000);
+  const best = new Map<string, { query: string; geo: LeadGeo; breakout: boolean; value: number; category: string }>();
+  for (const r of data ?? []) {
+    const query = normKeyword(String(r.term)).slice(0, 80);
+    if (query.length < 2) continue;
+    const key = `${r.geo}|${query}`;
+    const row = { query, geo: r.geo as LeadGeo, breakout: !!r.breakout, value: Number(r.growth ?? 0), category: CATEGORY_NAME.get(Number(r.category_id)) ?? "a product category" };
+    const prev = best.get(key);
+    if (!prev || Number(row.breakout) - Number(prev.breakout) > 0 || (row.breakout === prev.breakout && row.value > prev.value)) best.set(key, row);
+  }
+  return [...best.values()];
+}
 
 /**
  * The keywords to watch: tracked research keywords first, then the niche keywords (English seed words left out, at most 25),
@@ -59,6 +107,7 @@ async function promoteRising(admin: SupabaseClient, ws: string, home: Market, ke
     if (query.length < 2 || known.has(query) || cands.has(query)) continue;
     cands.set(query, { query, geo: r.geo as LeadGeo, breakout: !!q.breakout, value: q.value ?? 0 });
   }
+  for (const c of await categoryRising(admin)) if (!known.has(c.query) && !cands.has(c.query)) cands.set(c.query, { query: c.query, geo: c.geo, breakout: c.breakout, value: c.value });
   const top = [...cands.values()].sort((a, b) => Number(b.breakout) - Number(a.breakout) || b.value - a.value).slice(0, PROMOTE_PER_RUN);
   if (!top.length || !(await takeAiQuota(ws, "abroad"))) return 0;
   const queries = top.map((c) => c.query);
@@ -150,7 +199,7 @@ export interface AbroadItem {
   /** Set when this keyword came from a search that was rising abroad (not one you track). */
   found: { geo: LeadGeo; query: string } | null;
 }
-export interface AbroadIdea { query: string; geo: LeadGeo; from: string; breakout: boolean; value: number | null }
+export interface AbroadIdea { query: string; geo: LeadGeo; from: string; breakout: boolean; value: number | null; /** Found by the category-wide read (from = the category), not next to a watched product. */ cat?: boolean }
 export interface AbroadView {
   items: AbroadItem[];
   usual: Partial<Record<LeadGeo, { weeks: number; from: number } | null>>;
@@ -233,9 +282,13 @@ export async function loadAbroad(db: SupabaseClient, ws: string): Promise<Abroad
       seen.add(q); ideas.push({ query: r.query, geo, from, breakout: r.breakout, value: r.value });
     }
   }
+  for (const c of await categoryRising(db)) {
+    if (known.has(c.query) || seen.has(c.query)) continue;
+    seen.add(c.query); ideas.push({ query: c.query, geo: c.geo, from: c.category, breakout: c.breakout, value: c.value || null, cat: true });
+  }
   ideas.sort((x, y) => Number(y.breakout) - Number(x.breakout) || (y.value ?? 0) - (x.value ?? 0));
   const lastRead = (reads ?? []).filter((r) => isLead(r.geo)).map((r) => String(r.read_at)).sort().pop() ?? null;
-  return { items, usual, twins, keywords, waiting, pending, failed, lastRead, ideas: ideas.slice(0, 60), home, shop };
+  return { items, usual, twins, keywords, waiting, pending, failed, lastRead, ideas: ideas.slice(0, 100), home, shop };
 }
 
 /** Whether a keyword already has a research entry. */

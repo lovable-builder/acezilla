@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { RadarTabs } from "@/components/app/view-switch";
-import { RISING, type LeadGeo, type MarketCode } from "@acezilla/models";
+import { RADAR_CATEGORIES, RISING, type LeadGeo, type MarketCode } from "@acezilla/models";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { CompareChart } from "@/components/trends/charts";
 import { Sparkline } from "@/components/trends/marks";
@@ -10,6 +10,8 @@ import { GEO_NAME, LEAD_GEOS, loadAbroad, type AbroadItem } from "@/lib/abroad";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago, int } from "@/lib/format";
 import { editTwin, readAbroadNow, researchIdea } from "./actions";
+
+export const maxDuration = 300;
 
 export const metadata = { title: "Coming from abroad · acezilla" };
 export const dynamic = "force-dynamic";
@@ -167,7 +169,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
         <div>
           <div className="eyebrow">Intelligence</div>
           <h1 className="page">Coming from abroad</h1>
-          <p className="sub">Products rising in 🇺🇸 the US and 🇬🇧 the UK while {v.home.flag} {H} is still quiet. Trends there usually reach {H} weeks to months later: this is the time to stock up, list and collect reviews.</p>
+          <p className="sub">Products rising in 🇺🇸 the US and 🇬🇧 the UK while {v.home.flag} {H} is still quiet. Every morning it reads Google&apos;s rising searches in {RADAR_CATEGORIES.length} product categories there (like Here now does at home), plus your own keywords. Trends there usually reach {H} weeks to months later: this is the time to stock up, list and collect reviews.</p>
         </div>
         <form action={readAbroadNow}><PendingSubmit label="Read now" pending="Queuing…" className="btn" /></form>
       </header>
@@ -213,7 +215,7 @@ export default async function Abroad({ searchParams }: { searchParams: Promise<{
               <article key={`${i.geo}|${i.query}`} className="rd-row">
                 <div className="rd-main">
                   <div className="rd-title">{FLAG[i.geo]} <G q={i.query} geo={i.geo} bold /></div>
-                  <div className="rd-tags">{i.breakout && <span className="tag rd-fit">Breakout</span>}<span className="tag">rising near “{i.from}”</span></div>
+                  <div className="rd-tags">{i.breakout && <span className="tag rd-fit">Breakout</span>}<span className="tag">{i.cat ? `rising in ${i.from}` : `rising near “${i.from}”`}</span></div>
                 </div>
                 <div className="rd-chart" />
                 <div className="rd-num">

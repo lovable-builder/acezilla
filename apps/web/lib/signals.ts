@@ -8,7 +8,7 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Google Trends cookie. The explore page itself answers 429 but still sets the cookie the data calls need. */
-export async function trendsCookie(m: Market = MARKETS.PL): Promise<string | null> {
+export async function trendsCookie(m: { code: string } = MARKETS.PL): Promise<string | null> {
   try {
     const res = await fetch(`https://trends.google.com/trends/explore?geo=${m.code}&q=x`, { headers: { "User-Agent": UA }, redirect: "manual", signal: AbortSignal.timeout(10000) });
     const raw = res.headers.getSetCookie?.() ?? [];
@@ -154,7 +154,7 @@ export async function youtubeVoice(keyword: string, videosMax = 6, perVideo = 30
  * Rising searches in the market for one Google product category and time window (the "Rising" list under related queries).
  * Throws on a block or rate limit so the radar can back off.
  */
-export async function trendsRising(cookie: string, categoryId: number, window: RadarWindow, m: Market = MARKETS.PL): Promise<RisingHit[]> {
+export async function trendsRising(cookie: string, categoryId: number, window: RadarWindow, m: { code: string; lang: string } = MARKETS.PL): Promise<RisingHit[]> {
   const headers = { "User-Agent": UA, Cookie: cookie };
   const get = async (path: string, params: Record<string, string>) => {
     const res = await fetch(`https://trends.google.com/trends/api/${path}?${new URLSearchParams(params)}`, { headers, signal: AbortSignal.timeout(15000) });
