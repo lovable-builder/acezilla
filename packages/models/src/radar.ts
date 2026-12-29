@@ -191,6 +191,17 @@ For each term decide:
 Return one item for every term, in the same order.
 ${DATA_RULES}`;
 
+/** The same sort for searches rising in the US / the UK (English), before they are shown or checked at home. */
+export const ABROAD_CLASSIFY_SYSTEM = `You sort English Google search terms that are rising in the United States or the United Kingdom, for a small e-commerce seller in Poland and Germany who sells physical products online.
+For each term decide:
+- product: true only if the term is a physical product (or product type, or a brand of physical products) someone could buy and resell online. False for news, people, sports teams and matches, events, holidays, TV shows, films, games, apps, software, websites, shops and malls, places, services ("near me", repair, energy suppliers), prices of crypto or stocks, recipes, meanings and questions.
+- kind: product, brand, news, person, event, service or other.
+- category: a short English product category for the product itself (for example "Hiking footwear", "Kitchen appliances", "LED lighting"), never the category it was found in. Empty when not a product.
+- en: the term in plain English.
+- fits: false.
+Return one item for every term, in the same order.
+${DATA_RULES}`;
+
 export const CLASSIFY_SCHEMA = {
   type: "object",
   properties: {

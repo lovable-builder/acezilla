@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { JsonSchema } from "@acezilla/llm";
 import {
-  RADAR_CATEGORIES, RISING_TO_HOME_SCHEMA, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
+  ABROAD_CLASSIFY_SYSTEM, CLASSIFY_SCHEMA, MARKETS, RADAR_CATEGORIES, RISING_TO_HOME_SCHEMA, buildClassifyPrompt, parseClassify, TWIN_SCHEMA, TWIN_SYSTEM, abroadScore, arrival, buildRisingToHomePrompt, buildTwinPrompt, marketLag, parseRisingToHome,
   parseTwins, readLead, risingToHomeSystem,
   type LeadGeo, type LeadReading, type Market, type MarketCode, type PrepEvent, type PrepStep, type Weekly,
 } from "@acezilla/models";
@@ -28,7 +28,6 @@ const PROMOTE_PER_RUN = 15;
 const FRESH_DAYS = 7;
 
 const GEO_LANG: Record<LeadGeo, string> = { US: "en-US", GB: "en-GB" };
-const CATEGORY_NAME = new Map(RADAR_CATEGORIES.map((c) => [c.id, c.name]));
 const SWEEP_EVERY_H = 12;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,7 +35,48 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * The broad read, like Trend radar's "Here now" but in the US and the UK: Google's rising searches (last month) in every
  * radar product category, no keywords. Stored in abroad_rising (shared), at most once every 20 hours. Stops when Google blocks.
  */
-export async function sweepAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; skipped?: string }> {
+export async function sweepAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; products?: number; skipped?: string }> {
+  const r = await sweepGoogleAbroad(admin, deadline);
+  const products = await classifyAbroad(admin, deadline + 60_000);
+  return { ...r, products };
+}
+
+/**
+ * The AI keeps only sellable products and names each one's own product category (Google's category lists are loose: news,
+ * games, recipes and "best X" searches land anywhere). A term already judged before is copied, not asked again.
+ */
+async function classifyAbroad(admin: SupabaseClient, deadline: number): Promise<number> {
+  const { data: todo } = await admin.from("abroad_rising").select("term").eq("classified", false).limit(3000);
+  const terms = [...new Set((todo ?? []).map((t) => String(t.term)))];
+  if (!terms.length) return 0;
+  const { data: known } = await admin.from("abroad_rising").select("term,product,product_category").eq("classified", true).in("term", terms.slice(0, 500));
+  const done = new Map((known ?? []).map((k) => [String(k.term), { product: !!k.product, category: (k.product_category as string | null) ?? null }]));
+  const ask = terms.filter((t) => !done.has(t));
+  for (let i = 0; i < ask.length && Date.now() < deadline; i += 60) {
+    const batch = ask.slice(i, i + 60);
+    try {
+      const out = await getLlm(MARKETS.PL).generateJson({ system: ABROAD_CLASSIFY_SYSTEM, user: buildClassifyPrompt(batch, []), schema: CLASSIFY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0, validate: parseClassify });
+      const got = new Map(out.map((c) => [c.term, c]));
+      for (const t of batch) { const c = got.get(t); done.set(t, { product: !!c?.product, category: c?.product ? c.category || null : null }); }
+    } catch (e) { console.warn(`[abroad] classify batch skipped: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  let products = 0;
+  const byVerdict = new Map<string, string[]>();
+  for (const t of terms) {
+    const d = done.get(t);
+    if (!d) continue;
+    if (d.product) products++;
+    const key = JSON.stringify([d.product, d.category]);
+    byVerdict.set(key, [...(byVerdict.get(key) ?? []), t]);
+  }
+  for (const [key, list] of byVerdict) {
+    const [product, category] = JSON.parse(key) as [boolean, string | null];
+    for (let i = 0; i < list.length; i += 200) await admin.from("abroad_rising").update({ classified: true, product, product_category: category }).eq("classified", false).in("term", list.slice(i, i + 200));
+  }
+  return products;
+}
+
+async function sweepGoogleAbroad(admin: SupabaseClient, deadline: number): Promise<{ read: number; failed: number; skipped?: string }> {
   const { data: last } = await admin.from("abroad_rising").select("read_at").order("read_at", { ascending: false }).limit(1);
   if (last?.[0] && Date.now() - Date.parse(String(last[0].read_at)) < SWEEP_EVERY_H * 3600000) return { read: 0, failed: 0, skipped: "read in the last 20 hours" };
   let read = 0, failed = 0;
@@ -62,13 +102,13 @@ export async function sweepAbroad(admin: SupabaseClient, deadline: number): Prom
 
 /** The newest category-wide rising searches abroad (last 8 days), one per country and search, the strongest kept. */
 async function categoryRising(db: SupabaseClient): Promise<{ query: string; geo: LeadGeo; breakout: boolean; value: number; category: string }[]> {
-  const { data } = await db.from("abroad_rising").select("geo,category_id,term,growth,breakout").gte("read_at", new Date(Date.now() - 8 * 86400000).toISOString()).limit(3000);
+  const { data } = await db.from("abroad_rising").select("geo,term,growth,breakout,product_category").eq("product", true).gte("read_at", new Date(Date.now() - 8 * 86400000).toISOString()).limit(3000);
   const best = new Map<string, { query: string; geo: LeadGeo; breakout: boolean; value: number; category: string }>();
   for (const r of data ?? []) {
     const query = normKeyword(String(r.term)).slice(0, 80);
     if (query.length < 2) continue;
     const key = `${r.geo}|${query}`;
-    const row = { query, geo: r.geo as LeadGeo, breakout: !!r.breakout, value: Number(r.growth ?? 0), category: CATEGORY_NAME.get(Number(r.category_id)) ?? "a product category" };
+    const row = { query, geo: r.geo as LeadGeo, breakout: !!r.breakout, value: Number(r.growth ?? 0), category: String(r.product_category ?? "") || "Other products" };
     const prev = best.get(key);
     if (!prev || Number(row.breakout) - Number(prev.breakout) > 0 || (row.breakout === prev.breakout && row.value > prev.value)) best.set(key, row);
   }
