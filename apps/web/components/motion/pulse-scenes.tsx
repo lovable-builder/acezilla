@@ -138,7 +138,7 @@ export function WeatherScene({ niches, advice, urgent, days }: WeatherProps) {
         <Eyebrow>Weather · {niches.join(", ")}</Eyebrow>
         <div style={{ fontSize: narrow ? 40 : mid ? 38 : 48, fontWeight: 800, letterSpacing: "-0.035em", color: heat > 0.65 ? HOT : T.ink, fontVariantNumeric: "tabular-nums" }}>up to {Math.round(peak * ease(frame, 6, 40))}°C</div>
         <div style={{ ...glass, padding: "12px 14px", fontSize: mid ? 13.5 : 14.5, lineHeight: 1.45, color: T.ink, borderColor: urgent ? HOT : T.line2, boxShadow: urgent ? `0 0 30px rgba(255,190,90,.25), ${glass.boxShadow}` : glass.boxShadow, opacity: ease(frame, 30, 50), transform: `translateY(${(1 - ease(frame, 30, 50)) * 12}px)` }}>{advice}</div>
-        <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.08em" }}>OPEN-METEO · 6 BIGGEST CITIES · NEXT {days.length} DAYS</div>
+        <div style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, letterSpacing: "0.08em" }}>OPEN-METEO · 6 BIGGEST CITIES · NEXT {days.length} DAYS</div>
       </div>
     </AbsoluteFill>
   );
@@ -185,7 +185,7 @@ export function SeoScene({ sites }: SeoProps) {
                           <circle cx={r + 5} cy={r + 5} r={r} fill="none" stroke={color(v)} strokeWidth={6} strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(1, v / 10) * fill)} transform={`rotate(-90 ${r + 5} ${r + 5})`} style={{ filter: `drop-shadow(0 0 6px ${color(v)})` }} />
                           <text x={r + 5} y={r + 10} textAnchor="middle" fill={T.ink} fontSize={17} fontWeight={800} style={{ fontVariantNumeric: "tabular-nums" }}>{Math.round(v * fill * 10) / 10}<tspan fontSize={10} fill={T.ink3}>/10</tspan></text>
                         </svg>
-                        <span style={{ fontFamily: MONO, fontSize: 10.5, color: T.ink2, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.label}</span>
+                        <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink2, letterSpacing: "0.06em", textTransform: "uppercase" }}>{g.label}</span>
                       </div>
                     );
                   })}
@@ -224,7 +224,7 @@ export function PrepScene({ moments, market }: PrepProps) {
       </div>
       <div style={{ fontSize: narrow || mid ? 18 : 21, fontWeight: 800, letterSpacing: "-0.02em", opacity: ease(frame, 14, 34) }}>{next.stepLabel}</div>
       <div style={{ fontSize: 15, color: T.ink2, opacity: ease(frame, 20, 40), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{next.emoji} {next.subject}</div>
-      <div style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, letterSpacing: "0.08em", opacity: ease(frame, 30, 50) }}>SHOPPING DAYS + TREND RADAR · EMAILED AHEAD</div>
+      <div style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, letterSpacing: "0.08em", opacity: ease(frame, 30, 50) }}>SHOPPING DAYS + TREND RADAR · EMAILED AHEAD</div>
     </div>
   );
 
@@ -243,7 +243,7 @@ export function PrepScene({ moments, market }: PrepProps) {
             <div key={m.key} style={{ position: "absolute", left: 28, top: top + i * rowH, width: W - 56, display: "flex", gap: 14, alignItems: "center", opacity: p, transform: `translateX(${(1 - p) * 20}px)` }}>
               <span style={{ width: 26, height: 26, borderRadius: 13, flex: "0 0 auto", background: T.bg, border: `2px solid ${c}`, boxShadow: `0 0 ${8 + Math.sin(frame / 9 + i) * 4}px ${c}` }} />
               <div style={{ ...glass, flex: 1, padding: "10px 12px", minWidth: 0 }}>
-                <div style={{ fontFamily: MONO, fontSize: 11, color: c, letterSpacing: "0.06em", textTransform: "uppercase" }}>{when(m.days)} · {m.stepLabel}</div>
+                <div style={{ fontFamily: MONO, fontSize: 12, color: c, letterSpacing: "0.06em", textTransform: "uppercase" }}>{when(m.days)} · {m.stepLabel}</div>
                 <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{m.emoji} {m.subject}</div>
               </div>
             </div>
@@ -296,10 +296,10 @@ export function PrepScene({ moments, market }: PrepProps) {
         return (
           <div key={m.key} style={{ ...glass, position: "absolute", left: x0 + i * (cw + gap), top: cardTop, width: cw, height: cardH, padding: "14px 14px", display: "flex", flexDirection: "column", gap: 6,
             borderColor: urgent ? c : undefined, boxShadow: urgent ? `0 0 26px -6px ${c}, ${glass.boxShadow}` : glass.boxShadow, opacity: p, transform: `translateY(${(1 - p) * 18}px)` }}>
-            <span style={{ alignSelf: "flex-start", fontFamily: MONO, fontSize: 11, fontWeight: 700, color: "#111015", background: c, borderRadius: 999, padding: "3px 9px", fontVariantNumeric: "tabular-nums" }}>{when(m.days)}</span>
+            <span style={{ alignSelf: "flex-start", fontFamily: MONO, fontSize: 12, fontWeight: 700, color: "#111015", background: c, borderRadius: 999, padding: "3px 9px", fontVariantNumeric: "tabular-nums" }}>{when(m.days)}</span>
             <div style={{ fontSize: 15.5, fontWeight: 800, lineHeight: 1.25, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{m.emoji} {m.subject}</div>
-            <div style={{ fontFamily: MONO, fontSize: 11, color: c, letterSpacing: "0.05em", textTransform: "uppercase", marginTop: "auto" }}>{m.stepLabel}</div>
-            <div style={{ fontFamily: MONO, fontSize: 10.5, color: T.ink3 }}>{m.radar ? "RADAR FORECAST" : "SHOPPING DAY"} · {m.date.slice(8)}.{m.date.slice(5, 7)}</div>
+            <div style={{ fontFamily: MONO, fontSize: 12, color: c, letterSpacing: "0.05em", textTransform: "uppercase", marginTop: "auto" }}>{m.stepLabel}</div>
+            <div style={{ fontFamily: MONO, fontSize: 12, color: T.ink3 }}>{m.radar ? "RADAR FORECAST" : "SHOPPING DAY"} · {m.date.slice(8)}.{m.date.slice(5, 7)}</div>
           </div>
         );
       })}

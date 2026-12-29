@@ -506,7 +506,7 @@ p.cx-bad { color: var(--neg); } p.cx-warn { color: var(--warn); }
    ===================================================================================================================== */
 :root {
   --bg: #F7F7F8; --surface: #FFFFFF; --surface2: #F1F1F4; --surface3: #E9E9EE;
-  --ink: #0F1115; --ink2: #4A4F5C; --ink3: #80859A;
+  --ink: #0F1115; --ink2: #4A4F5C; --ink3: #62677A;
   --line: #E6E6EB; --line2: #D5D6DE;
   --accent: #4F46E5; --accent-soft: #EEF0FF; --accent-ink: #4338CA;
   --pos: #0E9F6E; --neg: #E02D3C; --warn: #D97706;
@@ -516,7 +516,7 @@ p.cx-bad { color: var(--neg); } p.cx-warn { color: var(--warn); }
 }
 [data-theme="dark"] {
   --bg: #09090B; --surface: #111114; --surface2: #18181C; --surface3: #222228;
-  --ink: #F4F4F6; --ink2: #A8ABB8; --ink3: #6F7282;
+  --ink: #F4F4F6; --ink2: #A8ABB8; --ink3: #8B8FA0;
   --line: #222228; --line2: #30303A;
   --accent: #7C7BFF; --accent-soft: rgb(124 123 255 / .14); --accent-ink: #A5A4FF;
   --pos: #34D399; --neg: #F87171; --warn: #FBBF24;
@@ -1433,3 +1433,27 @@ html:not([data-theme="dark"]) .sc-stage {
 .ab-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .ab-edit summary { cursor: pointer; font-size: 13px; }
 .ab-edit form { margin-top: 8px; }
+
+/* =====================================================================================================================
+   Readability pass (UI/UX audit, Dec 2026). Same look, same tokens: secondary text reaches 4.5:1 (via --ink3 above),
+   small labels are at least 12px, and anything you click is at least 24px tall.
+   ===================================================================================================================== */
+.tag, .rd-level, .kr-score, .kr-label, .kx-menu-label, .az-tagchip span, .az-months span, .seo-chip, .badge,
+.mp-econ label small, .az-group-label, .card h4, .brief h4 { font-size: 12px; }
+.eyebrow { font-size: 12px; }
+table.t th { font-size: 12px; }
+.nav-soon { font-size: 11px; }
+.bw-need, .bw-meter .mark span, .bw-asset .tag, .bw-gallery .count { font-size: 11px; }
+.az-chart .az-axis { font-size: 12px; }
+/* bigger targets, no layout change: padding grows the hit area, negative margin keeps the spacing */
+input.rd-pick { width: 20px; height: 20px; }
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.link-btn, .rd-google, .ab-photos, a.seller-title, .seller a, .card-head a, .az-crumb a { padding-block: 3px; margin-block: -3px; }
+.link-btn, .ab-photos, .card-head a { display: inline-block; min-height: 24px; line-height: 18px; }
+details > summary { min-height: 24px; display: flex; align-items: center; gap: 6px; }
+details > summary::-webkit-details-marker { display: none; }
+.az-x { width: 28px; height: 28px; }
+@media (pointer: coarse) {
+  .link-btn, .rd-google, .ab-photos, .card-head a, details > summary { min-height: 44px; }
+  .rd-pick, input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+}

@@ -121,7 +121,7 @@ export function MarketCarouselScene({ slides, currency }: MarketCarouselProps) {
                   ? <img src={r.image} alt="" referrerPolicy="no-referrer" style={{ width: img, height: img, objectFit: "contain", borderRadius: 10, background: T.ink }} />
                   : <div style={{ width: img, height: img, borderRadius: 10, background: T.surface2, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 20, color: T.accentInk }}>#{k + 1}</div>}
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontFamily: MONO, fontSize: 11, color: T.accentInk, letterSpacing: "0.08em" }}>#{k + 1} · {(MARKET[r.market] ?? r.market).toUpperCase()}</div>
+                  <div style={{ fontFamily: MONO, fontSize: 12, color: T.accentInk, letterSpacing: "0.08em" }}>#{k + 1} · {(MARKET[r.market] ?? r.market).toUpperCase()}</div>
                   <div style={{ fontSize: mid ? 13.5 : 15, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 2 }}>{r.name}</div>
                   <div style={{ marginTop: 7, height: 5, borderRadius: 3, background: T.surface2, overflow: "hidden" }}><div style={{ width: `${((r.units ?? 0) / maxU) * p * 100}%`, height: "100%", background: `linear-gradient(90deg, ${T.accent}, ${T.accentInk})`, boxShadow: `0 0 10px ${T.accent}` }} /></div>
                 </div>
@@ -262,7 +262,7 @@ export function PrepCarouselScene({ slides, market }: PrepCarouselProps) {
                     <span style={{ width: 10, height: 10, borderRadius: 5, background: isNext ? col : "transparent" }} />
                   </span>
                   <span style={{ fontSize: 13, fontWeight: 700, color: isNext ? col : T.ink, textAlign: k === 0 ? "left" : k === s.steps.length - 1 ? "right" : "center", maxWidth: 130 }}>{x.label}</span>
-                  <span style={{ fontFamily: MONO, fontSize: 11, color: T.ink3, fontVariantNumeric: "tabular-nums" }}>{dm(x.date)} · {inDays(x.days)}</span>
+                  <span style={{ fontFamily: MONO, fontSize: 12, color: T.ink3, fontVariantNumeric: "tabular-nums" }}>{dm(x.date)} · {inDays(x.days)}</span>
                 </div>
               );
             })}
