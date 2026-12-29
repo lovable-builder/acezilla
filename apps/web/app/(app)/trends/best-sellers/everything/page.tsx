@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CHART_SOURCES, type ChartSource } from "@acezilla/connectors";
 import { cachedCharts } from "@/lib/cached";
 import { getWorkspaceContext } from "@/lib/workspace";
-import { CATEGORY_NAME, CREDITS_PER_RUN, SOURCE_NAME, SOURCE_NOTE, chartsConfigured, type ChartRow } from "@/lib/charts";
+import { CATEGORY_NAME, SOURCE_NAME, SOURCE_NOTE, chartsConfigured, creditsFor, type ChartRow } from "@/lib/charts";
 import { BestSellerTabs } from "@/components/trends/sellers";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { ago, int, money } from "@/lib/format";
@@ -55,12 +55,19 @@ export default async function Everything({ searchParams }: { searchParams: Promi
           <h1 className="page">Best sellers</h1>
           <p className="sub">What sells most in whole categories, whatever you track: AliExpress and Amazon in Poland and Germany, and Amazon US. Read every Monday and compared with the week before.</p>
         </div>
-        <form action={readChartsNow} className="inline-actions">
-          <input type="hidden" name="s" value={source} />
-          {chartsConfigured() && <PendingSubmit label="Read now" pending="Reading the lists…" className="btn btn-sm btn-ghost" hint={`about 3 minutes for all lists (~${CREDITS_PER_RUN} Firecrawl credits), keep the page open; pressing it again only redoes the lists that failed`} />}
-        </form>
       </header>
       <BestSellerTabs on="everything" />
+
+      {chartsConfigured() && (
+        <form action={readChartsNow} className="card az-search">
+          <input type="hidden" name="s" value={source} />
+          <div className="az-search-opts">
+            <span className="muted">Read now from:</span>
+            {CHART_SOURCES.map((s) => <label key={s} className="az-check"><input type="checkbox" name="src" value={s} defaultChecked={s === source} />{SOURCE_NAME[s]} <span className="muted tabnum">~{creditsFor(s)}</span></label>)}
+            <PendingSubmit label="Read now" pending="Reading the lists…" className="btn btn-sm" hint="the number next to each shop is its Firecrawl credits; up to 3 minutes, keep the page open; pressing it again only redoes the lists that failed" />
+          </div>
+        </form>
+      )}
 
       {sp.error && <p className="card cp-error">{sp.error}</p>}
       {sp.note && <div className="card az-callout"><span>{sp.note}</span></div>}

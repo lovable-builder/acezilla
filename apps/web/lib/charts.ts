@@ -39,6 +39,8 @@ export const CHART_LISTS: ChartRequest[] = [
   ...US.map(([category, arg]) => ({ source: "amazon_us_new" as const, category, arg })),
 ];
 export const CREDITS_PER_RUN = CHART_LISTS.length * 5;
+/** Firecrawl credits for one full read of one shop's lists. */
+export const creditsFor = (s: ChartSource) => CHART_LISTS.filter((r) => r.source === s).length * 5;
 
 export const chartsConfigured = () => !!process.env.FIRECRAWL_API_KEY;
 
@@ -48,15 +50,16 @@ const GAP_MS = 2500;
 /**
  * Reads every list that has no good read in the last `minHours` (so "Read now" again only redoes the ones that failed), three
  * at a time and paced under Firecrawl's per-minute limit. Stops early on a bad key or no credits.
+ * `only` limits the read to the shops ticked on the page (Monday's read does them all).
  */
-export async function runCharts(admin: SupabaseClient, minHours = 6 * 24): Promise<{ read: number; failed: number; skipped?: string }> {
+export async function runCharts(admin: SupabaseClient, minHours = 6 * 24, only?: ChartSource[]): Promise<{ read: number; failed: number; skipped?: string }> {
   const key = process.env.FIRECRAWL_API_KEY;
   if (!key) return { read: 0, failed: 0, skipped: "FIRECRAWL_API_KEY is not set" };
   const since = new Date(Date.now() - minHours * 3600000).toISOString();
   const { data: done } = await admin.from("market_chart").select("source,category").is("error", null).gte("read_at", since).limit(2000);
   const fresh = new Set((done ?? []).map((d) => `${d.source as string}|${d.category as string}`));
   const left = MONTHLY_CREDITS - (await creditsUsed(admin));
-  const todo = CHART_LISTS.filter((r) => !fresh.has(`${r.source}|${r.category}`)).slice(0, Math.max(0, Math.floor(left / 5)));
+  const todo = CHART_LISTS.filter((r) => (!only || only.includes(r.source)) && !fresh.has(`${r.source}|${r.category}`)).slice(0, Math.max(0, Math.floor(left / 5)));
   if (!todo.length && left < 5) return { read: 0, failed: 0, skipped: "this month's Firecrawl budget is used up" };
   if (!todo.length) return { read: 0, failed: 0, skipped: `every list was read in the last ${minHours}h` };
   let read = 0, failed = 0, next = 0, slot = Date.now();
