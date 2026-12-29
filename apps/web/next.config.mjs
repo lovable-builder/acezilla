@@ -12,5 +12,9 @@ export default {
       ],
     }];
   },
+  // Old links to /copy go straight to the first view before the page loads, so the page never opens blank.
+  async redirects() {
+    return [{ source: "/copy", destination: "/copy/listing", permanent: false }];
+  },
   transpilePackages: ["@acezilla/connectors", "@acezilla/llm", "@acezilla/models", "@acezilla/notify", "@acezilla/seo"],
 };
