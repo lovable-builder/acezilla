@@ -4,7 +4,7 @@ import { chartMoves, readChart, type ChartItem, type ChartMove, type ChartReques
 
 /**
  * Best sellers → Everything: what sells most in whole categories, whatever you track. Read weekly on the server through Firecrawl
- * (FIRECRAWL_API_KEY) into `market_chart`, shared by every workspace. About 5 Firecrawl credits per list, 51 lists a week.
+ * (FIRECRAWL_API_KEY) into `market_chart`, shared by every workspace. About 5 Firecrawl credits per list, 62 lists a week.
  */
 export const CATEGORY_NAME: Record<string, string> = {
   electronics: "Electronics", computers: "Computers & accessories", lighting: "Lighting & LED", home: "Home & kitchen", diy: "DIY & tools",
@@ -12,12 +12,13 @@ export const CATEGORY_NAME: Record<string, string> = {
   gaming: "Gaming", gadgets: "Gadgets",
 };
 export const SOURCE_NAME: Record<ChartSource, string> = {
-  aliexpress_pl: "AliExpress 🇵🇱", aliexpress_de: "AliExpress 🇩🇪", amazon_de: "Amazon.de", amazon_us_best: "Amazon US best sellers", amazon_us_new: "Amazon US new releases",
+  aliexpress_pl: "AliExpress 🇵🇱", amazon_pl: "Amazon.pl", aliexpress_de: "AliExpress 🇩🇪", amazon_de: "Amazon.de", amazon_us_best: "Amazon US best sellers", amazon_us_new: "Amazon US new releases",
 };
 /** What each list is ranked by, in plain words. */
 export const SOURCE_NOTE: Record<ChartSource, string> = {
   aliexpress_pl: "AliExpress Poland, sorted by pieces sold. Sold counts are AliExpress's own rounded figures.",
   aliexpress_de: "AliExpress Germany, sorted by pieces sold. Sold counts are AliExpress's own rounded figures.",
+  amazon_pl: "Amazon.pl searches for broad category words sorted by best sellers, with Amazon's own \"bought in the past month\" figure.",
   amazon_de: "Amazon.de categories sorted by popularity (Amazon's own order); sponsored places left out.",
   amazon_us_best: "Amazon US Best Sellers, top 30 per category, updated hourly by Amazon.",
   amazon_us_new: "Amazon US Hot New Releases: new products selling best right now, the earliest sign of what comes next.",
@@ -30,6 +31,7 @@ const ALI_DE: [string, string][] = [["electronics", "elektronik"], ["lighting", 
 
 export const CHART_LISTS: ChartRequest[] = [
   ...ALI_PL.map(([category, arg]) => ({ source: "aliexpress_pl" as const, category, arg })),
+  ...ALI_PL.map(([category, arg]) => ({ source: "amazon_pl" as const, category, arg })),
   ...ALI_DE.map(([category, arg]) => ({ source: "aliexpress_de" as const, category, arg })),
   ...DE_NODES.map(([category, arg]) => ({ source: "amazon_de" as const, category, arg })),
   ...US.map(([category, arg]) => ({ source: "amazon_us_best" as const, category, arg })),

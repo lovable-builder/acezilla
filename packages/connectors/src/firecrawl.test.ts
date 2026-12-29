@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FirecrawlError, alexandriaRead, chartCall, chartMoves, decodeEntities, parseChart, readChart, type ChartItem } from "./firecrawl";
+import { FirecrawlError, alexandriaRead, chartCall, chartMoves, decodeEntities, parseBought, parseChart, readChart, type ChartItem } from "./firecrawl";
 
 const res = (status: number, b: unknown) => ({ ok: status < 400, status, json: async () => b }) as Response;
 function router(handler: (body: any, i: number) => Response) {
@@ -72,4 +72,18 @@ test("moves: climbed, lost, new, sold gain and weeks on the list; first read mar
   assert.deepEqual(m.get("B"), { rankChange: -3, isNew: false, soldGain: null, weeks: 2 });
   assert.deepEqual(m.get("D"), { rankChange: null, isNew: true, soldGain: null, weeks: 1 });
   assert.equal(chartMoves(cur, null).get("D")!.isNew, false);
+});
+
+test("Amazon.pl: search sorted by best sellers, monthly 'bought' figure read, sponsored dropped", () => {
+  assert.deepEqual(chartCall({ source: "amazon_pl", category: "lighting", arg: "oświetlenie led" }), { provider: "amazon-marketplaces", capability: "products/search", options: { query: "oświetlenie led", marketplace: "amazon.pl", sort: "best_sellers" } });
+  const items = parseChart("amazon_pl", { organic_results: [
+    { position: 1, asin: "B000000AD1", title: "Ad lamp", sponsored: true, extracted_price: 10 },
+    { position: 2, asin: "B0GCJFZHVQ", title: "GOODEA Magnetyczne Lampki Nocne", sponsored: null, extracted_price: 35.99, price: "35,99 zł", rating: 4.6, reviews: 378, bought_last_month: "300+ kupionych w ciągu ostatniego miesiąca", link_clean: "https://www.amazon.pl/x/dp/B0GCJFZHVQ/", thumbnail: "https://m.media-amazon.com/images/I/51Qw.jpg" },
+  ] });
+  assert.deepEqual(items, [{ id: "B0GCJFZHVQ", title: "GOODEA Magnetyczne Lampki Nocne", rank: 1, url: "https://www.amazon.pl/x/dp/B0GCJFZHVQ/", image: "https://m.media-amazon.com/images/I/51Qw.jpg", price: 35.99, currency: "PLN", rating: 4.6, reviews: 378, sold: null, monthly: 300 }]);
+  assert.equal(parseBought("1 tys.+ kupionych w ciągu ostatniego miesiąca"), 1000);
+  assert.equal(parseBought("2K+ bought in past month"), 2000);
+  assert.equal(parseBought("1,5 tys.+ kupionych"), 1500);
+  assert.equal(parseBought(null), null);
+  assert.equal(parseBought("bestseller"), null);
 });

@@ -31,10 +31,10 @@ export default async function Everything({ searchParams }: { searchParams: Promi
   const words = fold(sp.q ?? "").split(/\s+/).filter((w) => w.length >= 2);
   const limit = Math.min(400, Math.max(50, Number(sp.n) || 50));
   // Research at home only makes sense when the list is in the home language.
-  const homeLang = current.country === "DE" ? source === "amazon_de" || source === "aliexpress_de" : source === "aliexpress_pl";
+  const homeLang = current.country === "DE" ? source === "amazon_de" || source === "aliexpress_de" : source === "aliexpress_pl" || source === "amazon_pl";
 
   const filtered = view.rows.filter((r) => (!cat || r.categories.includes(cat)) && (!words.length || words.every((w) => fold(r.title).includes(w))));
-  const volume = (r: ChartRow) => r.sold ?? r.reviews ?? 0;
+  const volume = (r: ChartRow) => r.sold ?? r.monthly ?? r.reviews ?? 0;
   const key: Record<string, (a: ChartRow, b: ChartRow) => number> = {
     top: (a, b) => a.rank - b.rank || volume(b) - volume(a),
     new: (a, b) => Number(b.move.isNew) - Number(a.move.isNew) || a.rank - b.rank,
@@ -52,7 +52,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
       <header className="az-pagehead">
         <div>
           <h1 className="page">Best sellers</h1>
-          <p className="sub">What sells most in whole categories, whatever you track: AliExpress in Poland and Germany, Amazon.de and Amazon US. Read every Monday and compared with the week before.</p>
+          <p className="sub">What sells most in whole categories, whatever you track: AliExpress and Amazon in Poland and Germany, and Amazon US. Read every Monday and compared with the week before.</p>
         </div>
         <form action={readChartsNow} className="inline-actions">
           <input type="hidden" name="s" value={source} />
@@ -126,6 +126,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
                 <div className="seller-num">
                   {ALI(r.source)
                     ? (r.sold !== null ? <><b className="tabnum">{int(r.sold)}+</b><small className="muted">sold{r.move.soldGain ? ` · +${int(r.move.soldGain)} this week` : ""}</small></> : <small className="muted">no sales figure</small>)
+                    : r.monthly ? <><b className="tabnum">{int(r.monthly)}+</b><small className="muted">bought last month{r.reviews !== null ? ` · ${int(r.reviews)} reviews` : ""}</small></>
                     : (r.reviews !== null ? <><b className="tabnum">{int(r.reviews)}</b><small className="muted">reviews</small></> : <small className="muted">no reviews yet</small>)}
                 </div>
                 <div className="seller-num">{r.price !== null ? <b className="tabnum">{money(r.price, r.currency ?? current.currency)}</b> : null}</div>
