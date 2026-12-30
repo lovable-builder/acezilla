@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateMargin, fallbackKey, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, rankOpportunities, type OppCandidate } from "./opportunities";
+import { estimateMargin, fallbackKey, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, parsePriceResponse, pricePair, rankOpportunities, type OppCandidate, type PriceGroup } from "./opportunities";
 
 const sig = (source: OppCandidate["signal"]["source"], strength: number, place = "x") => ({ source, strength, place, detail: "d" });
+const px = (buy: number, sell: number, keyword = "k") => ({ price: { keyword, product: "p", buy, sell, buyN: 3, sellN: 3, examples: { buy: [], sell: [] } } });
 const keyOf = (map: Record<string, string>) => (p: string) => ({ key: map[p] ?? fallbackKey(p), name: map[p] ?? p });
 
 test("fallbackKey ignores case, accents, punctuation and word order", () => {
@@ -23,7 +24,7 @@ test("the same product from several shops becomes one card with all its places",
   const map = { "ceiling fan with light": "ceiling fan with light", "wentylator sufitowy z lampą": "ceiling fan with light", "Deckenventilator LED": "ceiling fan with light" };
   const out = rankOpportunities([
     { phrase: "ceiling fan with light", signal: sig("abroad", 0.8, "🇺🇸 US") },
-    { phrase: "wentylator sufitowy z lampą", signal: sig("research", 0.5, "Allegro"), offers: 300, buy: 60, sell: 250 },
+    { phrase: "wentylator sufitowy z lampą", signal: sig("research", 0.5, "Allegro"), offers: 300, ...px(60, 250) },
     { phrase: "Deckenventilator LED", signal: sig("everything", 0.6, "Amazon.de") },
     { phrase: "rgb strip", signal: sig("radar", 0.9) },
   ], keyOf(map));
@@ -39,7 +40,7 @@ test("the same product from several shops becomes one card with all its places",
 
 test("more sources add less each, and the score stays within 0-100", () => {
   const one = rankOpportunities([{ phrase: "a", signal: sig("abroad", 1) }], keyOf({}))[0]!;
-  const all = rankOpportunities((["abroad", "radar", "sellers", "research", "everything"] as const).map((s) => ({ phrase: "a", signal: sig(s, 1), offers: 10, ads: 5, fit: true, buy: 1, sell: 100 })), keyOf({}))[0]!;
+  const all = rankOpportunities((["abroad", "radar", "sellers", "research", "everything"] as const).map((s) => ({ phrase: "a", signal: sig(s, 1), offers: 10, ads: 5, fit: true, ...px(1, 100) })), keyOf({}))[0]!;
   assert.equal(one.score, 45);
   assert.ok(all.score > one.score && all.score <= 100);
 });
@@ -47,7 +48,7 @@ test("more sources add less each, and the score stays within 0-100", () => {
 test("crowded markets and thin margins lower the score", () => {
   const base = { phrase: "a", signal: sig("radar", 1) };
   const free = rankOpportunities([base], keyOf({}))[0]!.score;
-  const crowded = rankOpportunities([{ ...base, offers: 50000, buy: 95, sell: 123 }], keyOf({}))[0]!.score;
+  const crowded = rankOpportunities([{ ...base, offers: 50000, ...px(95, 123) }], keyOf({}))[0]!.score;
   assert.equal(crowded, free - 14);
 });
 
@@ -102,4 +103,27 @@ test("the brief only keeps products it was given and flags invented numbers", ()
   const bad = parseBriefResponse({ headline: "h", moves: [{ key: "fan", title: "t", why: "Sold 9999 pieces", step: "stock", figures: [] }] }, keys, [300])!;
   assert.deepEqual(bad.unverified, ["9999"]);
   assert.equal(parseBriefResponse({ headline: "h", moves: [{ key: "zzz", title: "t", why: "w", step: "stock", figures: [] }] }, keys, []), null);
+});
+
+test("margin comes from one like-for-like pair, never a buy price from one search and a sell price from another", () => {
+  const out = rankOpportunities([
+    { phrase: "a", signal: sig("radar", 1), price: { keyword: "a", product: "p", buy: 50, sell: null, buyN: 4, sellN: 1, examples: { buy: [], sell: [] } } },
+    { phrase: "b", signal: sig("research", 1), price: { keyword: "b", product: "p", buy: null, sell: 400, buyN: 0, sellN: 5, examples: { buy: [], sell: [] } } },
+  ], () => ({ key: "x", name: "x" }))[0]!;
+  assert.equal(out.margin, null);
+  const two = rankOpportunities([{ phrase: "a", signal: sig("radar", 1), ...px(200, 330, "a") }, { phrase: "b", signal: sig("radar", 1), price: { keyword: "b", product: "p", buy: 20, sell: 400, buyN: 6, sellN: 6, examples: { buy: [], sell: [] } } }], () => ({ key: "x", name: "x" }))[0]!;
+  assert.equal(two.margin!.keyword, "b");
+});
+
+test("price picks keep only valid offers and need two on each side", () => {
+  const g: PriceGroup = { keyword: "podświetlenie ambilight tv",
+    buy: [{ name: "RGB neon strip", price: 66, sold: 2481 }, { name: "HDMI ambilight kit 55\"", price: 180, sold: 40 }, { name: "HDMI sync box ambient light", price: 210, sold: 12 }],
+    sell: [{ name: "Ambilight TV 55 HDMI", price: 270 }, { name: "Podświetlenie HDMI do TV", price: 299 }, { name: "Taśma LED USB", price: 39 }] };
+  const picks = parsePriceResponse({ keywords: [{ k: 0, product: "hdmi ambilight kit", buy: [1, 2, 2, 9], sell: [0, 1] }, { k: 5, product: "x", buy: [], sell: [] }] }, [g])!;
+  assert.deepEqual(picks[0]!.buy, [1, 2]);
+  const p = pricePair(g, picks[0]!);
+  assert.equal(p.buy, 195);
+  assert.equal(p.sell, 284.5);
+  assert.equal(pricePair(g, { product: "x", buy: [0], sell: [0, 1] }).buy, null);
+  assert.equal(parsePriceResponse({ nope: 1 }, [g]), null);
 });

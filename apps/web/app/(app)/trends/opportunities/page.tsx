@@ -4,7 +4,7 @@ import { NEXT_STEP_LABEL, OPP_SOURCES, OPP_SOURCE_LABEL, type NextStep, type Opp
 import { ViewSwitch } from "@/components/app/view-switch";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { cachedOpportunities } from "@/lib/cached";
-import { latestBrief, matchProducts, type OppView } from "@/lib/opportunities";
+import { latestBrief, matchPrices, matchProducts, type OppView } from "@/lib/opportunities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago, int } from "@/lib/format";
@@ -43,6 +43,7 @@ function Feedback({ it, v }: { it: Item; v: View }) {
 }
 
 function Row({ it, v, currency }: { it: Item; v: View; currency: string }) {
+  const sellName = currency === "EUR" ? "Amazon" : "Allegro";
   return (
     <article className="rd-row op-row" id={anchor(it.key)}>
       <div className="rd-main">
@@ -63,8 +64,18 @@ function Row({ it, v, currency }: { it: Item; v: View; currency: string }) {
         </details>
       </div>
       <div className="rd-chart op-room">
-        {it.margin ? <><b className={`tabnum ${it.margin.pct >= 0.25 ? "pos" : it.margin.pct < 0.1 ? "neg" : ""}`}>~{pctText(it.margin.pct)} margin</b><small className="muted tabnum">buy {int(it.margin.buy)} · sell {int(it.margin.sell)} {currency}</small><small className="muted">est. after VAT and fee, before shipping</small></>
-          : <small className="muted">Margin: research it to see buy and sell prices</small>}
+        {it.margin ? <>
+          <b className={`tabnum ${it.margin.pct >= 0.25 ? "pos" : it.margin.pct < 0.1 ? "neg" : ""}`}>~{pctText(it.margin.pct)} margin</b>
+          <small className="muted tabnum">buy {int(it.margin.buy)} · sell {int(it.margin.sell)} {currency}</small>
+          <details className="ab-edit">
+            <summary>Which offers</summary>
+            <small className="muted">Same product on both sides{it.margin.product ? ` (${it.margin.product})` : ""}, from “{it.margin.keyword}”: median of {it.margin.buyN} AliExpress and {it.margin.sellN} {sellName} offers. After VAT and ~11% fee, before shipping.</small>
+            {(["buy", "sell"] as const).map((side) => (it.margin!.examples?.[side] ?? []).map((e, i) => (
+              <small key={`${side}${i}`} className="muted tabnum">{side === "buy" ? "AliExpress" : sellName}: {e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.name.slice(0, 50)}</a> : e.name.slice(0, 50)} · {int(e.price)} {currency}{e.sold ? ` · ${int(e.sold)} sold` : ""}</small>
+            )))}
+          </details>
+        </>
+          : <small className="muted">Margin: no like-for-like prices yet (research it; the AI then matches the same product on AliExpress and {sellName})</small>}
         {it.offers !== null && <small className="muted tabnum">{int(it.offers)} offers at home</small>}
         {it.ads !== null && <small className="muted tabnum">{int(it.ads)} ads found</small>}
       </div>
@@ -84,7 +95,8 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
   if (!current) return null;
   const [o, brief] = await Promise.all([cachedOpportunities(current.id), latestBrief(createAdminClient(), current.id)]);
   // Names not grouped yet are matched after the page is sent (two AI calls at most), so the next visit shows them joined.
-  if (o.unmatched > 0) after(async () => { try { await matchProducts(createAdminClient(), current.id, 2); } catch { /* next visit tries again */ } });
+  // Same for like-for-like prices of newly researched keywords (one AI call per 3 keywords, only when a list was read again).
+  after(async () => { try { const admin = createAdminClient(); if (o.unmatched > 0) await matchProducts(admin, current.id, 2); await matchPrices(admin, current.id, 2); } catch { /* next visit tries again */ } });
 
   const view: View = (["all", "new", "tried", "learned"] as const).includes(sp.v as View) ? (sp.v as View) : "all";
   const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
@@ -205,7 +217,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
             : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
         </>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin uses the cheaper AliExpress prices against the median selling price at home, after VAT and a ~11% marketplace fee, before shipping: a rough guide. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
+      <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin compares the same product on both sides: for a researched keyword the AI picks the AliExpress offers and the home offers that really are that product (no accessories, parts, multipacks or look-alikes) and takes the median of each, after VAT and a ~11% marketplace fee, before shipping. With fewer than 2 matching offers on a side, no margin is shown. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
     </>
   );
 }

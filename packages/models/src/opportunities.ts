@@ -23,13 +23,12 @@ export interface OppSignal {
 export interface OppCandidate {
   phrase: string;
   signal: OppSignal;
-  /** Price to buy it (AliExpress), in the workspace currency. */ buy?: number | null;
-  /** Price it sells for at home (Allegro / Amazon), in the workspace currency. */ sell?: number | null;
+  /** Like-for-like prices for this keyword (the same product on AliExpress and at home), when the AI matched them. */ price?: (PricePair & { keyword: string }) | null;
   /** Offers on the home marketplace. */ offers?: number | null;
   /** Ads found for it (Meta, TikTok, Google, Bing). */ ads?: number | null;
   /** Matches one of your niches. */ fit?: boolean;
 }
-export interface Margin { buy: number; sell: number; profit: number; pct: number }
+export interface Margin { buy: number; sell: number; profit: number; pct: number; keyword?: string; product?: string; buyN?: number; sellN?: number; examples?: PricePair["examples"] }
 export interface Opportunity {
   key: string; name: string; phrases: string[]; places: string[];
   signals: OppSignal[];
@@ -112,10 +111,14 @@ export function rankOpportunities(
       .sort((a, b) => b.v - a.v);
     const STEPS = [45, 20, 12, 6];
     const parts: Opportunity["parts"] = contrib.slice(0, 4).map((x, i) => ({ label: OPP_SOURCE_LABEL[x.s.source], points: r0(x.v * STEPS[i]!) }));
-    const pick = (f: (c: OppCandidate) => number | null | undefined) => median(g.c.map(f).filter((v): v is number => typeof v === "number" && v > 0));
     const offers = (() => { const l = g.c.map((c) => c.offers).filter((v): v is number => typeof v === "number"); return l.length ? Math.max(...l) : null; })();
     const ads = (() => { const l = g.c.map((c) => c.ads).filter((v): v is number => typeof v === "number"); return l.length ? Math.max(...l) : null; })();
-    const margin = estimateMargin(pick((c) => c.buy), pick((c) => c.sell), opts.vat);
+    // Margin only from one keyword where both prices are the same product (never a buy price from one search and a sell
+    // price from another); the pair backed by the most matching offers wins.
+    const pair = g.c.map((c) => c.price).filter((p): p is PricePair & { keyword: string } => !!p && !!p.buy && !!p.sell)
+      .sort((a, b) => b.buyN + b.sellN - (a.buyN + a.sellN))[0];
+    const m = pair ? estimateMargin(pair.buy, pair.sell, opts.vat) : null;
+    const margin = m && pair ? { ...m, keyword: pair.keyword, product: pair.product, buyN: pair.buyN, sellN: pair.sellN, examples: pair.examples } : null;
     const fit = g.c.some((c) => c.fit);
     if (offers !== null) { if (offers < 500) parts.push({ label: "Few offers at home", points: 8 }); else if (offers < 3000) parts.push({ label: "Some room at home", points: 4 }); else if (offers > 30000) parts.push({ label: "Crowded at home", points: -6 }); }
     if (ads !== null) { if (ads > 500) parts.push({ label: "Heavily advertised", points: -4 }); else if (ads > 0) parts.push({ label: "Others advertise it (proven demand)", points: 4 }); }
@@ -175,6 +178,72 @@ export function parseMatchResponse(raw: unknown, phrases: string[] | number): { 
   const ok = out.filter(Boolean).length;
   if (ok < Math.ceil(count * 0.5)) return null;
   return Array.from(out, (o) => o ?? { key: "", name: "" });
+}
+
+// ---------------- AI: like-for-like prices for the margin ----------------
+// A keyword search returns mixed products on both sides (AliExpress "ambilight tv" = plain LED strips; Allegro "wentylator
+// sufitowy" = 50 zł bathroom fans next to 490 zł ceiling fans), so medians of the two lists compare different things. The AI
+// picks the offers on each side that are the product a shopper searching the keyword wants; prices come only from those.
+
+export interface PriceOffer { name: string; price: number; sold?: number | null; url?: string | null }
+export interface PriceGroup { keyword: string; buy: PriceOffer[]; sell: PriceOffer[] }
+export interface PricePick { product: string; buy: number[]; sell: number[] }
+export interface PricePair {
+  product: string; buy: number | null; sell: number | null; buyN: number; sellN: number;
+  examples: { buy: PriceOffer[]; sell: PriceOffer[] };
+}
+
+export const PRICE_SYSTEM = `You compare product offers from a supplier (AliExpress) and from the home marketplace (Allegro or Amazon) so a seller can estimate the margin on one product.
+
+${DATA_RULES}
+- For each keyword, "product": in 2 to 6 English words, the exact product a shopper searching that keyword at home wants (e.g. "ceiling fan with led light", "hdmi ambilight tv backlight kit", "silicone smartwatch strap").
+- "buy": indices of the supplier offers that ARE that product. "sell": indices of the home offers that ARE that product.
+- Pick only offers a buyer would accept as the same thing: same product type, similar size and features, one piece (or the same pack size on both sides). Leave out accessories, spare parts, remotes, cases, different products that only share a word (a plain LED strip is not an HDMI ambilight kit; a bathroom extractor fan is not a ceiling fan; a headlamp is not a desk lamp), multipacks and bundles.
+- Up to 8 indices per side. If a side has no offer that is truly the product, return an empty list for it: never fill it with near misses.
+- Return one entry per keyword with its index "k".
+
+Respond with JSON only.`;
+export const PRICE_SCHEMA = {
+  type: "object", properties: {
+    keywords: { type: "array", items: { type: "object", properties: {
+      k: { type: "integer" }, product: { type: "string" }, buy: { type: "array", items: { type: "integer" } }, sell: { type: "array", items: { type: "integer" } },
+    }, required: ["k", "product", "buy", "sell"] } },
+  }, required: ["keywords"],
+} as const;
+const offerLine = (o: PriceOffer, i: number) => ({ i, name: cleanLine(o.name, 110), price: Math.round(o.price * 100) / 100 });
+export const buildPricePrompt = (groups: PriceGroup[]) =>
+  dataBlock("keywords", groups.map((g, k) => ({ k, keyword: cleanLine(g.keyword, 80), supplier_offers: g.buy.map(offerLine), home_offers: g.sell.map(offerLine) })));
+
+/** Checks the AI's picks: valid, unique indices only. Null (fail closed) when the answer does not fit the question. */
+export function parsePriceResponse(raw: unknown, groups: PriceGroup[]): (PricePick | null)[] | null {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { keywords?: unknown }).keywords)) return null;
+  const out: (PricePick | null)[] = groups.map(() => null);
+  const idx = (v: unknown, max: number) => Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < max))].slice(0, 8) : [];
+  for (const it of (raw as { keywords: unknown[] }).keywords) {
+    if (!it || typeof it !== "object") continue;
+    const { k, product, buy, sell } = it as Record<string, unknown>;
+    if (typeof k !== "number" || !Number.isInteger(k) || k < 0 || k >= groups.length || typeof product !== "string") continue;
+    const g = groups[k]!;
+    out[k] = { product: cleanLine(product, 60), buy: idx(buy, g.buy.length), sell: idx(sell, g.sell.length) };
+  }
+  if (!out.some(Boolean)) return null;
+  return out;
+}
+
+/**
+ * Buy and sell price from the picked offers: the median of each side. A side needs 2+ matching offers, or its price stays
+ * unknown (and no margin is shown) rather than resting on one listing.
+ */
+export function pricePair(g: PriceGroup, pick: PricePick): PricePair {
+  const by = (l: PriceOffer[], ids: number[]) => ids.map((i) => l[i]!).filter((o) => o && o.price > 0);
+  const b = by(g.buy, pick.buy), s = by(g.sell, pick.sell);
+  const top = (l: PriceOffer[]) => [...l].sort((x, y) => (y.sold ?? 0) - (x.sold ?? 0)).slice(0, 3).map((o) => ({ name: o.name.slice(0, 90), price: o.price, sold: o.sold ?? null, url: o.url ?? null }));
+  return {
+    product: pick.product,
+    buy: b.length >= 2 ? r2(median(b.map((o) => o.price))!) : null,
+    sell: s.length >= 2 ? r2(median(s.map((o) => o.price))!) : null,
+    buyN: b.length, sellN: s.length, examples: { buy: top(b), sell: top(s) },
+  };
 }
 
 // ---------------- AI: the weekly brief ----------------

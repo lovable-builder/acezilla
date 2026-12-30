@@ -3,9 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChartSource } from "@acezilla/connectors";
 import type { JsonSchema } from "@acezilla/llm";
 import {
-  BRIEF_SCHEMA, BRIEF_SYSTEM, MATCH_SCHEMA, MATCH_SYSTEM, buildBriefPrompt, buildMatchPrompt, collectNumbers, demandStats, fallbackKey, learnedWeights,
+  BRIEF_SCHEMA, BRIEF_SYSTEM, MATCH_SCHEMA, MATCH_SYSTEM, PRICE_SCHEMA, PRICE_SYSTEM, buildBriefPrompt, buildMatchPrompt, buildPricePrompt, parsePriceResponse, pricePair, collectNumbers, demandStats, fallbackKey, learnedWeights,
   marketOf, oppHitRate, parseBriefResponse, parseMatchResponse, rankOpportunities,
-  type Feedback, type FeedbackStatus, type Market, type OppCandidate, type Opportunity, type OpportunityBrief,
+  type Feedback, type FeedbackStatus, type Market, type OppCandidate, type Opportunity, type OpportunityBrief, type PriceGroup, type PriceOffer, type PricePair,
 } from "@acezilla/models";
 import { loadAbroad, GEO_NAME } from "@/lib/abroad";
 import { loadBestSellers, marketName } from "@/lib/best-sellers";
@@ -27,8 +27,8 @@ const norm = (p: string) => p.toLowerCase().replace(/\s+/g, " ").trim().slice(0,
 /** The lists that matter for a market: its own AliExpress and Amazon, plus the US lists that lead it. */
 const CHARTS: Record<string, ChartSource[]> = { PL: ["aliexpress_pl", "amazon_pl", "amazon_us_best", "amazon_us_new"], DE: ["aliexpress_de", "amazon_de", "amazon_us_best", "amazon_us_new"] };
 
-type Snap = { keyword: string; marketplace: string; offer_total: number | null; median_price: number | null; offers: { price?: number | null }[] | null; scanned_at: string };
-const quarter = (l: number[]) => { if (!l.length) return null; const s = [...l].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 4)]!; };
+type SnapOffer = { name?: string | null; title?: string | null; price?: number | string | null; sold?: number | null; url?: string | null };
+type Snap = { keyword: string; marketplace: string; offer_total: number | null; median_price: number | null; offers: SnapOffer[] | null; scanned_at: string };
 
 export interface OppData { candidates: OppCandidate[]; market: Market; currency: string }
 
@@ -39,7 +39,7 @@ export async function collectCandidates(db: SupabaseClient, ws: string): Promise
   const currency = (w?.currency as string | undefined) ?? market.currency;
   const sellAt = market.code === "PL" ? "allegro" : "amazon";
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
-  const [abroad, { data: radar }, { data: checks }, { data: snaps }, sellers, { data: cats }, charts] = await Promise.all([
+  const [abroad, { data: radar }, { data: checks }, { data: snaps }, sellers, { data: cats }, charts, { data: pairs }] = await Promise.all([
     loadAbroad(db, ws),
     db.from("radar_term").select("term,en,level,best_growth,breakout,days_seen,fits").eq("workspace_id", ws).eq("product", true).neq("status", "ignored")
       .in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", since.slice(0, 10)).order("rank", { ascending: false }).limit(60),
@@ -48,7 +48,13 @@ export async function collectCandidates(db: SupabaseClient, ws: string): Promise
     loadBestSellers(db, ws, 30),
     db.from("categories").select("name,keywords").eq("workspace_id", ws),
     Promise.all((CHARTS[market.code] ?? CHARTS.PL!).map(async (s) => [s, await loadCharts(db, s)] as const)),
+    db.from("price_pair").select("keyword,product,buy,sell,buy_n,sell_n,examples").eq("workspace_id", ws),
   ]);
+  // Like-for-like prices per keyword (AI-matched offers on AliExpress and at home); see matchPrices.
+  const priceOf = new Map((pairs ?? []).map((p) => [norm(String(p.keyword)), {
+    keyword: String(p.keyword), product: String(p.product ?? ""), buy: p.buy === null ? null : Number(p.buy), sell: p.sell === null ? null : Number(p.sell),
+    buyN: Number(p.buy_n ?? 0), sellN: Number(p.sell_n ?? 0), examples: (p.examples ?? { buy: [], sell: [] }) as PricePair["examples"],
+  }]));
 
   // Your niches, for "fits your niches".
   const nicheWords = new Set<string>();
@@ -56,19 +62,18 @@ export async function collectCandidates(db: SupabaseClient, ws: string): Promise
   const fits = (p: string) => p.toLowerCase().split(/\s+/).some((wd) => wd.length > 3 && nicheWords.has(wd));
 
   // The market around each researched keyword: newest reading per marketplace.
-  const room = new Map<string, { offers: number | null; sell: number | null; buy: number | null; ads: number }>();
+  const room = new Map<string, { offers: number | null; sell: number | null; ads: number }>();
   const seen = new Set<string>();
   for (const s of (snaps ?? []) as Snap[]) {
     const k = norm(s.keyword); const id = `${k}|${s.marketplace}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const r = room.get(k) ?? { offers: null, sell: null, buy: null, ads: 0 };
+    const r = room.get(k) ?? { offers: null, sell: null, ads: 0 };
     if (s.marketplace === sellAt) { r.offers = s.offer_total; r.sell = s.median_price; }
-    if (s.marketplace === "aliexpress") r.buy = quarter((s.offers ?? []).map((o) => Number(o.price)).filter((v) => v > 0)) ?? s.median_price;
     if (ADS.has(s.marketplace)) r.ads += Number(s.offer_total ?? 0);
     room.set(k, r);
   }
-  const ctx = (phrase: string) => { const r = room.get(norm(phrase)); return r ? { offers: r.offers, sell: r.sell, buy: r.buy, ads: r.ads || null } : {}; };
+  const ctx = (phrase: string) => { const r = room.get(norm(phrase)); return { ...(r ? { offers: r.offers, ads: r.ads || null } : {}), price: priceOf.get(norm(phrase)) ?? null }; };
 
   const out: OppCandidate[] = [];
   // 1. Rising abroad, quiet at home.
@@ -125,9 +130,8 @@ export async function collectCandidates(db: SupabaseClient, ws: string): Promise
     const isNewList = src === "amazon_us_new";
     const hot = view.rows.map((r) => ({ r, heat: (r.move.isNew && view.previousRead ? 0.6 : 0) + Math.max(0, r.move.rankChange ?? 0) / 40 + (isNewList ? 0.35 : 0) + (r.rank <= 3 ? 0.2 : 0) + Math.min(0.3, (r.move.soldGain ?? 0) / 3000) }))
       .filter((x) => x.heat >= 0.35).sort((a, b) => b.heat - a.heat).slice(0, 12);
-    const local = src === "aliexpress_pl" || src === "aliexpress_de";
     for (const { r, heat } of hot) {
-      out.push({ phrase: r.title, buy: local && r.currency === currency ? r.price : null, signal: {
+      out.push({ phrase: r.title, signal: {
         source: "everything", strength: clamp(heat), place: SOURCE_NAME[src], href: `/trends/best-sellers/everything?s=${src}`,
         detail: `#${r.rank} on ${SOURCE_NAME[src]}${r.move.isNew && view.previousRead ? " (new this week)" : r.move.rankChange ? ` (up ${r.move.rankChange} places)` : ""}${r.price ? `, ${r.price} ${r.currency ?? ""}`.trimEnd() : ""}.`,
       } });
@@ -192,6 +196,66 @@ export async function matchProducts(admin: SupabaseClient, ws: string, maxCalls 
     } catch (e) { console.warn("[opportunities] match failed:", e instanceof Error ? e.message : e); break; }
   }
   return { matched, calls, left: Math.max(0, todo.length - matched) };
+}
+
+const offerOf = (o: SnapOffer): PriceOffer | null => {
+  const price = Number(o.price), name = String(o.name ?? o.title ?? "").trim();
+  return price > 0 && name ? { name, price, sold: typeof o.sold === "number" ? o.sold : null, url: o.url ?? null } : null;
+};
+
+/**
+ * Like-for-like prices for the margin. For each researched keyword with both an AliExpress and a home reading (Allegro in
+ * Poland, Amazon in Germany), the AI picks the offers on each side that are the product a shopper searching it wants; buy
+ * and sell are the medians of those. 3 keywords per call, cached per keyword until either list is read again.
+ */
+export async function matchPrices(admin: SupabaseClient, ws: string, maxCalls = 4): Promise<{ priced: number; calls: number; left: number }> {
+  const { data: w } = await admin.from("workspace").select("country").eq("id", ws).maybeSingle();
+  const market = marketOf(w?.country as string | undefined);
+  const sellAt = market.code === "PL" ? "allegro" : "amazon";
+  const since = new Date(Date.now() - 60 * 86400000).toISOString();
+  const [{ data: snaps }, { data: done }] = await Promise.all([
+    admin.from("market_snapshot").select("keyword,marketplace,offers,scanned_at").eq("workspace_id", ws).is("competitor", null)
+      .in("marketplace", ["aliexpress", sellAt]).gte("scanned_at", since).order("scanned_at", { ascending: false }).limit(600),
+    admin.from("price_pair").select("keyword,snap").eq("workspace_id", ws),
+  ]);
+  const latest = new Map<string, { keyword: string; ali?: Snap; home?: Snap }>();
+  for (const s of (snaps ?? []) as Snap[]) {
+    const k = norm(s.keyword); const e = latest.get(k) ?? { keyword: s.keyword };
+    if (s.marketplace === "aliexpress" && !e.ali) e.ali = s;
+    if (s.marketplace === sellAt && !e.home) e.home = s;
+    latest.set(k, e);
+  }
+  const have = new Map((done ?? []).map((d) => [norm(String(d.keyword)), String(d.snap)]));
+  const todo: (PriceGroup & { snap: string })[] = [];
+  for (const e of latest.values()) {
+    if (!e.ali || !e.home) continue;
+    const snap = `${e.ali.scanned_at}|${e.home.scanned_at}`;
+    if (have.get(norm(e.keyword)) === snap) continue;
+    const buy = (e.ali.offers ?? []).map(offerOf).filter((o): o is PriceOffer => !!o).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 20);
+    const sell = (e.home.offers ?? []).map(offerOf).filter((o): o is PriceOffer => !!o).slice(0, 20);
+    if (buy.length && sell.length) todo.push({ keyword: e.keyword, buy, sell, snap });
+  }
+  let priced = 0, calls = 0;
+  for (let i = 0; i < todo.length && calls < maxCalls; i += 3) {
+    const batch = todo.slice(i, i + 3);
+    if (!(await takeAiQuota(ws, "match"))) break;
+    calls++;
+    try {
+      const picks = await getLlm(market).generateJson({
+        system: PRICE_SYSTEM, user: buildPricePrompt(batch), schema: PRICE_SCHEMA as unknown as JsonSchema, maxOutputTokens: 1500, temperature: 0,
+        validate: (raw) => parsePriceResponse(raw, batch),
+      });
+      // A keyword the AI could not answer is stored empty (no margin shown) until its lists are read again.
+      const rows = batch.map((g, n) => {
+        const p = picks[n] ? pricePair(g, picks[n]!) : null;
+        return { workspace_id: ws, keyword: g.keyword, snap: g.snap, product: p?.product ?? null, buy: p?.buy ?? null, sell: p?.sell ?? null,
+          buy_n: p?.buyN ?? 0, sell_n: p?.sellN ?? 0, examples: p?.examples ?? { buy: [], sell: [] }, created_at: new Date().toISOString() };
+      });
+      await admin.from("price_pair").upsert(rows, { onConflict: "workspace_id,keyword" });
+      priced += rows.length;
+    } catch (e) { console.warn("[opportunities] price match failed:", e instanceof Error ? e.message : e); break; }
+  }
+  return { priced, calls, left: Math.max(0, todo.length - priced) };
 }
 
 /** Monday of this week (UTC), the brief's week. */

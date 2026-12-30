@@ -5,7 +5,7 @@ import { OPP_SOURCES } from "@acezilla/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 import { AI_LIMITS, friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
-import { generateBrief, matchProducts } from "@/lib/opportunities";
+import { generateBrief, matchPrices, matchProducts } from "@/lib/opportunities";
 
 const rethrow = (e: unknown) => { if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e; };
 function back(q: Record<string, string>, hash = ""): never { return redirect(`/trends/opportunities?${new URLSearchParams(q)}${hash}`); }
@@ -42,6 +42,7 @@ export async function refreshBrief() {
     const admin = createAdminClient();
     if (!(await takeAiQuota(workspace.id, "opportunities"))) back({ error: `You have written today's ${AI_LIMITS.opportunities} briefs for this workspace. It resets tomorrow.` });
     const m = await matchProducts(admin, workspace.id, 3);
+    await matchPrices(admin, workspace.id, 3);
     try { const b = await generateBrief(admin, workspace.id); note = `New brief: ${b.moves.length} moves.${m.matched ? ` ${m.matched} names matched to products.` : ""}`; }
     catch (e) { rethrow(e); back({ error: e instanceof Error && !("kind" in e) ? e.message : friendlyAiError(e) }); }
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not write the brief" }); }
@@ -55,8 +56,10 @@ export async function matchNow() {
   let note = "";
   try {
     const { workspace } = await requireWriter();
-    const m = await matchProducts(createAdminClient(), workspace.id, 6);
-    note = m.calls === 0 ? "The AI could not be reached or today's limit is used. Try again later." : `Matched ${m.matched} names to products${m.left ? `, ${m.left} left (press again)` : ""}.`;
+    const admin = createAdminClient();
+    const m = await matchProducts(admin, workspace.id, 6);
+    const pr = await matchPrices(admin, workspace.id, 4);
+    note = m.calls + pr.calls === 0 ? "Nothing new to match, or the AI could not be reached / today's limit is used." : `Matched ${m.matched} names to products and checked prices for ${pr.priced} keywords${m.left || pr.left ? ` (${m.left + pr.left} left, press again)` : ""}.`;
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not match" }); }
   revalidatePath("/trends/opportunities");
   back({ note });
