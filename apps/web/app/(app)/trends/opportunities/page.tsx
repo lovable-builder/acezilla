@@ -260,7 +260,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
               <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 15 seconds per 40 names" />
             </form>
           )}
-          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing[it.key]} />)}</section>
+          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing?.[it.key]} />)}</section>
             : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
         </>
       )}
