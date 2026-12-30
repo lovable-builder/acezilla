@@ -190,6 +190,7 @@ ${DATA_RULES}
 - Pick up to 5 products from <data name="products">, each by its "key" exactly as given. Prefer products backed by several sources, with room at home and a healthy margin; avoid ones the owner already tried.
 - "title": the move in at most 10 words, e.g. "Order LED ceiling fans before spring".
 - "why": two short sentences in plain words, quoting the numbers from the data that prove it (growth, offers, sales, margin, arrival). Never invent numbers.
+- Read numbers exactly: they are written without thousands separators (61501 means sixty-one thousand five hundred and one). offersAtHome above 10000 means a crowded market; under 1000 means room. marginPct under 15 is a thin margin, never call it healthy; 30 or more is good. Do not pick a product only for its margin when its market is crowded.
 - "step": the next step: "stock" (order it now), "research" (scan it first), "copy" (write the listing), "prepare_ads" (it is arriving or selling, prepare ads), or "watch".
 - "figures": up to 3 numbers the move relies on, each a short label and the value exactly as in the data.
 - "headline": one sentence summing up the week.

@@ -201,7 +201,8 @@ export const briefWeek = (d = new Date()) => { const x = new Date(Date.UTC(d.get
 export function briefInput(v: OppView, n = 20) {
   return v.list.filter((o) => o.status !== "flop").slice(0, n).map((o) => ({
     key: o.key, name: o.name, score: o.score, seenIn: o.places.slice(0, 6), status: o.status ?? "new",
-    signals: o.signals.map((s) => s.detail.slice(0, 220)),
+    // Plain digits for the model: "61,501" was misread as 61.
+    signals: o.signals.map((s) => s.detail.replace(/(\d),(?=\d{3}\b)/g, "$1").slice(0, 220)),
     marginPct: o.margin ? Math.round(o.margin.pct * 100) : null, buyPrice: o.margin?.buy ?? null, sellPrice: o.margin?.sell ?? null,
     offersAtHome: o.offers, adsFound: o.ads, fitsNiches: o.fit,
   }));
@@ -218,7 +219,7 @@ export async function generateBrief(admin: SupabaseClient, ws: string): Promise<
     system: BRIEF_SYSTEM, user: buildBriefPrompt(products, context), schema: BRIEF_SCHEMA as unknown as JsonSchema, maxOutputTokens: 2500, temperature: 0.3,
     validate: (raw) => parseBriefResponse(raw, new Set(products.map((p) => p.key)), numbers),
   });
-  await admin.from("opportunity_brief").upsert({ workspace_id: ws, week: briefWeek(), brief }, { onConflict: "workspace_id,week" });
+  await admin.from("opportunity_brief").upsert({ workspace_id: ws, week: briefWeek(), brief, created_at: new Date().toISOString() }, { onConflict: "workspace_id,week" });
   return brief;
 }
 
