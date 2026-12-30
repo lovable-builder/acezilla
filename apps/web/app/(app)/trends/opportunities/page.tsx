@@ -1,0 +1,211 @@
+import Link from "next/link";
+import { after } from "next/server";
+import { NEXT_STEP_LABEL, OPP_SOURCES, OPP_SOURCE_LABEL, type NextStep, type OppSource } from "@acezilla/models";
+import { ViewSwitch } from "@/components/app/view-switch";
+import { PendingSubmit } from "@/components/app/pending-submit";
+import { cachedOpportunities } from "@/lib/cached";
+import { latestBrief, matchProducts, type OppView } from "@/lib/opportunities";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getWorkspaceContext } from "@/lib/workspace";
+import { ago, int } from "@/lib/format";
+import { matchNow, refreshBrief, setFeedback } from "./actions";
+
+export const maxDuration = 120;
+export const metadata = { title: "Opportunities · acezilla" };
+export const dynamic = "force-dynamic";
+
+type View = "all" | "new" | "tried" | "learned";
+type Item = OppView["list"][number];
+const anchor = (key: string) => `op-${key.replace(/[^a-z0-9]+/gi, "-")}`;
+const STATUS_LABEL = { tried: "Tried", sold: "Sold well", flop: "Didn't sell", skip: "Skipped" } as const;
+const STATUS_CLASS = { tried: "rd-season", sold: "rd-rise", flop: "rd-spike", skip: "rd-quiet" } as const;
+const pctText = (v: number) => `${Math.round(v * 100)}%`;
+/** Where each next step happens in acezilla. */
+const stepHref = (step: NextStep, it: Item | undefined) => {
+  const q = encodeURIComponent(it?.phrases[0] ?? it?.name ?? "");
+  return step === "research" ? `/trends/explore?q=${q}` : step === "copy" ? "/copy/listing" : step === "prepare_ads" ? "/plan" : `#${anchor(it?.key ?? "")}`;
+};
+
+function Feedback({ it, v }: { it: Item; v: View }) {
+  const opts: [string, string][] = it.status ? [["sold", "Sold well"], ["flop", "Didn't sell"], ["clear", "Clear"]] : [["tried", "Tried it"], ["skip", "Skip"]];
+  return (
+    <div className="rd-actions">
+      {opts.map(([status, label]) => (
+        <form key={status} action={setFeedback}>
+          <input type="hidden" name="key" value={it.key} /><input type="hidden" name="name" value={it.name} /><input type="hidden" name="v" value={v} />
+          <input type="hidden" name="status" value={status} /><input type="hidden" name="score" value={it.score} />
+          <input type="hidden" name="signals" value={it.signals.map((s) => s.source).join(",")} />
+          <button className={`btn btn-sm ${status === "sold" || status === "tried" ? "" : "btn-ghost"}`} type="submit">{label}</button>
+        </form>
+      ))}
+    </div>
+  );
+}
+
+function Row({ it, v, currency }: { it: Item; v: View; currency: string }) {
+  return (
+    <article className="rd-row op-row" id={anchor(it.key)}>
+      <div className="rd-main">
+        <div className="rd-title"><span className="rd-term">{it.name}</span>{it.phrases.length > 1 && <span className="muted"> · also “{it.phrases.filter((p) => p.toLowerCase() !== it.name.toLowerCase()).slice(0, 2).join("”, “")}”</span>}</div>
+        <div className="rd-tags">
+          {it.status && <span className={`rd-level ${STATUS_CLASS[it.status]}`}>{STATUS_LABEL[it.status]}</span>}
+          {it.places.slice(0, 6).map((p) => <span key={p} className="tag">{p}</span>)}
+          {it.fit && <span className="tag rd-fit">Fits your niches</span>}
+        </div>
+        <ul className="op-sigs">
+          {it.signals.map((s) => (
+            <li key={s.source}><b>{OPP_SOURCE_LABEL[s.source]}</b> <span>{s.detail}</span>{s.href && <> <Link className="link" href={s.href}>Open →</Link></>}</li>
+          ))}
+        </ul>
+        <details className="ab-edit">
+          <summary>Why this score</summary>
+          <p className="muted op-parts">{it.parts.map((p, i) => <span key={i}>{i ? " · " : ""}{p.label} <b className={`tabnum ${p.points < 0 ? "neg" : ""}`}>{p.points >= 0 ? "+" : "−"}{Math.abs(p.points)}</b></span>)}</p>
+        </details>
+      </div>
+      <div className="rd-chart op-room">
+        {it.margin ? <><b className={`tabnum ${it.margin.pct >= 0.25 ? "pos" : it.margin.pct < 0.1 ? "neg" : ""}`}>~{pctText(it.margin.pct)} margin</b><small className="muted tabnum">buy {int(it.margin.buy)} · sell {int(it.margin.sell)} {currency}</small><small className="muted">est. after VAT and fee, before shipping</small></>
+          : <small className="muted">Margin: research it to see buy and sell prices</small>}
+        {it.offers !== null && <small className="muted tabnum">{int(it.offers)} offers at home</small>}
+        {it.ads !== null && <small className="muted tabnum">{int(it.ads)} ads found</small>}
+      </div>
+      <div className="rd-num">
+        <b className="tabnum op-score">{it.score}</b>
+        <small className="muted">score · {it.signals.length} source{it.signals.length === 1 ? "" : "s"}</small>
+        <Link className="btn btn-sm btn-ghost" href={`/trends/explore?q=${encodeURIComponent(it.phrases[0] ?? it.name)}`}>Research</Link>
+        <Feedback it={it} v={v} />
+      </div>
+    </article>
+  );
+}
+
+export default async function Opportunities({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; src?: string; min?: string; sort?: string; note?: string; error?: string }> }) {
+  const sp = await searchParams;
+  const { current } = await getWorkspaceContext();
+  if (!current) return null;
+  const [o, brief] = await Promise.all([cachedOpportunities(current.id), latestBrief(createAdminClient(), current.id)]);
+  // Names not grouped yet are matched after the page is sent (two AI calls at most), so the next visit shows them joined.
+  if (o.unmatched > 0) after(async () => { try { await matchProducts(createAdminClient(), current.id, 2); } catch { /* next visit tries again */ } });
+
+  const view: View = (["all", "new", "tried", "learned"] as const).includes(sp.v as View) ? (sp.v as View) : "all";
+  const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
+  const src = (OPP_SOURCES as string[]).includes(sp.src ?? "") ? (sp.src as OppSource) : null;
+  const min = [2, 3].includes(Number(sp.min)) ? Number(sp.min) : 1;
+  const sort = sp.sort === "margin" || sp.sort === "sources" ? sp.sort : "score";
+  let rows = o.list.filter((it) => view === "new" ? !it.status : view === "tried" ? !!it.status : true)
+    .filter((it) => (!q || [it.name, ...it.phrases].some((t) => t.toLowerCase().includes(q))) && (!src || it.signals.some((s) => s.source === src)) && it.signals.length >= min);
+  if (sort === "margin") rows = [...rows].sort((a, b) => (b.margin?.pct ?? -9) - (a.margin?.pct ?? -9));
+  if (sort === "sources") rows = [...rows].sort((a, b) => b.signals.length - a.signals.length || b.score - a.score);
+  const shown = rows.slice(0, 80);
+  const filtering = !!(q || src || min > 1 || sort !== "score");
+  const multi = o.list.filter((it) => it.signals.length >= 2).length;
+  const byKey = new Map(o.list.map((it) => [it.key, it]));
+  const href = (v: View) => `/trends/opportunities?${new URLSearchParams({ v })}`;
+
+  return (
+    <>
+      <header className="az-pagehead">
+        <div>
+          <div className="eyebrow">Intelligence</div>
+          <h1 className="page">Opportunities</h1>
+          <p className="sub">Every signal acezilla collects, joined per product: rising abroad, rising on Google at home, your market research, what sells in your scans and the best-seller lists. The same product from different shops and languages is one card. Mark what you tried and what sold: the ranking learns from it.</p>
+        </div>
+        <form action={refreshBrief}><PendingSubmit label="Write this week's brief" pending="Writing…" className="btn" hint="up to a minute: the AI matches new names, then picks the moves. No Firecrawl credits" /></form>
+      </header>
+      {sp.error && <p className="card cp-error">{sp.error}</p>}
+      {sp.note && <div className="card az-callout"><span>{sp.note}</span></div>}
+
+      <div className="az-kpis">
+        <div className="az-kpi"><span>Products found</span><b className="tabnum">{int(o.list.length)}</b><small className="muted">from 5 sources, nothing new read</small></div>
+        <div className="az-kpi"><span>Backed by 2+ sources</span><b className={`tabnum ${multi ? "pos" : ""}`}>{int(multi)}</b><small className="muted">the strongest signs</small></div>
+        <div className="az-kpi"><span>Your hit rate</span><b className="tabnum">{o.hit.rate === null ? "—" : pctText(o.hit.rate)}</b><small className="muted">{o.hit.sold + o.hit.flop ? `${o.hit.sold} sold well of ${o.hit.sold + o.hit.flop} judged` : "mark tried products as sold or not"}</small></div>
+        <div className="az-kpi"><span>Being tried</span><b className="tabnum">{o.hit.tried}</b><small className="muted">waiting for your verdict</small></div>
+      </div>
+
+      <section className="card op-brief">
+        <div className="az-card-head"><h3>Your best moves this week</h3><small className="muted">{brief ? `AI brief, written ${ago(brief.created_at)}` : "not written yet"}</small></div>
+        {brief ? (
+          <>
+            <p className="op-headline">{brief.brief.headline}</p>
+            <ol className="op-moves">
+              {brief.brief.moves.map((m) => { const it = byKey.get(m.key); return (
+                <li key={m.key}>
+                  <div className="op-move-head"><b>{m.title}</b><span className="tag rd-fit">{NEXT_STEP_LABEL[m.step]}</span></div>
+                  <p className="rd-why">{m.why}</p>
+                  <div className="rd-tags">
+                    {m.figures.map((f, i) => <span key={i} className="tag tabnum">{f.label}: {f.value}</span>)}
+                    {it && <Link className="link" href={`#${anchor(m.key)}`}>{it.name} · score {it.score}</Link>}
+                    <Link className="link" href={stepHref(m.step, it)}>{NEXT_STEP_LABEL[m.step]} →</Link>
+                  </div>
+                </li>
+              ); })}
+            </ol>
+            {brief.brief.unverified.length > 0 && <p className="muted" style={{ fontSize: 13 }}>Check these figures, they were not found in the data: {brief.brief.unverified.join(", ")}.</p>}
+          </>
+        ) : <p className="muted" style={{ margin: 0 }}>Press “Write this week&apos;s brief”. It is also written every Monday morning. Suggest-only: nothing is ordered, listed or advertised for you.</p>}
+      </section>
+
+      <ViewSwitch label="Opportunities view" items={[
+        { href: href("all"), title: "All products", desc: `Ranked by score, ${o.list.length} products.`, on: view === "all" },
+        { href: href("new"), title: "New to you", desc: "Not tried or skipped yet: where to look next.", on: view === "new" },
+        { href: href("tried"), title: "Tried", desc: "What you tried, and whether it sold.", on: view === "tried" },
+        { href: href("learned"), title: "What it learned", desc: "Which sources lead to sales for you.", on: view === "learned" },
+      ]} />
+
+      {view === "learned" ? (
+        <>
+          <section className="card">
+            <div className="az-card-head"><h3>How much each source counts for you</h3><small className="muted">from products you marked Sold well or Didn&apos;t sell</small></div>
+            <table className="t">
+              <thead><tr><th>Source</th><th>Sold well</th><th>Didn&apos;t sell</th><th>Weight</th></tr></thead>
+              <tbody>
+                {OPP_SOURCES.map((s) => { const mine = o.feedback.filter((f) => f.signals.includes(s)); return (
+                  <tr key={s}><td>{OPP_SOURCE_LABEL[s]}</td><td className="tabnum">{mine.filter((f) => f.status === "sold").length}</td><td className="tabnum">{mine.filter((f) => f.status === "flop").length}</td>
+                    <td className={`tabnum ${o.learned[s] > 1 ? "pos" : o.learned[s] < 1 ? "neg" : ""}`}>×{o.learned[s].toFixed(2)}</td></tr>
+                ); })}
+              </tbody>
+            </table>
+            <p className="muted" style={{ fontSize: 13 }}>Every source starts at ×1.00. A source whose products keep selling for you climbs to ×1.25, one whose products don&apos;t sell drops to ×0.75. Skips don&apos;t count: skipping says nothing about sales.</p>
+          </section>
+          <section className="card">
+            <div className="az-card-head"><h3>Your marks</h3><small className="muted">{o.feedback.length} products</small></div>
+            {o.feedback.length ? (
+              <ul className="op-marks">{o.feedback.map((f) => <li key={f.key}><span className={`rd-level ${STATUS_CLASS[f.status]}`}>{STATUS_LABEL[f.status]}</span> <b>{f.name}</b> <small className="muted">{f.signals.map((s) => OPP_SOURCE_LABEL[s as OppSource] ?? s).join(", ")} · {ago(f.updated_at)}</small></li>)}</ul>
+            ) : <p className="muted" style={{ margin: 0 }}>Nothing marked yet. Press “Tried it” on a product you order, then “Sold well” or “Didn&apos;t sell” once you know.</p>}
+          </section>
+        </>
+      ) : (
+        <>
+          <form method="get" action="/trends/opportunities" className="card bs-filter">
+            <input type="hidden" name="v" value={view} />
+            <div className="az-search-row">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
+              <input name="q" defaultValue={sp.q ?? ""} placeholder="Search products, e.g. fan, led, strap" aria-label="Search products" maxLength={80} />
+              <button className="btn" type="submit">Search</button>
+            </div>
+            <div className="bs-grid">
+              <label>Source<select name="src" defaultValue={src ?? ""}><option value="">All sources</option>{OPP_SOURCES.map((s) => <option key={s} value={s}>{OPP_SOURCE_LABEL[s]}</option>)}</select></label>
+              <label>Backed by<select name="min" defaultValue={String(min)}><option value="1">1+ source</option><option value="2">2+ sources</option><option value="3">3+ sources</option></select></label>
+              <label>Sort by<select name="sort" defaultValue={sort}><option value="score">Score</option><option value="sources">Most sources</option><option value="margin">Margin</option></select></label>
+            </div>
+            <div className="bs-foot">
+              <small className="muted">Showing {shown.length} of {rows.length}{filtering ? ` (filtered from ${o.list.length})` : ""}</small>
+              <div className="inline-actions">
+                {filtering && <Link href={href(view)} className="btn btn-sm btn-ghost">Clear</Link>}
+                <button className="btn btn-sm" type="submit">Apply</button>
+              </div>
+            </div>
+          </form>
+          {o.unmatched > 0 && (
+            <form action={matchNow} className="card az-callout">
+              <span><b className="tabnum">{o.unmatched}</b> names from different shops are not matched to products yet, so the same product may show as two cards. They are matched in the background; or</span>
+              <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 20 seconds per 80 names" />
+            </form>
+          )}
+          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} />)}</section>
+            : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
+        </>
+      )}
+      <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin uses the cheaper AliExpress prices against the median selling price at home, after VAT and a ~11% marketplace fee, before shipping: a rough guide. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
+    </>
+  );
+}

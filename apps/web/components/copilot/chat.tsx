@@ -15,6 +15,7 @@ const STARTERS: { q: string; label: string; hint: string; icon: keyof typeof ICO
   { q: "Which Allegro offers lose money?", label: "Find money-losers", hint: "Offers below break-even", icon: "coin", needs: "Allegro" },
   { q: "Where do my orders come from?", label: "Trace my orders", hint: "Channels and marketing sources", icon: "route" },
   { q: "What should I look at first this week?", label: "Pick my priorities", hint: "The one thing to act on", icon: "spark" },
+  { q: "Which products should I stock next, and why?", label: "What to stock next", hint: "From every trend source", icon: "trend" },
 ];
 const Svg = ({ children, size = 18 }: { children: React.ReactNode; size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>;
 

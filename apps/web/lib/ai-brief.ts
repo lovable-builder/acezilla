@@ -2,6 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildAttribution, buildDashboard, buildInsights, buildStoreSales, collectNumbers, shiftDate, storeRoas, untrustedLabel } from "@acezilla/models";
 import { loadAdRows, loadOfferProfit, loadOrders, todayUtc } from "@/lib/data";
+import { cachedOpportunities } from "@/lib/cached";
+import { briefInput } from "@/lib/opportunities";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const label = (v: unknown, max = 70) => untrustedLabel(v, max);
@@ -36,6 +38,8 @@ export async function buildWorkspaceBrief(supabase: SupabaseClient, ws: { id: st
     seo.push({ site: label(s.host, 60), scores: a.scores, auditedOn: String(a.finished_at).slice(0, 10), topIssues: (f ?? []).map((x) => `${label(x.signal, 60)} (${x.status})`) });
   }
 
+  // Trend data: the ranked opportunities (abroad, radar, market research, best sellers, best-seller lists) and your hit rate.
+  const opps = await cachedOpportunities(ws.id).catch(() => null);
   const brief = {
     workspace: { name: label(ws.name, 60), currency: ws.currency },
     period: { from: start, to: end, days: windowDays, note: "Changes compare with the same number of days before." },
@@ -62,6 +66,11 @@ export async function buildWorkspaceBrief(supabase: SupabaseClient, ws: { id: st
     } : undefined,
     insights: insights.map((i) => ({ title: label(i.title, 140), detail: label(i.detail, 260) })),
     seo,
+    productOpportunities: opps ? {
+      note: "Products worth stocking, ranked 0-100 from every trend source acezilla reads. Each signal sentence quotes its numbers. marginPct is a rough estimate (AliExpress buy vs home selling price, after VAT and fee, before shipping).",
+      market: opps.marketName, found: opps.list.length, hitRate: opps.hit,
+      top: briefInput(opps, 15).map((p) => ({ ...p, name: label(p.name, 60), signals: p.signals.map((x) => label(x, 220)) })),
+    } : "trend data unavailable",
     connections: (conns ?? []).map((c) => ({ platform: label(c.platform, 20), status: label(c.status, 20), lastSync: c.last_sync_at ? String(c.last_sync_at).slice(0, 10) : null })),
   };
   return { brief, numbers: collectNumbers(brief) };

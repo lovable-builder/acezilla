@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { todayUtc } from "@/lib/data";
-import { cachedBestSellers, cachedBoard, cachedOrders } from "@/lib/cached";
+import { cachedBestSellers, cachedBoard, cachedOpportunities, cachedOrders } from "@/lib/cached";
+import { latestBrief } from "@/lib/opportunities";
 import { marketName } from "@/lib/best-sellers";
 import { demandStats, isHeatNiche, shiftDate, weatherAdvice, marketOf, type KeywordDemand } from "@acezilla/models";
 import { marketForecast, todayPL } from "@/lib/weather";
@@ -11,7 +12,7 @@ import { PLATFORM_NAME } from "@/components/trends/drafts";
 import { MarketCarousel, PrepCarousel, RadarCarousel, RevenuePulse, SeoPulse, WeatherPulse } from "@/components/trends/overview-motion";
 import type { MarketSlide, PrepSlide, RadarSlide } from "@/components/motion/overview-scenes";
 import { upcomingEvents } from "@/lib/prep-alerts";
-import { STEP_LABEL, daysUntil } from "@acezilla/models";
+import { NEXT_STEP_LABEL, STEP_LABEL, daysUntil } from "@acezilla/models";
 
 export const metadata = { title: "Overview · acezilla" };
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export default async function Overview() {
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return <div className="empty"><b>No workspace yet</b>Create one in Workspace.</div>;
   const today = todayUtc();
-  const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }, forecast, { data: checks }] = await Promise.all([
+  const [{ rows, week }, orders, sellers, { data: drafts }, { data: sites }, forecast, { data: checks }, opps, brief] = await Promise.all([
     cachedBoard(current.id),
     cachedOrders(current.id, shiftDate(today, -60)),
     cachedBestSellers(current.id, 30),
@@ -32,7 +33,13 @@ export default async function Overview() {
     supabase.from("seo_site").select("id,host,seo_audit(scores,status,created_at)").eq("workspace_id", current.id).order("created_at", { referencedTable: "seo_audit", ascending: false }),
     marketForecast(marketOf(current.country)),
     supabase.from("keyword_check").select("keyword,demand,tracked,checked_at").eq("workspace_id", current.id).order("tracked", { ascending: false }).order("checked_at", { ascending: false }).limit(8),
+    cachedOpportunities(current.id).catch(() => null),
+    latestBrief(supabase, current.id).catch(() => null),
   ]);
+  // Top 3 moves: from this week's AI brief, else the top of the ranked list.
+  const oppBy = new Map((opps?.list ?? []).map((o) => [o.key, o]));
+  const topMoves = brief ? brief.brief.moves.slice(0, 3).map((m) => ({ key: m.key, title: m.title, why: m.why, step: NEXT_STEP_LABEL[m.step], score: oppBy.get(m.key)?.score ?? null }))
+    : (opps?.list ?? []).filter((o) => !o.status).slice(0, 3).map((o) => ({ key: o.key, title: o.name, why: o.signals[0]?.detail ?? "", step: `${o.signals.length} source${o.signals.length === 1 ? "" : "s"}`, score: o.score }));
   const { data: radar } = await supabase.from("radar_term").select("term,en,product,product_category,fits,level,status,best_growth,breakout,windows,category_ids,days_seen,first_seen,last_seen,shape")
     .eq("workspace_id", current.id).eq("product", true).eq("status", "new").in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", shiftDate(today, -7)).order("rank", { ascending: false }).limit(5);
   const radarAlerts = (radar ?? []) as RadarRow[];
@@ -94,6 +101,20 @@ export default async function Overview() {
       </header>
 
       {top && <div className="card az-callout"><b>Budget draft waiting</b><DraftButtons id={top.id} status="draft" /></div>}
+      {topMoves.length > 0 && (
+        <section className="card op-brief">
+          <div className="az-card-head"><h3>{brief ? "Your best moves this week" : "Top opportunities"}</h3><Link className="link" href="/trends/opportunities">See all →</Link></div>
+          {brief && <p className="op-headline">{brief.brief.headline}</p>}
+          <ol className="op-mini">
+            {topMoves.map((m) => (
+              <li key={m.key}>
+                <b className="tabnum op-score">{m.score ?? "·"}</b>
+                <div><Link className="rd-term" href={`/trends/opportunities#op-${m.key.replace(/[^a-z0-9]+/gi, "-")}`}>{m.title}</Link> <span className="tag rd-fit">{m.step}</span><p>{m.why}</p></div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
       <div className="az-ov-grid">
       {radarSlides.length > 0 && (
         <section className="card">

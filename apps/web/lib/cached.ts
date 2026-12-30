@@ -9,6 +9,7 @@ import type { ChartSource } from "@acezilla/connectors";
 import { loadCharts } from "@/lib/charts";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders } from "@/lib/data";
+import { loadOpportunities } from "@/lib/opportunities";
 
 /**
  * Page cache. Each workspace has a counter (data_version, migration 0057) that database triggers raise whenever
@@ -38,3 +39,10 @@ export const cachedCompetitorAds = (ws: string, days: number) => cachedRead("com
 export const cachedBoard = (ws: string) => cachedRead("board", ws, [], (db) => loadBoard(db, ws));
 export const cachedCharts = (source: ChartSource) => cachedRead("charts", "*", [source], (db) => loadCharts(db, source));
 export const cachedOrders = (ws: string, since: string, end?: string) => cachedRead("orders", ws, [since, end ?? ""], (db) => loadOrders(db, ws, since, end));
+/** Opportunities read the workspace's data and the shared Everything lists, so both counters are in the key. */
+export async function cachedOpportunities(ws: string) {
+  const db = createAdminClient();
+  const [a, b] = await Promise.all([dataVersion(ws), dataVersion("*")]);
+  if (a === null || b === null) return loadOpportunities(db, ws);
+  return unstable_cache(() => loadOpportunities(db, ws), ["read", "opportunities", ws, String(a), String(b)], { revalidate: 86400 })();
+}

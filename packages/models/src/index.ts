@@ -38,3 +38,4 @@ export * from "./prep-calendar";
 export * from "./copy-listing";
 export * from "./copy-ad";
 export * from "./lead-lag";
+export * from "./opportunities";

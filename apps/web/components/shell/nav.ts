@@ -1,4 +1,4 @@
-export type IconName = "globe" | "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users" | "copy";
+export type IconName = "globe" | "home" | "trend" | "trophy" | "radar" | "search" | "chart" | "target" | "box" | "check" | "plug" | "tag" | "coins" | "users" | "copy" | "spark";
 export interface NavItem { href: string; name: string; icon: IconName; /** Shown only when the page has data (see lib/presence). */ needsData?: boolean; /** Other paths that belong to this entry. */ match?: string[] }
 export interface NavGroup { label: string; items: NavItem[] }
 
@@ -6,6 +6,7 @@ export interface NavGroup { label: string; items: NavItem[] }
 export const NAV: NavGroup[] = [
   { label: "Intelligence", items: [
     { href: "/dashboard", name: "Overview", icon: "home" },
+    { href: "/trends/opportunities", name: "Opportunities", icon: "spark" },
     { href: "/trends/explore", name: "Market research", icon: "search" },
     { href: "/competitors", name: "Competitor research", icon: "users" },
     { href: "/trends/radar", name: "Trend radar", icon: "radar", match: ["/trends/abroad"] },

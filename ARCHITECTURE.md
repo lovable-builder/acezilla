@@ -78,6 +78,10 @@ Tabs open from memory instead of re-reading the database each time:
 - **Browser:** a page opened in the last 30 seconds reopens with no request (`experimental.staleTimes` in `next.config.mjs`). Saving anything and the live pages' own refresh still fetch fresh data.
 - **Server:** `lib/cached.ts` wraps the heavy reads (best sellers, competitor ads, trend board, Everything lists, orders) in `unstable_cache`, keyed by a per-workspace counter in `data_version` (`*` for the shared Everything lists). Database triggers on `market_snapshot`, `trend_scores`, `categories`, `order` and `market_chart` raise the counter on every change (migration 0057), so new data shows as soon as it is saved, whatever wrote it. Each page load then costs one tiny counter read. The cached reads use the service role, so callers pass only a workspace from `getWorkspaceContext`.
 
+## Opportunities
+
+`/trends/opportunities` (menu: Opportunities) joins every trend source into one ranked list. `lib/opportunities.ts` collects candidates from saved data only (Coming from abroad, Trend radar, Market research with its `market_snapshot` room and prices, best sellers gained in your scans, Best sellers → Everything): no scanner jobs, no Firecrawl. `packages/models/src/opportunities.ts` scores them (strongest source 45 points, further sources 20/12/6, room, ads, estimated margin, niche fit) and learns per source from your marks (`opportunity_feedback`: tried / sold / flop / skip, ×0.75 to ×1.25). The same product under different names and languages is grouped by the AI once into `product_key` (after a page view, on "Match now", and Mondays). `/api/cron/opportunities` (Mondays 07:30) writes the weekly AI brief into `opportunity_brief`; the Overview shows its top 3, Copilot's data includes the top 15, and the MCP `find_opportunities` returns the same list. Migration 0058. Suggest-only.
+
 ## Claude (MCP server)
 
 - **Endpoint:** `api/mcp/route.ts`, a remote MCP server (Streamable HTTP, stateless, JSON responses; `@modelcontextprotocol/sdk` `McpServer` + `WebStandardStreamableHTTPServerTransport`). A fresh server is built per request with the caller's tools.

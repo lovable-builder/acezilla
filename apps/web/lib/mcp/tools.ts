@@ -10,6 +10,7 @@ import { loadCharts, SOURCE_NAME } from "@/lib/charts";
 import { loadCompetitorAds } from "@/lib/competitor-ads";
 import { fetchDemand, likeExact, loadKeywordMarket, normKeyword, settleDemand } from "@/lib/explorer";
 import { MONTHLY_CREDITS, creditsUsed } from "@/lib/firecrawl";
+import { latestBrief, loadOpportunities } from "@/lib/opportunities";
 import { canWrite, type McpUser, type McpWorkspace } from "./auth";
 
 /**
@@ -250,30 +251,16 @@ export function registerTools(server: McpServer, u: McpUser) {
 
   // ---------- discovery ----------
 
-  tool("find_opportunities", "Find opportunities", "Products worth stocking now, combining everything: rising in the US/UK while quiet at home (with expected arrival and Allegro room), hot rising searches at home that you don't research yet, and products gaining sales fastest in your scans. Ranked, with the reason for each.", {
-    ...wsArg, limit: z.number().int().min(5).max(60).optional(),
+  tool("find_opportunities", "Find opportunities", "Products worth stocking now, the same list as the Opportunities page: every source (rising in the US/UK, rising on Google at home, market research, best sellers in your scans, whole-category best-seller lists) joined per product, with the same product across shops and languages as one entry. Each has a 0-100 score with its parts, the signals with their numbers, room at home (offers, ads), an estimated margin, and your mark (tried / sold / flop). Also your hit rate and this week's AI brief.", {
+    ...wsArg, limit: z.number().int().min(5).max(60).optional(), min_sources: z.number().int().min(1).max(5).optional(),
   }, async (a) => {
     const ws = pickWs(u, a.workspace);
-    const [abroad, { data: radar }, { data: checks }, sellers] = await Promise.all([
-      loadAbroad(admin, ws.id),
-      admin.from("radar_term").select("term,en,product_category,level,best_growth,breakout,days_seen,shape,analysis").eq("workspace_id", ws.id).eq("product", true).eq("status", "new").in("level", ["hot", "rising"]).order("rank", { ascending: false }).limit(40),
-      admin.from("keyword_check").select("keyword").eq("workspace_id", ws.id),
-      loadBestSellers(admin, ws.id, 30),
-    ]);
-    const known = new Set((checks ?? []).map((c) => String(c.keyword).toLowerCase()));
-    const out: { kind: string; what: string; score: number; why: string; data: unknown }[] = [];
-    for (const i of abroad.items) {
-      if (i.best.cls !== "rising_there_quiet_here" && i.best.cls !== "on_its_way") continue;
-      out.push({ kind: "coming_from_abroad", what: i.keyword, score: i.score, why: `Rising in ${i.best.geo} as "${i.best.phrase}"; home ${i.best.cls === "on_its_way" ? "just starting" : "still quiet"}${i.allegro.offers != null ? `; ${i.allegro.offers} offers on Allegro` : ""}.`, data: { best: i.best, allegro: i.allegro } });
-    }
-    for (const r of radar ?? []) {
-      if (known.has(String(r.term).toLowerCase())) continue;
-      out.push({ kind: "rising_at_home", what: String(r.term), score: (r.level === "hot" ? 80 : 60) + (r.breakout ? 10 : 0), why: `${r.level} on Google at home (${r.breakout ? "breakout" : `+${r.best_growth}%`}, ${r.days_seen} days), not researched yet.`, data: r });
-    }
-    for (const s of sellers.filter((x) => (x.gain ?? 0) > 0).sort((x, y) => (y.gain ?? 0) - (x.gain ?? 0)).slice(0, 15)) {
-      out.push({ kind: "selling_fast", what: s.name, score: Math.min(90, 40 + Math.log10((s.gain ?? 0) + 1) * 20), why: `+${s.gain} sold since the previous scan on ${s.market} (keyword "${s.keyword}"), ${s.price ?? "?"} ${ws.currency}.`, data: { market: s.market, keyword: s.keyword, price: s.price, units: s.units, gain: s.gain, url: s.url } });
-    }
-    return out.sort((x, y) => y.score - x.score).slice(0, a.limit ?? 30);
+    const [v, brief] = await Promise.all([loadOpportunities(admin, ws.id), latestBrief(admin, ws.id)]);
+    return {
+      currency: v.currency, hit_rate: v.hit, learned_weights: v.learned, brief: brief?.brief ?? null, brief_week: brief?.week ?? null,
+      products: v.list.filter((o) => o.signals.length >= (a.min_sources ?? 1)).slice(0, a.limit ?? 30)
+        .map((o) => ({ name: o.name, key: o.key, score: o.score, parts: o.parts, seen_in: o.places, signals: o.signals.map((x) => ({ source: x.source, detail: x.detail })), margin: o.margin, offers_at_home: o.offers, ads: o.ads, fits_niches: o.fit, your_mark: o.status, names: o.phrases })),
+    };
   });
 
   tool("compare_keywords", "Compare keywords", "Side by side for 2-10 keywords: Google Trends level and year-on-year change, Allegro offers, median price, sponsored share, and how many ads run for each. Only uses what was already scanned.", {
