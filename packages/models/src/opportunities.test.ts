@@ -73,6 +73,17 @@ test("hit rate counts only judged products", () => {
   assert.equal(oppHitRate([]).rate, null);
 });
 
+test("match answers for the wrong item or with a vague bucket are dropped", () => {
+  const items = ["stojak na słuchawki", "termostat do grzejnika", "lampki choinkowe"];
+  const out = parseMatchResponse({ items: [
+    { i: 0, text: "stojak na słuchawki", key: "toy", name: "Stojak" },
+    { i: 1, text: "lampki choinkowe", key: "christmas lights", name: "Lampki" },
+    { i: 2, text: "lampki choinkowe", key: "christmas lights", name: "Lampki choinkowe" },
+    { i: 0, text: "stojak", key: "headphone stand", name: "Stojak na słuchawki" },
+  ] }, items)!;
+  assert.deepEqual(out.map((o) => o.key), ["headphone stand", "", "christmas lights"]);
+});
+
 test("match answers are cleaned and fail closed when mostly wrong", () => {
   const ok = parseMatchResponse({ items: [{ i: 0, key: "Ceiling Fan <b>with</b> Light!", name: "Wentylator" }, { i: 1, key: "led strip", name: "Taśma LED" }] }, 2)!;
   assert.equal(ok[0]!.key, "ceiling fan with light");

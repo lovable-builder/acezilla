@@ -198,7 +198,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
           {o.unmatched > 0 && (
             <form action={matchNow} className="card az-callout">
               <span><b className="tabnum">{o.unmatched}</b> names from different shops are not matched to products yet, so the same product may show as two cards. They are matched in the background; or</span>
-              <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 20 seconds per 80 names" />
+              <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 15 seconds per 40 names" />
             </form>
           )}
           {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} />)}</section>

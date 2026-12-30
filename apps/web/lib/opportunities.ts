@@ -167,7 +167,7 @@ export async function loadOpportunities(db: SupabaseClient, ws: string): Promise
 }
 
 /**
- * Groups phrases no one has grouped yet into products with the AI (80 per call, up to `maxCalls` calls), and saves them.
+ * Groups phrases no one has grouped yet into products with the AI (40 per call, up to `maxCalls` calls), and saves them.
  * Known product keys are passed in so new names join existing products.
  */
 export async function matchProducts(admin: SupabaseClient, ws: string, maxCalls = 4): Promise<{ matched: number; calls: number; left: number }> {
@@ -175,16 +175,17 @@ export async function matchProducts(admin: SupabaseClient, ws: string, maxCalls 
   const todo = [...new Set(candidates.map((c) => norm(c.phrase)))].filter((p) => p.length > 1 && !keys.has(p));
   let matched = 0, calls = 0;
   const known = [...new Set([...keys.values()].map((k) => k.key))];
-  for (let i = 0; i < todo.length && calls < maxCalls; i += 80) {
-    const batch = todo.slice(i, i + 80);
+  for (let i = 0; i < todo.length && calls < maxCalls; i += 40) {
+    const batch = todo.slice(i, i + 40);
     if (!(await takeAiQuota(ws, "match"))) break;
     calls++;
     try {
       const res = await getLlm(market).generateJson({
-        system: MATCH_SYSTEM, user: buildMatchPrompt(batch, known), schema: MATCH_SCHEMA as unknown as JsonSchema, maxOutputTokens: 8000, temperature: 0,
-        validate: (raw) => parseMatchResponse(raw, batch.length),
+        system: MATCH_SYSTEM, user: buildMatchPrompt(batch, known), schema: MATCH_SCHEMA as unknown as JsonSchema, maxOutputTokens: 6000, temperature: 0,
+        validate: (raw) => parseMatchResponse(raw, batch),
       });
-      const rows = batch.map((phrase, n) => ({ workspace_id: ws, phrase, key: res[n]!.key, name: res[n]!.name })).filter((r) => r.key);
+      // Items the AI could not place reliably keep their own words, so they are not sent again.
+      const rows = batch.map((phrase, n) => (res[n]?.key ? { workspace_id: ws, phrase, key: res[n]!.key, name: res[n]!.name } : { workspace_id: ws, phrase, key: fallbackKey(phrase) || phrase, name: phrase.slice(0, 60) }));
       if (rows.length) await admin.from("product_key").upsert(rows, { onConflict: "workspace_id,phrase" });
       for (const r of rows) if (!known.includes(r.key)) known.push(r.key);
       matched += rows.length;

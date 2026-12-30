@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   for (const w of data ?? []) {
     const id = w.id as string;
     try {
-      const m = await matchProducts(admin, id, 4);
+      const m = await matchProducts(admin, id, 8);
       const brief = (await takeAiQuota(id, "opportunities")) ? await generateBrief(admin, id) : null;
       out[id] = { matched: m.matched, moves: brief?.moves.length ?? 0 };
     } catch (e) { out[id] = { error: e instanceof Error ? e.message : "failed" }; }

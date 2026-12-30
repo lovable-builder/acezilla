@@ -50,12 +50,12 @@ export async function refreshBrief() {
   back({ note });
 }
 
-/** Matches names from different shops and languages to the same product now (AI, 80 names a call). */
+/** Matches names from different shops and languages to the same product now (AI, 40 names a call). */
 export async function matchNow() {
   let note = "";
   try {
     const { workspace } = await requireWriter();
-    const m = await matchProducts(createAdminClient(), workspace.id, 4);
+    const m = await matchProducts(createAdminClient(), workspace.id, 6);
     note = m.calls === 0 ? "The AI could not be reached or today's limit is used. Try again later." : `Matched ${m.matched} names to products${m.left ? `, ${m.left} left (press again)` : ""}.`;
   } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not match" }); }
   revalidatePath("/trends/opportunities");

@@ -136,34 +136,45 @@ export function rankOpportunities(
 export const MATCH_SYSTEM = `You group shopping search phrases and product titles from several shops and countries into products.
 
 ${DATA_RULES}
-- For each input item return "key": the generic product type in English, lower case, 2 to 5 words, with no brand, model, size, colour, quantity or shop words (e.g. "ceiling fan with light", "rgb led strip", "smart watch strap"). Items that are the same kind of product must get exactly the same key. Reuse a key from <data name="known_keys"> whenever it is the same product.
+- For each input item return "key": the specific product type in English, lower case, 2 to 5 words, with no brand, model, size, colour, quantity or shop words (e.g. "ceiling fan with light", "rgb led strip", "smart watch strap"). Items that are the same kind of product a shopper would compare side by side must get exactly the same key. Reuse a key from <data name="known_keys"> only when it is truly the same product; never stretch a key to cover a different product.
+- Keys are specific products, never broad categories: "headphone stand", not "accessory"; "radiator thermostat", not "home"; "kids tablet", not "toy". When unsure, give the item its own specific key.
+- "text": copy the first five words of the item exactly as given, so each answer can be checked against its item.
 - "name": a short product name (2 to 5 words) in Polish for a shopper in Poland.
 - Return one entry per input item, in the same order, with its index.
 
 Respond with JSON only.`;
 export const MATCH_SCHEMA = {
   type: "object", properties: {
-    items: { type: "array", items: { type: "object", properties: { i: { type: "integer" }, key: { type: "string" }, name: { type: "string" } }, required: ["i", "key", "name"] } },
+    items: { type: "array", items: { type: "object", properties: { i: { type: "integer" }, text: { type: "string" }, key: { type: "string" }, name: { type: "string" } }, required: ["i", "text", "key", "name"] } },
   }, required: ["items"],
 } as const;
 export const buildMatchPrompt = (phrases: string[], knownKeys: string[]) =>
   `${dataBlock("known_keys", knownKeys.slice(0, 200))}\n${dataBlock("items", phrases.map((p, i) => ({ i, text: cleanLine(p, 110) })))}`;
-export function parseMatchResponse(raw: unknown, count: number): { key: string; name: string }[] | null {
+/** Broad words the AI sometimes uses as a bucket for unrelated products: such answers are dropped. */
+const VAGUE = new Set(["toy", "toys", "toy set", "gift", "gifts", "electronics", "electronic device", "accessory", "accessories", "gadget", "gadgets", "product", "products", "home", "home decor", "decor", "tool", "tools", "set", "item", "items", "device", "household item", "kitchen", "beauty", "sports", "car accessory", "pet supplies"]);
+const letters = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l").replace(/[^a-z0-9]/g, "");
+export function parseMatchResponse(raw: unknown, phrases: string[] | number): { key: string; name: string }[] | null {
+  const count = typeof phrases === "number" ? phrases : phrases.length;
   if (!raw || typeof raw !== "object" || !Array.isArray((raw as { items?: unknown }).items)) return null;
   const out: ({ key: string; name: string } | undefined)[] = new Array(count);
   for (const it of (raw as { items: unknown[] }).items) {
     if (!it || typeof it !== "object") continue;
-    const { i, key, name } = it as Record<string, unknown>;
+    const { i, key, name, text } = it as Record<string, unknown>;
     if (typeof i !== "number" || i < 0 || i >= count || typeof key !== "string" || typeof name !== "string") continue;
+    // The echoed words must match the item at that index, or the answer belongs to another item.
+    if (typeof phrases !== "number") {
+      const want = letters(cleanLine(phrases[i], 110)).slice(0, 10), got = letters(typeof text === "string" ? text : "").slice(0, 10);
+      if (!want || !got || !(want.startsWith(got) || got.startsWith(want))) continue;
+    }
     const k = cleanLine(key, 60).toLowerCase().replace(/[^a-z0-9 \-]/g, "").replace(/\s+/g, " ").trim();
     const n = cleanLine(name, 60);
-    if (k.length < 3 || !n) continue;
+    if (k.length < 3 || !n || VAGUE.has(k)) continue;
     out[i] = { key: k, name: n };
   }
   // Fail closed only when most items came back wrong; a few gaps just keep their own name.
   const ok = out.filter(Boolean).length;
-  if (ok < Math.ceil(count * 0.6)) return null;
-  return out.map((o) => o ?? { key: "", name: "" });
+  if (ok < Math.ceil(count * 0.5)) return null;
+  return Array.from(out, (o) => o ?? { key: "", name: "" });
 }
 
 // ---------------- AI: the weekly brief ----------------
