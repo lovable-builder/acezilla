@@ -67,7 +67,7 @@ export async function buildWorkspaceBrief(supabase: SupabaseClient, ws: { id: st
     insights: insights.map((i) => ({ title: label(i.title, 140), detail: label(i.detail, 260) })),
     seo,
     productOpportunities: opps ? {
-      note: "Products worth stocking, ranked 0-100 from every trend source acezilla reads. Each signal sentence quotes its numbers. marginPct is a rough estimate (AliExpress buy vs home selling price, after VAT and fee, before shipping).",
+      note: "Products worth stocking, ranked 0-100 from every trend source acezilla reads. Each signal sentence quotes its numbers. marginPct exists only where the owner entered their own sourcing (landed cost per piece incl. freight, duty and delivery) and is after VAT and the marketplace fee; sellPrice is the median of offers matched as the same product at home.",
       market: opps.marketName, found: opps.list.length, hitRate: opps.hit,
       top: briefInput(opps, 15).map((p) => ({ ...p, name: label(p.name, 60), signals: p.signals.map((x) => label(x, 220)) })),
     } : "trend data unavailable",

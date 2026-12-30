@@ -28,12 +28,14 @@ export interface OppCandidate {
   /** Ads found for it (Meta, TikTok, Google, Bing). */ ads?: number | null;
   /** Matches one of your niches. */ fit?: boolean;
 }
-export interface Margin { buy: number; sell: number; profit: number; pct: number; keyword?: string; product?: string; buyN?: number; sellN?: number; examples?: PricePair["examples"] }
+export interface Margin { buy: number; sell: number; profit: number; pct: number; /** Selling price: your own, or the like-for-like market median. */ sellFrom?: "yours" | "market" }
+/** What it sells for at home: median of the offers the AI matched as this product, for one keyword. */
+export interface MarketPrice { sell: number; keyword: string; product: string; sellN: number; examples: PriceOffer[] }
 export interface Opportunity {
   key: string; name: string; phrases: string[]; places: string[];
   signals: OppSignal[];
   score: number;
-  margin: Margin | null; offers: number | null; ads: number | null; fit: boolean;
+  margin: Margin | null; market: MarketPrice | null; offers: number | null; ads: number | null; fit: boolean;
   /** The points behind the score, in plain words. */ parts: { label: string; points: number }[];
 }
 export type FeedbackStatus = "tried" | "sold" | "flop" | "skip";
@@ -92,7 +94,7 @@ const median = (l: number[]) => { if (!l.length) return null; const s = [...l].s
  */
 export function rankOpportunities(
   candidates: OppCandidate[], keyOf: (phrase: string) => { key: string; name: string },
-  opts: { learned?: Record<OppSource, number>; skipped?: Set<string>; vat?: number } = {},
+  opts: { learned?: Record<OppSource, number>; skipped?: Set<string>; vat?: number; costs?: Map<string, { cost: number; sell: number | null }> } = {},
 ): Opportunity[] {
   const groups = new Map<string, { name: string; c: OppCandidate[] }>();
   for (const c of candidates) {
@@ -113,12 +115,15 @@ export function rankOpportunities(
     const parts: Opportunity["parts"] = contrib.slice(0, 4).map((x, i) => ({ label: OPP_SOURCE_LABEL[x.s.source], points: r0(x.v * STEPS[i]!) }));
     const offers = (() => { const l = g.c.map((c) => c.offers).filter((v): v is number => typeof v === "number"); return l.length ? Math.max(...l) : null; })();
     const ads = (() => { const l = g.c.map((c) => c.ads).filter((v): v is number => typeof v === "number"); return l.length ? Math.max(...l) : null; })();
-    // Margin only from one keyword where both prices are the same product (never a buy price from one search and a sell
-    // price from another); the pair backed by the most matching offers wins.
-    const pair = g.c.map((c) => c.price).filter((p): p is PricePair & { keyword: string } => !!p && !!p.buy && !!p.sell)
-      .sort((a, b) => b.buyN + b.sellN - (a.buyN + a.sellN))[0];
-    const m = pair ? estimateMargin(pair.buy, pair.sell, opts.vat) : null;
-    const margin = m && pair ? { ...m, keyword: pair.keyword, product: pair.product, buyN: pair.buyN, sellN: pair.sellN, examples: pair.examples } : null;
+    // Selling price at home: like-for-like offers for one keyword (the keyword with the most matching offers wins).
+    const pair = g.c.map((c) => c.price).filter((p): p is PricePair & { keyword: string } => !!p && !!p.sell)
+      .sort((a, b) => b.sellN - a.sellN)[0];
+    const market: MarketPrice | null = pair ? { sell: pair.sell!, keyword: pair.keyword, product: pair.product, sellN: pair.sellN, examples: pair.examples.sell } : null;
+    // Margin only from your own sourcing (landed cost per piece); your selling price if you set one, else the market's.
+    const own = opts.costs?.get(key);
+    const sell = own?.sell ?? market?.sell ?? null;
+    const m = own ? estimateMargin(own.cost, sell, opts.vat) : null;
+    const margin: Margin | null = m ? { ...m, sellFrom: own?.sell ? "yours" : "market" } : null;
     const fit = g.c.some((c) => c.fit);
     if (offers !== null) { if (offers < 500) parts.push({ label: "Few offers at home", points: 8 }); else if (offers < 3000) parts.push({ label: "Some room at home", points: 4 }); else if (offers > 30000) parts.push({ label: "Crowded at home", points: -6 }); }
     if (ads !== null) { if (ads > 500) parts.push({ label: "Heavily advertised", points: -4 }); else if (ads > 0) parts.push({ label: "Others advertise it (proven demand)", points: 4 }); }
@@ -128,10 +133,36 @@ export function rankOpportunities(
     const signals = [...best.values()].sort((a, b) => SOURCE_WEIGHT[b.source] * b.strength - SOURCE_WEIGHT[a.source] * a.strength);
     out.push({
       key, name: g.name, phrases: [...new Set(g.c.map((c) => c.phrase))].slice(0, 12), places: [...new Set(g.c.map((c) => c.signal.place))],
-      signals, score, margin, offers, ads, fit, parts,
+      signals, score, margin, market, offers, ads, fit, parts,
     });
   }
   return out.sort((a, b) => b.score - a.score || b.signals.length - a.signals.length || a.name.localeCompare(b.name));
+}
+
+// ---------------- Your sourcing: landed cost per piece ----------------
+
+/** What you typed in for one product. Money in the workspace currency except `price` (in `currency`). */
+export interface Sourcing {
+  price: number; currency: string; qty: number; agentPct: number; shipping: number; dutyPct: number; other: number; delivery: number; sell?: number | null;
+}
+export interface Landed { fx: number; goods: number; agent: number; shipping: number; duty: number; other: number; landed: number; delivery: number; cost: number }
+
+/**
+ * Cost of one piece, from the supplier to your customer. goods = price × exchange rate; agent fee on the goods; freight and
+ * other order costs split over the pieces; duty on goods + freight (the customs value); then packing and delivery to the
+ * customer. Import VAT is left out: a VAT-registered business gets it back.
+ */
+export function landedCost(s: Sourcing, fx: number): Landed | null {
+  if (!(s.price > 0) || !(fx > 0) || !(s.qty > 0)) return null;
+  const pos = (v: number) => (Number.isFinite(v) && v > 0 ? v : 0);
+  const goods = s.price * fx;
+  const agent = goods * pos(s.agentPct) / 100;
+  const shipping = pos(s.shipping) / s.qty;
+  const duty = (goods + shipping) * pos(s.dutyPct) / 100;
+  const other = pos(s.other) / s.qty;
+  const landed = goods + agent + shipping + duty + other;
+  const delivery = pos(s.delivery);
+  return { fx, goods: r2(goods), agent: r2(agent), shipping: r2(shipping), duty: r2(duty), other: r2(other), landed: r2(landed), delivery: r2(delivery), cost: r2(landed + delivery) };
 }
 
 // ---------------- AI: one product for many names ----------------
@@ -259,7 +290,7 @@ ${DATA_RULES}
 - Pick up to 5 products from <data name="products">, each by its "key" exactly as given. Prefer products backed by several sources, with room at home and a healthy margin; avoid ones the owner already tried.
 - "title": the move in at most 10 words, e.g. "Order LED ceiling fans before spring".
 - "why": two short sentences in plain words, quoting the numbers from the data that prove it (growth, offers, sales, margin, arrival). Never invent numbers.
-- Read numbers exactly: they are written without thousands separators (61501 means sixty-one thousand five hundred and one). offersAtHome above 10000 means a crowded market; under 1000 means room. marginPct under 15 is a thin margin, never call it healthy; 30 or more is good. Do not pick a product only for its margin when its market is crowded.
+- Read numbers exactly: they are written without thousands separators (61501 means sixty-one thousand five hundred and one). offersAtHome above 10000 means a crowded market; under 1000 means room. marginPct under 15 is a thin margin, never call it healthy; 30 or more is good. marginPct is null when the owner has not entered their sourcing cost yet: then never claim a margin or profit; suggest adding the cost if the product looks strong. Do not pick a product only for its margin when its market is crowded.
 - "step": the next step: "stock" (order it now), "research" (scan it first), "copy" (write the listing), "prepare_ads" (it is arriving or selling, prepare ads), or "watch".
 - "figures": up to 3 numbers the move relies on, each a short label and the value exactly as in the data.
 - "headline": one sentence summing up the week.

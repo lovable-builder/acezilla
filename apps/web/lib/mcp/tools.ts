@@ -251,7 +251,7 @@ export function registerTools(server: McpServer, u: McpUser) {
 
   // ---------- discovery ----------
 
-  tool("find_opportunities", "Find opportunities", "Products worth stocking now, the same list as the Opportunities page: every source (rising in the US/UK, rising on Google at home, market research, best sellers in your scans, whole-category best-seller lists) joined per product, with the same product across shops and languages as one entry. Each has a 0-100 score with its parts, the signals with their numbers, room at home (offers, ads), an estimated margin, and your mark (tried / sold / flop). Also your hit rate and this week's AI brief.", {
+  tool("find_opportunities", "Find opportunities", "Products worth stocking now, the same list as the Opportunities page: every source (rising in the US/UK, rising on Google at home, market research, best sellers in your scans, whole-category best-seller lists) joined per product, with the same product across shops and languages as one entry. Each has a 0-100 score with its parts, the signals with their numbers, room at home (offers, ads), the like-for-like selling price at home, the margin from your own sourcing where you entered it, and your mark (tried / sold / flop). Also your hit rate and this week's AI brief.", {
     ...wsArg, limit: z.number().int().min(5).max(60).optional(), min_sources: z.number().int().min(1).max(5).optional(),
   }, async (a) => {
     const ws = pickWs(u, a.workspace);
@@ -259,7 +259,7 @@ export function registerTools(server: McpServer, u: McpUser) {
     return {
       currency: v.currency, hit_rate: v.hit, learned_weights: v.learned, brief: brief?.brief ?? null, brief_week: brief?.week ?? null,
       products: v.list.filter((o) => o.signals.length >= (a.min_sources ?? 1)).slice(0, a.limit ?? 30)
-        .map((o) => ({ name: o.name, key: o.key, score: o.score, parts: o.parts, seen_in: o.places, signals: o.signals.map((x) => ({ source: x.source, detail: x.detail })), margin: o.margin, offers_at_home: o.offers, ads: o.ads, fits_niches: o.fit, your_mark: o.status, names: o.phrases })),
+        .map((o) => ({ name: o.name, key: o.key, score: o.score, parts: o.parts, seen_in: o.places, signals: o.signals.map((x) => ({ source: x.source, detail: x.detail })), margin_from_your_sourcing: o.margin, sells_for_at_home: o.market ? { price: o.market.sell, offers_matched: o.market.sellN, keyword: o.market.keyword } : null, offers_at_home: o.offers, ads: o.ads, fits_niches: o.fit, your_mark: o.status, names: o.phrases })),
     };
   });
 

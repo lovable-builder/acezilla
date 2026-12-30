@@ -4,11 +4,11 @@ import { NEXT_STEP_LABEL, OPP_SOURCES, OPP_SOURCE_LABEL, type NextStep, type Opp
 import { ViewSwitch } from "@/components/app/view-switch";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { cachedOpportunities } from "@/lib/cached";
-import { latestBrief, matchPrices, matchProducts, type OppView } from "@/lib/opportunities";
+import { latestBrief, matchPrices, matchProducts, type OppView, type SourcingRow } from "@/lib/opportunities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago, int } from "@/lib/format";
-import { matchNow, refreshBrief, setFeedback } from "./actions";
+import { matchNow, refreshBrief, saveSourcing, setFeedback } from "./actions";
 
 export const maxDuration = 120;
 export const metadata = { title: "Opportunities · acezilla" };
@@ -42,7 +42,47 @@ function Feedback({ it, v }: { it: Item; v: View }) {
   );
 }
 
-function Row({ it, v, currency }: { it: Item; v: View; currency: string }) {
+const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Your own sourcing for one product (typed in by hand, e.g. from 1688 and your forwarder's invoice) and its landed cost. */
+function Sourcing({ it, v, currency, src }: { it: Item; v: View; currency: string; src: SourcingRow | undefined }) {
+  const l = src?.landed;
+  const num = (name: string, label: string, value: number | null | undefined, hint: string, step = "0.01") => (
+    <label title={hint}>{label}<input className="field tabnum" name={name} type="number" min="0" step={step} defaultValue={value ?? ""} /></label>
+  );
+  return (
+    <details className="ab-edit" open={!!src && !l}>
+      <summary>{src ? `Your sourcing: ${l ? `${money(l.cost)} ${currency} a piece` : "exchange rate missing"}` : "Add your sourcing (1688 price, freight, duty)"}</summary>
+      {l && (
+        <p className="muted op-parts tabnum">
+          Goods {money(l.goods)}{src!.currency !== currency ? ` (${src!.price} ${src!.currency} × ${l.fx.toFixed(4)})` : ""} + agent {money(l.agent)} + freight {money(l.shipping)} + duty {money(l.duty)} + other {money(l.other)} = <b>{money(l.landed)}</b> landed, + delivery {money(l.delivery)} = <b>{money(l.cost)} {currency}</b> a piece. Import VAT is left out (you get it back).
+        </p>
+      )}
+      <form action={saveSourcing} className="op-src">
+        <input type="hidden" name="key" value={it.key} /><input type="hidden" name="name" value={it.name} /><input type="hidden" name="v" value={v} />
+        <label className="op-src-wide">Supplier link<input className="field" name="url" type="url" placeholder="https://detail.1688.com/…" defaultValue={src?.url ?? ""} /></label>
+        <label>Price a piece<input className="field tabnum" name="price" type="number" min="0.01" step="0.01" required defaultValue={src?.price ?? ""} /></label>
+        <label>Currency<select className="field" name="currency" defaultValue={src?.currency ?? "CNY"}>{["CNY", "USD", "EUR", "PLN"].map((c) => <option key={c}>{c}</option>)}</select></label>
+        {num("qty", "Pieces in the order", src?.qty ?? 100, "How many pieces you order at once; freight and other order costs are split over them.", "1")}
+        {num("agent_pct", "Agent fee %", src?.agentPct, "Your buying agent's fee, as % of the goods.")}
+        {num("shipping", `Freight, whole order (${currency})`, src?.shipping, "What the forwarder charges to bring the whole order to you.")}
+        {num("duty_pct", "Customs duty %", src?.dutyPct, "Duty rate for this product type, on goods + freight.")}
+        {num("other", `Other, whole order (${currency})`, src?.other, "Clearance, certificates, labels and other one-off costs of the order.")}
+        {num("delivery", `Packing + delivery a piece (${currency})`, src?.delivery, "What you pay to pack and send one piece to the customer.")}
+        {num("sell", `Your selling price (${currency})`, src?.sell, "Optional. Empty = the market price of matching offers at home.")}
+        <div className="op-src-wide rd-actions"><button className="btn btn-sm" type="submit">Save</button></div>
+      </form>
+      {src && (
+        <form action={saveSourcing}>
+          <input type="hidden" name="key" value={it.key} /><input type="hidden" name="v" value={v} /><input type="hidden" name="remove" value="1" />
+          <button className="btn btn-sm btn-ghost" type="submit">Remove sourcing</button>
+        </form>
+      )}
+    </details>
+  );
+}
+
+function Row({ it, v, currency, src }: { it: Item; v: View; currency: string; src: SourcingRow | undefined }) {
   const sellName = currency === "EUR" ? "Amazon" : "Allegro";
   return (
     <article className="rd-row op-row" id={anchor(it.key)}>
@@ -62,20 +102,27 @@ function Row({ it, v, currency }: { it: Item; v: View; currency: string }) {
           <summary>Why this score</summary>
           <p className="muted op-parts">{it.parts.map((p, i) => <span key={i}>{i ? " · " : ""}{p.label} <b className={`tabnum ${p.points < 0 ? "neg" : ""}`}>{p.points >= 0 ? "+" : "−"}{Math.abs(p.points)}</b></span>)}</p>
         </details>
+        <Sourcing it={it} v={v} currency={currency} src={src} />
       </div>
       <div className="rd-chart op-room">
         {it.margin ? <>
-          <b className={`tabnum ${it.margin.pct >= 0.25 ? "pos" : it.margin.pct < 0.1 ? "neg" : ""}`}>~{pctText(it.margin.pct)} margin</b>
-          <small className="muted tabnum">buy {int(it.margin.buy)} · sell {int(it.margin.sell)} {currency}</small>
+          <b className={`tabnum ${it.margin.pct >= 0.25 ? "pos" : it.margin.pct < 0.1 ? "neg" : ""}`}>{pctText(it.margin.pct)} margin</b>
+          <small className="muted tabnum">profit {money(it.margin.profit)} {currency} a piece</small>
+          <small className="muted tabnum">your cost {money(it.margin.buy)} · sell {money(it.margin.sell)} {currency}{it.margin.sellFrom === "yours" ? " (your price)" : ""}</small>
+          <small className="muted">after VAT and ~11% {sellName} fee</small>
+        </> : it.market ? <>
+          <b className="tabnum">sells for ~{int(it.market.sell)} {currency}</b>
+          <small className="muted">add your sourcing to see the margin</small>
+        </> : <small className="muted">No matching {sellName} price yet: research it first</small>}
+        {it.market && (
           <details className="ab-edit">
-            <summary>Which offers</summary>
-            <small className="muted">Same product on both sides{it.margin.product ? ` (${it.margin.product})` : ""}, from “{it.margin.keyword}”: median of {it.margin.buyN} AliExpress and {it.margin.sellN} {sellName} offers. After VAT and ~11% fee, before shipping.</small>
-            {(["buy", "sell"] as const).map((side) => (it.margin!.examples?.[side] ?? []).map((e, i) => (
-              <small key={`${side}${i}`} className="muted tabnum">{side === "buy" ? "AliExpress" : sellName}: {e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.name.slice(0, 50)}</a> : e.name.slice(0, 50)} · {int(e.price)} {currency}{e.sold ? ` · ${int(e.sold)} sold` : ""}</small>
-            )))}
+            <summary>Which {sellName} offers</summary>
+            <small className="muted tabnum">Median of {it.market.sellN} offers the AI matched as “{it.market.product}” in the “{it.market.keyword}” research.</small>
+            {it.market.examples.map((e, i) => (
+              <small key={i} className="muted tabnum">{e.url ? <a className="link" href={e.url} target="_blank" rel="noreferrer">{e.name.slice(0, 50)}</a> : e.name.slice(0, 50)} · {int(e.price)} {currency}</small>
+            ))}
           </details>
-        </>
-          : <small className="muted">Margin: no like-for-like prices yet (research it; the AI then matches the same product on AliExpress and {sellName})</small>}
+        )}
         {it.offers !== null && <small className="muted tabnum">{int(it.offers)} offers at home</small>}
         {it.ads !== null && <small className="muted tabnum">{int(it.ads)} ads found</small>}
       </div>
@@ -213,11 +260,11 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
               <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 15 seconds per 40 names" />
             </form>
           )}
-          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} />)}</section>
+          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing[it.key]} />)}</section>
             : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
         </>
       )}
-      <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin compares the same product on both sides: for a researched keyword the AI picks the AliExpress offers and the home offers that really are that product (no accessories, parts, multipacks or look-alikes) and takes the median of each, after VAT and a ~11% marketplace fee, before shipping. With fewer than 2 matching offers on a side, no margin is shown. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
+      <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin uses your own sourcing only (add it on a card: supplier price, agent fee, freight, duty, other order costs, packing and delivery; foreign prices use today's NBP exchange rate) against your selling price or, if you leave it empty, the median of the offers at home the AI matched as the same product. It is after VAT and a ~11% marketplace fee; import VAT is left out because you get it back. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
     </>
   );
 }

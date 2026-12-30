@@ -64,3 +64,40 @@ export async function matchNow() {
   revalidatePath("/trends/opportunities");
   back({ note });
 }
+
+/** Your own sourcing for one product (typed in by hand). Saved in acezilla only; nothing is sent anywhere. */
+export async function saveSourcing(form: FormData) {
+  const v = String(form.get("v") ?? "");
+  const key = String(form.get("key") ?? "").slice(0, 120);
+  const hash = `#op-${key.replace(/[^a-z0-9]+/gi, "-")}`;
+  const n = (name: string) => { const t = String(form.get(name) ?? "").trim().replace(",", "."); return t === "" ? null : Number(t); };
+  try {
+    const { workspace, user } = await requireWriter();
+    const admin = createAdminClient();
+    if (!key) back({ error: "Pick a product." });
+    if (form.get("remove")) {
+      await admin.from("product_sourcing").delete().eq("workspace_id", workspace.id).eq("key", key);
+    } else {
+      const price = n("price"), qty = n("qty") ?? 1;
+      const currency = String(form.get("currency") ?? "CNY");
+      if (!(price && price > 0 && Number.isFinite(price))) back({ error: "Enter the supplier price for one piece." }, hash);
+      if (!Number.isInteger(qty) || qty < 1) back({ error: "Pieces in the order must be a whole number, 1 or more." }, hash);
+      if (!["CNY", "USD", "EUR", "PLN"].includes(currency)) back({ error: "Pick a currency." }, hash);
+      const money = ["shipping", "other", "delivery", "sell"].map((f) => [f, n(f)] as const);
+      const pcts = ["agent_pct", "duty_pct"].map((f) => [f, n(f)] as const);
+      if ([...money, ...pcts].some(([, x]) => x !== null && (!Number.isFinite(x) || x < 0))) back({ error: "Costs and percentages cannot be negative." }, hash);
+      if (pcts.some(([, x]) => x !== null && x > 100)) back({ error: "Percentages must be 0 to 100." }, hash);
+      const url = String(form.get("url") ?? "").trim().slice(0, 500);
+      if (url && !/^https?:\/\//i.test(url)) back({ error: "The supplier link must start with http:// or https://" }, hash);
+      const get = (f: string) => [...money, ...pcts].find(([k]) => k === f)?.[1] ?? null;
+      await admin.from("product_sourcing").upsert({
+        workspace_id: workspace.id, key, name: String(form.get("name") ?? key).slice(0, 120), url: url || null, price, currency, qty,
+        agent_pct: get("agent_pct") ?? 0, shipping: get("shipping") ?? 0, duty_pct: get("duty_pct") ?? 0, other: get("other") ?? 0,
+        delivery: get("delivery") ?? 0, sell: get("sell") || null, updated_at: new Date().toISOString(), updated_by: user.id,
+      }, { onConflict: "workspace_id,key" });
+    }
+  } catch (e) { rethrow(e); back({ error: e instanceof Error ? e.message.slice(0, 200) : "Could not save" }, hash); }
+  revalidatePath("/trends/opportunities");
+  revalidatePath("/dashboard");
+  back(v ? { v, note: "Sourcing saved." } : { note: "Sourcing saved." }, hash);
+}

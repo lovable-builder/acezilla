@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateMargin, fallbackKey, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, parsePriceResponse, pricePair, rankOpportunities, type OppCandidate, type PriceGroup } from "./opportunities";
+import { estimateMargin, fallbackKey, landedCost, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, parsePriceResponse, pricePair, rankOpportunities, type OppCandidate, type PriceGroup } from "./opportunities";
 
 const sig = (source: OppCandidate["signal"]["source"], strength: number, place = "x") => ({ source, strength, place, detail: "d" });
 const px = (buy: number, sell: number, keyword = "k") => ({ price: { keyword, product: "p", buy, sell, buyN: 3, sellN: 3, examples: { buy: [], sell: [] } } });
@@ -27,7 +27,7 @@ test("the same product from several shops becomes one card with all its places",
     { phrase: "wentylator sufitowy z lampą", signal: sig("research", 0.5, "Allegro"), offers: 300, ...px(60, 250) },
     { phrase: "Deckenventilator LED", signal: sig("everything", 0.6, "Amazon.de") },
     { phrase: "rgb strip", signal: sig("radar", 0.9) },
-  ], keyOf(map));
+  ], keyOf(map), { costs: new Map([["ceiling fan with light", { cost: 60, sell: null }]]) });
   assert.equal(out.length, 2);
   const fan = out.find((o) => o.key === "ceiling fan with light")!;
   assert.deepEqual(fan.places.sort(), ["Allegro", "Amazon.de", "🇺🇸 US"].sort());
@@ -48,7 +48,7 @@ test("more sources add less each, and the score stays within 0-100", () => {
 test("crowded markets and thin margins lower the score", () => {
   const base = { phrase: "a", signal: sig("radar", 1) };
   const free = rankOpportunities([base], keyOf({}))[0]!.score;
-  const crowded = rankOpportunities([{ ...base, offers: 50000, ...px(95, 123) }], keyOf({}))[0]!.score;
+  const crowded = rankOpportunities([{ ...base, offers: 50000, ...px(95, 123) }], keyOf({}), { costs: new Map([["a", { cost: 95, sell: null }]]) })[0]!.score;
   assert.equal(crowded, free - 14);
 });
 
@@ -105,14 +105,25 @@ test("the brief only keeps products it was given and flags invented numbers", ()
   assert.equal(parseBriefResponse({ headline: "h", moves: [{ key: "zzz", title: "t", why: "w", step: "stock", figures: [] }] }, keys, []), null);
 });
 
-test("margin comes from one like-for-like pair, never a buy price from one search and a sell price from another", () => {
-  const out = rankOpportunities([
-    { phrase: "a", signal: sig("radar", 1), price: { keyword: "a", product: "p", buy: 50, sell: null, buyN: 4, sellN: 1, examples: { buy: [], sell: [] } } },
-    { phrase: "b", signal: sig("research", 1), price: { keyword: "b", product: "p", buy: null, sell: 400, buyN: 0, sellN: 5, examples: { buy: [], sell: [] } } },
-  ], () => ({ key: "x", name: "x" }))[0]!;
-  assert.equal(out.margin, null);
-  const two = rankOpportunities([{ phrase: "a", signal: sig("radar", 1), ...px(200, 330, "a") }, { phrase: "b", signal: sig("radar", 1), price: { keyword: "b", product: "p", buy: 20, sell: 400, buyN: 6, sellN: 6, examples: { buy: [], sell: [] } } }], () => ({ key: "x", name: "x" }))[0]!;
-  assert.equal(two.margin!.keyword, "b");
+test("margin needs your own cost; the market price alone gives none, and your selling price wins", () => {
+  const c = [{ phrase: "a", signal: sig("radar", 1), ...px(50, 300, "a") }, { phrase: "b", signal: sig("radar", 1), price: { keyword: "b", product: "p", buy: null, sell: 200, buyN: 0, sellN: 7, examples: { buy: [], sell: [] } } }];
+  const k = () => ({ key: "x", name: "x" });
+  const none = rankOpportunities(c, k)[0]!;
+  assert.equal(none.margin, null);
+  assert.equal(none.market!.keyword, "b");
+  const mine = rankOpportunities(c, k, { costs: new Map([["x", { cost: 100, sell: null }]]) })[0]!;
+  assert.equal(mine.margin!.sell, 200);
+  assert.equal(mine.margin!.sellFrom, "market");
+  assert.equal(rankOpportunities(c, k, { costs: new Map([["x", { cost: 100, sell: 250 }]]) })[0]!.margin!.sell, 250);
+});
+
+test("landed cost adds agent, freight, duty on goods + freight, order costs and delivery", () => {
+  // 50 CNY × 0.55 = 27.5; agent 5% = 1.375; freight 600/100 = 6; duty 4% of 33.5 = 1.34; other 200/100 = 2; delivery 9
+  const l = landedCost({ price: 50, currency: "CNY", qty: 100, agentPct: 5, shipping: 600, dutyPct: 4, other: 200, delivery: 9 }, 0.55)!;
+  assert.equal(l.landed, 38.22);
+  assert.equal(l.cost, 47.22);
+  assert.equal(landedCost({ price: 0, currency: "CNY", qty: 1, agentPct: 0, shipping: 0, dutyPct: 0, other: 0, delivery: 0 }, 1), null);
+  assert.equal(landedCost({ price: 10, currency: "PLN", qty: 10, agentPct: -5, shipping: Number.NaN, dutyPct: 0, other: 0, delivery: 0 }, 1)!.cost, 10);
 });
 
 test("price picks keep only valid offers and need two on each side", () => {

@@ -4,14 +4,15 @@ import type { ChartSource } from "@acezilla/connectors";
 import type { JsonSchema } from "@acezilla/llm";
 import {
   BRIEF_SCHEMA, BRIEF_SYSTEM, MATCH_SCHEMA, MATCH_SYSTEM, PRICE_SCHEMA, PRICE_SYSTEM, buildBriefPrompt, buildMatchPrompt, buildPricePrompt, parsePriceResponse, pricePair, collectNumbers, demandStats, fallbackKey, learnedWeights,
-  marketOf, oppHitRate, parseBriefResponse, parseMatchResponse, rankOpportunities,
-  type Feedback, type FeedbackStatus, type Market, type OppCandidate, type Opportunity, type OpportunityBrief, type PriceGroup, type PriceOffer, type PricePair,
+  landedCost, marketOf, oppHitRate, parseBriefResponse, parseMatchResponse, rankOpportunities,
+  type Feedback, type FeedbackStatus, type Market, type OppCandidate, type Opportunity, type OpportunityBrief, type Landed, type PriceGroup, type PriceOffer, type PricePair, type Sourcing,
 } from "@acezilla/models";
 import { loadAbroad, GEO_NAME } from "@/lib/abroad";
 import { loadBestSellers, marketName } from "@/lib/best-sellers";
 import { loadCharts, SOURCE_NAME } from "@/lib/charts";
 import { getLlm } from "@/lib/llm";
 import { takeAiQuota } from "@/lib/ai-guard";
+import { ratesTo } from "@/lib/fx";
 
 /**
  * Opportunities: every source joined per product, scored, and learned from your feedback (models/opportunities.ts does
@@ -153,21 +154,34 @@ export interface OppView {
   feedback: (Feedback & { name: string; updated_at: string })[];
   unmatched: number;
   currency: string;
+  /** Your sourcing per product key, with its landed cost (null when the exchange rate is missing). */
+  sourcing: Record<string, SourcingRow>;
+  fx: Record<string, number>;
   marketName: string;
 }
 
+export type SourcingRow = Sourcing & { key: string; name: string; url: string | null; updated_at: string; landed: Landed | null };
+
 export async function loadOpportunities(db: SupabaseClient, ws: string): Promise<OppView> {
-  const [{ candidates, market, currency }, keys, { data: fb }] = await Promise.all([
+  const [{ candidates, market, currency }, keys, { data: fb }, { data: src }] = await Promise.all([
     collectCandidates(db, ws), loadKeys(db, ws),
     db.from("opportunity_feedback").select("key,name,status,signals,updated_at").eq("workspace_id", ws).order("updated_at", { ascending: false }),
+    db.from("product_sourcing").select("*").eq("workspace_id", ws),
   ]);
+  const fx = await ratesTo(currency);
+  const sourcing: Record<string, SourcingRow> = Object.fromEntries((src ?? []).map((r) => {
+    const s: Sourcing = { price: Number(r.price), currency: String(r.currency), qty: Number(r.qty), agentPct: Number(r.agent_pct), shipping: Number(r.shipping),
+      dutyPct: Number(r.duty_pct), other: Number(r.other), delivery: Number(r.delivery), sell: r.sell === null ? null : Number(r.sell) };
+    return [String(r.key), { ...s, key: String(r.key), name: String(r.name), url: r.url ? String(r.url) : null, updated_at: String(r.updated_at), landed: fx[s.currency] ? landedCost(s, fx[s.currency]!) : null }] as [string, SourcingRow];
+  }));
+  const costs = new Map(Object.values(sourcing).filter((s) => s.landed).map((s) => [s.key, { cost: s.landed!.cost, sell: s.sell && s.sell > 0 ? s.sell : null }]));
   const feedback = (fb ?? []).map((f) => ({ key: String(f.key), name: String(f.name), status: f.status as FeedbackStatus, signals: (f.signals as string[]) ?? [], updated_at: String(f.updated_at) }));
   const learned = learnedWeights(feedback);
   const keyOf = (p: string) => keys.get(norm(p)) ?? { key: fallbackKey(p), name: p.length > 60 ? `${p.slice(0, 57)}…` : p };
-  const ranked = rankOpportunities(candidates, keyOf, { learned, skipped: new Set(feedback.filter((f) => f.status === "skip").map((f) => f.key)), vat: market.code === "DE" ? 0.19 : 0.23 });
+  const ranked = rankOpportunities(candidates, keyOf, { learned, costs, skipped: new Set(feedback.filter((f) => f.status === "skip").map((f) => f.key)), vat: market.code === "DE" ? 0.19 : 0.23 });
   const status = new Map(feedback.map((f) => [f.key, f.status]));
   const unmatched = new Set(candidates.map((c) => norm(c.phrase)).filter((p) => !keys.has(p))).size;
-  return { list: ranked.map((o) => ({ ...o, status: status.get(o.key) ?? null })), hit: oppHitRate(feedback), learned, feedback, unmatched, currency, marketName: market.name };
+  return { list: ranked.map((o) => ({ ...o, status: status.get(o.key) ?? null })), hit: oppHitRate(feedback), learned, feedback, unmatched, currency, marketName: market.name, sourcing, fx };
 }
 
 /**
@@ -267,7 +281,8 @@ export function briefInput(v: OppView, n = 20) {
     key: o.key, name: o.name, score: o.score, seenIn: o.places.slice(0, 6), status: o.status ?? "new",
     // Plain digits for the model: "61,501" was misread as 61.
     signals: o.signals.map((s) => s.detail.replace(/(\d),(?=\d{3}\b)/g, "$1").slice(0, 220)),
-    marginPct: o.margin ? Math.round(o.margin.pct * 100) : null, buyPrice: o.margin?.buy ?? null, sellPrice: o.margin?.sell ?? null,
+    // Margin only where you entered your own sourcing; otherwise just the like-for-like selling price at home.
+    marginPct: o.margin ? Math.round(o.margin.pct * 100) : null, yourCostPerPiece: o.margin?.buy ?? null, sellPrice: o.margin?.sell ?? o.market?.sell ?? null,
     offersAtHome: o.offers, adsFound: o.ads, fitsNiches: o.fit,
   }));
 }
