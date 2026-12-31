@@ -56,7 +56,9 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
     const { count } = await admin.from("keyword_check").select("*", { count: "exact", head: true }).eq("workspace_id", workspace.id).gte("checked_at", new Date(Date.now() - 86400e3).toISOString());
     if ((count ?? 0) >= 60) return { ok: false, message: "60 checks today is the limit. Try again tomorrow." };
     const m = marketOf(workspace.country);
-    const demand = await settleDemand(admin, workspace.id, keyword, await fetchDemand(keyword, m));
+    // Google Trends runs only when its box is ticked (it is a source like the others).
+    const trends = markets.includes("google_trends");
+    const demand = await settleDemand(admin, workspace.id, keyword, await fetchDemand(keyword, m, { trends }), { trends });
     const { data, error } = await admin.from("keyword_check").upsert({ workspace_id: workspace.id, keyword, demand, verdict: null, checked_at: new Date().toISOString() }, { onConflict: "workspace_id,keyword" }).select("id").single();
     if (error) throw new Error(error.message);
     const pick = forMarket(SCAN_MARKETS, m).filter((x) => markets.includes(x));

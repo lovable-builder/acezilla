@@ -11,8 +11,8 @@ export const likeExact = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 export const normKeyword = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 80);
 
 /** Demand for one keyword, fetched live: Google Trends (5 years), autocomplete and YouTube. Each part is empty when its source is down. */
-export async function fetchDemand(keyword: string, m: MarketInfo = MARKETS.PL): Promise<KeywordDemand> {
-  const [trend, suggestions, youtube] = await Promise.all([googleTrends5y(keyword, m), expandedSuggestions(keyword, m), youtubeMomentum(keyword, m)]);
+export async function fetchDemand(keyword: string, m: MarketInfo = MARKETS.PL, opts: { trends?: boolean } = {}): Promise<KeywordDemand> {
+  const [trend, suggestions, youtube] = await Promise.all([opts.trends === false ? Promise.resolve([] as [string, number][]) : googleTrends5y(keyword, m), expandedSuggestions(keyword, m), youtubeMomentum(keyword, m)]);
   return { trend: [...trend].sort(([a], [b]) => a.localeCompare(b)), suggestions, youtube };
 }
 
@@ -28,12 +28,13 @@ export async function queueTrendsViaChrome(admin: SupabaseClient, ws: string, ke
  * Fresh demand, except that a Google Trends series that came back empty (Google blocked the server) keeps the last good one
  * instead of wiping it. With no series at all, the Chrome scanner is asked to read it from your browser.
  */
-export async function settleDemand(admin: SupabaseClient, ws: string, keyword: string, fresh: KeywordDemand): Promise<KeywordDemand> {
+export async function settleDemand(admin: SupabaseClient, ws: string, keyword: string, fresh: KeywordDemand, opts: { trends?: boolean } = {}): Promise<KeywordDemand> {
   if (fresh.trend.length) return fresh;
   const { data: old } = await admin.from("keyword_check").select("demand").eq("workspace_id", ws).ilike("keyword", likeExact(keyword)).limit(1);
   const was = old?.[0]?.demand as KeywordDemand | null;
   const prev = was?.trend ?? [];
-  if (!prev.length) await queueTrendsViaChrome(admin, ws, keyword);
+  // Google Trends unticked: nothing is read or queued; the last series (if any) stays.
+  if (!prev.length && opts.trends !== false) await queueTrendsViaChrome(admin, ws, keyword);
   return { ...fresh, trend: prev, ...(prev.length && was?.trendTerm ? { trendTerm: was.trendTerm } : {}) };
 }
 

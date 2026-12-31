@@ -7,6 +7,7 @@ import { addBrand, checkCompetitor, checkKeyword, deleteCompetitor, toPolishKeyw
 import { competitorQuery, looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
+  { id: "google_trends", label: "Google Trends (5-year demand)" },
   { id: "allegro", label: "Allegro" },
   { id: "aliexpress", label: "AliExpress (ships from PL)" },
   { id: "amazon", label: "Amazon.pl" },
@@ -39,12 +40,14 @@ export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: 
   const SOURCES = MARKETS.filter((m) => !SHOP_IDS.has(m.id) || market.shops.includes(m.id)).map((m) =>
     m.id === "amazon" && de ? { ...m, label: "Amazon.de" } : m.id === "aliexpress" ? { ...m, label: `AliExpress (ships from ${market.code})` } : m.id === "forums" ? { ...m, label: `Forums (${market.forums})` } : m);
   const storeKey = market.code === "PL" ? "az-scan-markets" : `az-scan-markets-${market.code}`;
-  const [markets, setMarkets] = useState<string[]>([...market.defaults, "meta_ads", "google_search", "bing_ads", "forums"]);
+  const [markets, setMarkets] = useState<string[]>(["google_trends", ...market.defaults, "meta_ads", "google_search", "bing_ads", "forums"]);
   // Remember which sites you like to scan. Bing (free, runs on the server) is ticked once for lists saved before it existed.
   useEffect(() => { try {
     const v = JSON.parse(localStorage.getItem(storeKey) ?? "null");
     if (!Array.isArray(v)) return;
     const known = v.filter((x) => SOURCES.some((m) => m.id === x));
+    // Google Trends became a box of its own: ticked once for lists saved before, so nothing changes until you untick it.
+    if (!localStorage.getItem("az-scan-gt")) { localStorage.setItem("az-scan-gt", "1"); if (!known.includes("google_trends")) { known.unshift("google_trends"); localStorage.setItem(storeKey, JSON.stringify(known)); } }
     if (market.code === "PL" && !localStorage.getItem("az-scan-bing")) { localStorage.setItem("az-scan-bing", "1"); if (!known.includes("bing_ads")) { known.push("bing_ads"); localStorage.setItem(storeKey, JSON.stringify(known)); } }
     setMarkets(known);
   } catch { /* ignore */ } }, [storeKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,7 +98,7 @@ export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: 
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
         <input value={q} onChange={(e) => { setQ(e.target.value); setConfirm(null); }} placeholder={lang === "typed" ? "Searched exactly as you type it, no translation" : de ? "A product keyword in German or English (ceiling fan, Deckenventilator)" : "A product keyword in Polish or English (ceiling fan, wentylator sufitowy)"} aria-label="Product keyword" maxLength={80} autoFocus />
-        <button className="btn" disabled={pending || q.trim().length < 2 || site || !!confirm}>{pending ? (step ? "Translating…" : "Reading 5 years of Google…") : lang === "auto" ? "Translate & check" : "Check potential"}</button>
+        <button className="btn" disabled={pending || q.trim().length < 2 || site || !!confirm}>{pending ? (step ? "Translating…" : markets.includes("google_trends") ? "Reading 5 years of Google…" : "Queuing…") : lang === "auto" ? "Translate & check" : "Check potential"}</button>
       </div>
       <div className="az-search-opts">
         <span className="muted">Keyword language:</span>
