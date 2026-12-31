@@ -1541,3 +1541,4 @@ a.az-busy { opacity: .6; cursor: progress; }
 .op-mini .op-score { font-size: 22px !important; text-align: right; }
 .op-mini p { margin: 2px 0 0; font-size: 13px; color: var(--ink2); line-height: 1.4; }
 @media (max-width: 760px) { .op-row { grid-template-columns: 1fr; } .op-row .rd-num { align-items: flex-start; text-align: left; } .op-row .rd-actions { justify-content: flex-start; } }
+.az-pl-edit { padding: 4px 4px 4px 12px; }

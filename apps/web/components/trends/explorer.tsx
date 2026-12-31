@@ -53,8 +53,13 @@ export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: 
   const [pending, start] = useTransition();
   const router = useRouter();
   const site = looksLikeWebsite(q);
-  // An English keyword is checked as the Polish phrase shoppers type; the other Polish phrases are one click away.
-  const [pl, setPl] = useState<{ from: string; to: string; alts: string[] } | null>(null);
+  // Translate (default): a keyword in another language is turned into the phrase local shoppers type, and you confirm or
+  // edit it before anything runs. As typed: the keyword is searched exactly as written (English stays English).
+  const langKey = "az-kw-lang";
+  const [lang, setLangState] = useState<"auto" | "typed">("auto");
+  useEffect(() => { try { if (localStorage.getItem(langKey) === "typed") setLangState("typed"); } catch { /* ignore */ } }, []);
+  const setLang = (v: "auto" | "typed") => { setLangState(v); setConfirm(null); try { localStorage.setItem(langKey, v); } catch { /* ignore */ } };
+  const [confirm, setConfirm] = useState<{ from: string; to: string; alts: string[] } | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const runCheck = async (keyword: string) => {
     setStep(null);
@@ -64,17 +69,24 @@ export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: 
     router.push(`/trends/explore?k=${r.id}`);
     router.refresh();
   };
-  const checkAlt = (alt: string) => { setQ(alt); setMsg(null); start(() => runCheck(alt)); };
+  const checkThis = (keyword: string) => {
+    const k = keyword.trim();
+    if (k.length < 2) { setMsg("Type a keyword first."); return; }
+    setConfirm(null); setMsg(null); setQ(k);
+    start(() => runCheck(k));
+  };
   const go = (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
     if (site) return;
+    if (lang === "typed") { checkThis(q); return; }
     start(async () => {
       setStep(`Finding the ${market.adjective} search words…`);
       const t = await toPolishKeyword(q);
-      if (!t.ok) { setStep(null); setMsg(t.message); return; }
-      if (t.translated) { setPl({ from: q.trim(), to: t.polish, alts: t.alternatives }); setQ(t.polish); }
-      else setPl(null);
+      setStep(null);
+      if (!t.ok) { setMsg(t.message); return; }
+      // A translation waits for you: check it, change it, pick another phrase or keep your own words.
+      if (t.translated) { setConfirm({ from: q.trim(), to: t.polish, alts: t.alternatives }); return; }
       await runCheck(t.polish);
     });
   };
@@ -82,22 +94,37 @@ export function KeywordSearch({ initial = "", market = PL_MARKET }: { initial?: 
     <form onSubmit={go} className="az-search">
       <div className="az-search-row">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3" /></svg>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={de ? "A product keyword in German or English (ceiling fan, Deckenventilator)" : "A product keyword in Polish or English (ceiling fan, wentylator sufitowy)"} aria-label="Product keyword" maxLength={80} autoFocus />
-        <button className="btn" disabled={pending || q.trim().length < 2 || site}>{pending ? (step ? "Translating…" : "Reading 5 years of Google…") : "Check potential"}</button>
+        <input value={q} onChange={(e) => { setQ(e.target.value); setConfirm(null); }} placeholder={lang === "typed" ? "Searched exactly as you type it, no translation" : de ? "A product keyword in German or English (ceiling fan, Deckenventilator)" : "A product keyword in Polish or English (ceiling fan, wentylator sufitowy)"} aria-label="Product keyword" maxLength={80} autoFocus />
+        <button className="btn" disabled={pending || q.trim().length < 2 || site || !!confirm}>{pending ? (step ? "Translating…" : "Reading 5 years of Google…") : lang === "auto" ? "Translate & check" : "Check potential"}</button>
+      </div>
+      <div className="az-search-opts">
+        <span className="muted">Keyword language:</span>
+        <div className="az-seg" role="group" aria-label="Keyword language">
+          <button type="button" className={lang === "auto" ? "on" : ""} aria-pressed={lang === "auto"} onClick={() => setLang("auto")}>Translate to {market.adjective} (you confirm first)</button>
+          <button type="button" className={lang === "typed" ? "on" : ""} aria-pressed={lang === "typed"} onClick={() => setLang("typed")}>Search as typed (keep English)</button>
+        </div>
       </div>
       <div className="az-search-opts">
         <span className="muted">Search this keyword on:</span>
         {SOURCES.map((m) => <label key={m.id} className="az-check"><input type="checkbox" checked={markets.includes(m.id)} onChange={(e) => toggle(m.id, e.target.checked)} />{m.label}</label>)}
       </div>
       {site && <p className="flash" role="status">That looks like a website. Market research searches product keywords; to see a company&apos;s ads, <Link className="link" href={`/competitors?q=${encodeURIComponent(q.trim())}`}>search it in Competitor research</Link>.</p>}
-      {pl && (
+      {confirm && (
         <div className="az-pl" role="status">
-          <span>You typed <b>“{pl.from}”</b>. {market.name} searches <b>“{pl.to}”</b>, so that is what was checked.</span>
-          {pl.alts.length > 0 && (
-            <span className="az-pl-alts"><span className="muted">Other {market.adjective} searches:</span>
-              {pl.alts.map((a) => <button key={a} type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => checkAlt(a)}>{a}</button>)}
+          <span>You typed <b>“{confirm.from}”</b>. {market.name} would search this. Check the translation before anything runs:</span>
+          <div className="az-search-row az-pl-edit">
+            <input value={confirm.to} onChange={(e) => setConfirm({ ...confirm, to: e.target.value })} aria-label={`${market.adjective} keyword to check`} maxLength={80} autoFocus onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); checkThis(confirm.to); } }} />
+            <button type="button" className="btn" disabled={pending || confirm.to.trim().length < 2} onClick={() => checkThis(confirm.to)}>Check “{confirm.to.trim()}”</button>
+          </div>
+          {confirm.alts.length > 0 && (
+            <span className="az-pl-alts"><span className="muted">Other {market.adjective} phrases (click to use):</span>
+              {confirm.alts.map((a) => <button key={a} type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => setConfirm({ ...confirm, to: a })}>{a}</button>)}
             </span>
           )}
+          <span className="az-pl-alts">
+            <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => checkThis(confirm.from)}>Wrong translation: search “{confirm.from}” as typed</button>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => setConfirm(null)}>Cancel</button>
+          </span>
         </div>
       )}
       {msg && <p className="flash flash-err" role="alert">{msg}</p>}
