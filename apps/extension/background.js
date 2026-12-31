@@ -575,14 +575,22 @@ function readGoogleSearchAds() {
   if (/consent\.google/.test(location.hostname) || /Zanim przejdziesz do Google|Before you continue to Google|Bevor Sie zu Google weitergehen/i.test(text.slice(0, 2000))) {
     return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: 'Google shows its cookie banner. Open Google (google.pl or google.de) in Chrome, choose an option yourself, then press Retry.' }
   }
-  const hostOf = (href) => {
+  // The real landing page behind Google's click-tracking link (adurl / url / q), or the link itself.
+  const landingOf = (href) => {
     try {
       const u = new URL(href, location.href)
       const inner = u.searchParams.get('adurl') || u.searchParams.get('url') || u.searchParams.get('q')
-      const h = (inner && /^https?:/.test(inner) ? new URL(inner) : u).hostname.toLowerCase().replace(/^www\./, '')
-      return /(^|\.)(google|googleadservices|doubleclick|gstatic|youtube)\.[a-z.]+$/.test(h) ? null : h
+      return inner && /^https?:/.test(inner) ? new URL(inner) : u
     } catch (_e) { return null }
   }
+  const hostOf = (href) => {
+    const u = landingOf(href)
+    if (!u) return null
+    const h = u.hostname.toLowerCase().replace(/^www\./, '')
+    return /(^|\.)(google|googleadservices|doubleclick|gstatic|youtube)\.[a-z.]+$/.test(h) ? null : h
+  }
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+  const LABEL = /^(Sponsorowane|Sponsored|Gesponsert|Reklama|Anzeige|Ad)\b[·:\s]*/i
   const boxes = new Set(document.querySelectorAll('[data-text-ad], .pla-unit, [data-pla-slot-pos], #tads, #tadsb, #bottomads, .commercial-unit-desktop-top, .commercial-unit-desktop-rhs'))
   for (const el of document.querySelectorAll('span, div')) {
     const t = (el.textContent || '').trim()
@@ -593,10 +601,20 @@ function readGoogleSearchAds() {
   for (const box of boxes) {
     const shopping = !!(box.matches && box.matches('.pla-unit, [data-pla-slot-pos]')) || !!box.querySelector('.pla-unit')
     for (const a of box.querySelectorAll('a[href]')) {
-      const host = hostOf(a.getAttribute('href') || '')
+      const href = a.getAttribute('href') || ''
+      const host = hostOf(href)
       if (!host || seen.has(host) || host.length > 60) continue
       seen.add(host)
-      offers.push({ id: host, name: host, price: null, sold: null, soldKind: null, reviews: null, sponsored: true, views: shopping ? 1 : 0 })
+      // The ad itself: its own card inside the block (one block can hold several ads), headline first, then the description.
+      const card = a.closest('[data-text-ad], .pla-unit, [data-pla-slot-pos]') || a.closest('[data-hveid]') || box
+      const head = clean((a.querySelector('[role="heading"], h3') || {}).innerText || (card.querySelector('[role="heading"], h3') || {}).innerText || '')
+      let body = clean(card.innerText || '').replace(LABEL, '')
+      if (head) body = clean(body.replace(head, ''))
+      // Drop the shown address line (domain › path) that Google prints under the headline.
+      body = clean(body.replace(new RegExp('^[^ ]*' + host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^ ]*( › [^ ]+)*', 'i'), ''))
+      const text = [head, body].filter(Boolean).join(' — ').slice(0, 300)
+      const land = landingOf(href)
+      offers.push({ id: host, name: host, url: land ? land.href.slice(0, 500) : null, text: text || null, site: host.slice(0, 40), price: null, sold: null, soldKind: null, reviews: null, sponsored: true, views: shopping ? 1 : 0 })
       if (offers.length >= 30) break
     }
   }

@@ -42,7 +42,7 @@ type Offer = { id: string; name?: string; url?: string | null; image?: string | 
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
 /** One ad found for a keyword on Meta, TikTok or Bing: who runs it, what it says, since when, and the link to open it. */
-export type KeywordAd = { platform: "meta_ads" | "tiktok_ads" | "bing_ads"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null; /** The advertiser's website, when the library gives it (Bing). */ site: string | null };
+export type KeywordAd = { platform: "meta_ads" | "tiktok_ads" | "bing_ads" | "google_search"; id: string; advertiser: string; text: string | null; url: string | null; started: string | null; days: number | null; /** The advertiser's website, when the library gives it (Bing). */ site: string | null };
 
 /** The newest scanner reading of this exact keyword on each market, plus its top products. */
 export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, keyword: string): Promise<{ market: KeywordMarket; products: SellerRow[]; scanned: string[]; watch: { market: Market; watch: PriceWatch }[]; forums: { title: string; text: string; site: string; url: string | null; when: string | null }[]; ads: KeywordAd[] }> {
@@ -73,8 +73,12 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
   const fo = latest.get("forums");
   const forums = ((fo?.offers as { name?: string; text?: string; site?: string; url?: string | null; when?: string | null }[] | null) ?? []).filter((o) => o.name).map((o) => ({ title: o.name!, text: o.text ?? "", site: o.site ?? "", url: o.url ?? null, when: o.when ?? null }));
   // The ads themselves, not only their counts: longest running first (an ad kept running usually pays).
-  const ads: KeywordAd[] = (["meta_ads", "tiktok_ads", "bing_ads"] as const).flatMap((platform) =>
+  const ads: KeywordAd[] = (["meta_ads", "tiktok_ads", "bing_ads"] as const).flatMap<KeywordAd>((platform) =>
     ((latest.get(platform)?.offers as (Offer & { text?: string; site?: string | null })[] | null) ?? []).map((o) => ({ platform, id: o.id, advertiser: o.name || "Unknown advertiser", text: o.text ?? null, url: o.url ?? null, started: o.started ?? null, days: typeof o.sold === "number" ? o.sold : null, site: o.site ?? null })))
+    .concat(
+      // Google search ads: every shop that bid on the keyword. Scanner 0.11.6+ sends the headline, description and landing page;
+      // older scans only the domain, so "Open ad" falls back to that domain in Google's Ads Transparency Center.
+      ((gs?.offers as (Offer & { text?: string; site?: string | null })[] | null) ?? []).map((o) => ({ platform: "google_search" as const, id: o.id, advertiser: o.name || o.id, text: o.text ?? null, url: o.url ?? `https://adstransparency.google.com/?domain=${encodeURIComponent(o.id)}`, started: null, days: null, site: o.site ?? o.id })))
     .sort((a, b) => (b.days ?? -1) - (a.days ?? -1));
   return {
     watch, forums, ads,

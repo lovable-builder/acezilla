@@ -97,7 +97,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const adRow = (a: (typeof ads)[number]) => (
       <tr key={`${a.platform}-${a.id}`}>
         <td><b className="kx-adv">{a.advertiser}</b></td>
-        <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{a.platform === "meta_ads" ? "Meta" : a.platform === "bing_ads" ? "Bing" : "TikTok"}</span></td>
+        <td style={{ textAlign: "left" }}><span className={`tag ca-${a.platform}`}>{a.platform === "meta_ads" ? "Meta" : a.platform === "bing_ads" ? "Bing" : a.platform === "google_search" ? "Google" : "TikTok"}</span></td>
         <td style={{ textAlign: "left", maxWidth: 360 }} className="ca-opt"><small className="muted" title={a.text ?? undefined}>{a.text ? (a.text.length > 140 ? `${a.text.slice(0, 140)}…` : a.text) : "—"}</small></td>
         <td style={{ textAlign: "left" }} className="tabnum ca-opt">{a.started ?? "—"}</td>
         <td className="num tabnum">{a.days === null ? "—" : int(a.days)}</td>
