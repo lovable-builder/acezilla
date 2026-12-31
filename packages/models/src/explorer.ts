@@ -13,6 +13,8 @@ export interface KeywordDemand {
   youtube: { recent: number; before: number } | null;
   /** Set when Google had too few searches for the full keyword and the series was read for this shorter phrase instead. */
   trendTerm?: string;
+  /** Set when Google Trends was unticked for this check: no series was read on purpose (not a failure). */
+  trendsSkipped?: boolean;
 }
 
 const TREND_STOP = new Set(["z", "ze", "do", "na", "i", "w", "we", "dla", "od", "o", "a", "the", "for", "with", "and", "of", "mit", "und", "für", "zu", "zum", "zur", "der", "die", "das", "ein", "eine", "im", "am"]);

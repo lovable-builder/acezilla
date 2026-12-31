@@ -10,7 +10,7 @@ import { likeExact, loadKeywordMarket } from "@/lib/explorer";
 import { marketName, type Market } from "@/lib/best-sellers";
 import { SellerList } from "@/components/trends/sellers";
 import { TrendChart, MonthBars, monthName } from "@/components/trends/charts";
-import { DeleteCheckButton, RunCompetitorButton, VerdictButton } from "@/components/trends/explorer";
+import { DeleteCheckButton, ReadTrendsButton, RunCompetitorButton, VerdictButton } from "@/components/trends/explorer";
 import { TrackKeyword } from "@/components/trends/niche-controls";
 import { competitorQuery } from "@/lib/domain";
 import { KeywordRail } from "@/components/trends/keyword-rail";
@@ -73,6 +73,8 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const verdict = parseVerdict(sel.verdict);
     // The newest request per site from this check (or still running): that is what the progress bar follows.
     const since = new Date(sel.checked_at as string).getTime() - 10 * 60000;
+    // The newest Google Trends job for this keyword (the Chrome scanner reads Trends when Google blocks the server).
+    const trendsJob = (reqs ?? []).find((r) => r.marketplace === "google_trends") as { status: string; error: string | null } | undefined;
     const scanRows: ScanRow[] = [];
     for (const r of reqs ?? []) {
       if (scanRows.some((x) => x.marketplace === r.marketplace)) continue;
@@ -143,7 +145,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <div className="az-kpi" title={`How often ${mk.name} searched this on Google in the last 12 weeks, on a 0–100 scale where 100 is the busiest week of the last 5 years.`}>
             <span>Google interest, last 12 weeks</span>
             {stats.recent === null ? <b className="az-kpi-none">No Google data</b> : <b className="tabnum">{`${Math.round(stats.recent)}/100`}</b>}
-            <small className="muted">{stats.recent === null ? "Google Trends sent nothing this time" : stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small>
+            <small className="muted">{stats.recent === null ? (demand.trendsSkipped ? "Google Trends was not ticked" : "Google Trends sent nothing this time") : stats.yearAgo !== null ? `a year ago ${Math.round(stats.yearAgo)}/100` : "relative to the 5-year peak"}</small>
           </div>
           <div className="az-kpi" title="Google interest in the last 12 weeks compared with the same weeks a year ago.">
             <span>Growth vs a year ago</span>
@@ -178,7 +180,10 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
           <section className="card">
             <div className="az-card-head"><h3>Google searches in {mk.name}, last 5 years</h3>{stats.growthPct !== null && <span className={`az-delta ${stats.growthPct >= 0 ? "up" : "down"}`}>{stats.growthPct >= 0 ? "▲" : "▼"} {Math.abs(stats.growthPct)}% vs a year ago</span>}</div>
             {demand.trendTerm && (demand.trend ?? []).length > 0 && <p className="muted kx-trend-term">Read for “{demand.trendTerm}”: Google had too few searches in {mk.name} for the full phrase.</p>}
-            <TrendChart points={demand.trend ?? []} />
+            {(demand.trend ?? []).length >= 2 ? <TrendChart points={demand.trend ?? []} />
+              : trendsJob && (trendsJob.status === "pending" || trendsJob.status === "claimed") ? <p className="muted">Your Chrome scanner is reading Google Trends for this keyword (Google blocks our server). It shows here in about a minute.</p>
+              : demand.trendsSkipped ? <div className="inline-actions"><p className="muted">Google Trends was not ticked for this search, so it was not read.</p><ReadTrendsButton id={sel.id as string} /></div>
+              : <div className="inline-actions"><p className="muted">{trendsJob?.status === "failed" ? trendsJob.error ?? "Google Trends could not be read." : "Google Trends did not answer for this keyword (it sometimes blocks automated requests)."}</p><ReadTrendsButton id={sel.id as string} label="Try again" /></div>}
             {stats.monthly.length >= 12 && (
               <div className="az-season">
                 <div><h4>When people search</h4><p className="muted">Peak month: <b>{monthName(stats.peakMonth ?? 0)}</b>{stats.seasonality !== null ? ` · ${stats.seasonality >= 0.4 ? "strongly seasonal" : stats.seasonality >= 0.15 ? "somewhat seasonal" : "steady all year"}` : ""}</p></div>

@@ -5,7 +5,8 @@ import { buildVerdictPrompt, demandStats, keywordPotential, parsePolishKeywords,
 import type { JsonSchema } from "@acezilla/llm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
-import { fetchDemand, likeExact, loadKeywordMarket, normKeyword, settleDemand } from "@/lib/explorer";
+import { fetchDemand, likeExact, loadKeywordMarket, normKeyword, queueTrendsViaChrome, settleDemand } from "@/lib/explorer";
+import { googleTrends5y } from "@/lib/signals";
 import { ensureCategories } from "@/lib/trends";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 import { getLlm } from "@/lib/llm";
@@ -71,6 +72,31 @@ export async function checkKeyword(raw: string, markets: string[]): Promise<R> {
     revalidatePath("/trends/explore");
     return { ok: true, id: data.id as string };
   } catch (e) { return fail(e, "Could not check the keyword"); }
+}
+
+/**
+ * Reads Google Trends for a keyword that was checked without it (or that Google refused): the server tries first, and when
+ * Google blocks it the Chrome scanner is asked to read it from your browser.
+ */
+export async function readTrendsNow(id: string): Promise<R> {
+  try {
+    const { workspace } = await requireWriter();
+    const admin = createAdminClient();
+    const { data: row } = await admin.from("keyword_check").select("keyword,demand").eq("id", id).eq("workspace_id", workspace.id).maybeSingle();
+    if (!row) return { ok: false, message: "Unknown keyword" };
+    const keyword = row.keyword as string;
+    const trend = [...(await googleTrends5y(keyword, marketOf(workspace.country)))].sort(([a], [b]) => a.localeCompare(b));
+    const { trendsSkipped: _skip, ...rest } = ((row.demand as KeywordDemand | null) ?? { trend: [], suggestions: [], youtube: null });
+    if (trend.length) {
+      await admin.from("keyword_check").update({ demand: { ...rest, trend } }).eq("id", id).eq("workspace_id", workspace.id);
+      revalidatePath("/trends/explore");
+      return { ok: true, message: "Google Trends read." };
+    }
+    await admin.from("keyword_check").update({ demand: rest }).eq("id", id).eq("workspace_id", workspace.id);
+    await queueTrendsViaChrome(admin, workspace.id, keyword);
+    revalidatePath("/trends/explore");
+    return { ok: true, message: "Google blocked the server, so your Chrome scanner reads it (about a minute)." };
+  } catch (e) { return fail(e, "Could not read Google Trends"); }
 }
 
 /** The AI verdict on one checked keyword, from the score, demand and whatever the scanner found. */

@@ -35,7 +35,7 @@ export async function settleDemand(admin: SupabaseClient, ws: string, keyword: s
   const prev = was?.trend ?? [];
   // Google Trends unticked: nothing is read or queued; the last series (if any) stays.
   if (!prev.length && opts.trends !== false) await queueTrendsViaChrome(admin, ws, keyword);
-  return { ...fresh, trend: prev, ...(prev.length && was?.trendTerm ? { trendTerm: was.trendTerm } : {}) };
+  return { ...fresh, trend: prev, ...(prev.length && was?.trendTerm ? { trendTerm: was.trendTerm } : {}), ...(!prev.length && opts.trends === false ? { trendsSkipped: true } : {}) };
 }
 
 type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };

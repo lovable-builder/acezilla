@@ -3,7 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { wakeScanner } from "./scan-progress";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { addBrand, checkCompetitor, checkKeyword, deleteCompetitor, toPolishKeyword, deleteCheck, deleteScans, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
+import { addBrand, checkCompetitor, checkKeyword, deleteCompetitor, toPolishKeyword, deleteCheck, deleteScans, readTrendsNow, removeBrand, scanBrands, scanNicheMissing, trackInNiche, writeVerdict } from "@/app/(app)/trends/explore/actions";
 import { competitorQuery, looksLikeWebsite } from "@/lib/domain";
 
 const MARKETS = [
@@ -190,6 +190,19 @@ export function ScanNicheButton({ id, missing }: { id: string; missing: number }
       <button className="btn btn-sm" disabled={pending || missing === 0} onClick={() => start(async () => { const r = await scanNicheMissing(id); setMsg(r.ok ? r.message ?? null : r.message); wakeScanner(); router.refresh(); })}>
         {pending ? "Queuing…" : missing === 0 ? "All fresh" : `Scan what's missing (${missing})`}
       </button>
+      {msg && <span className="muted" role="status">{msg}</span>}
+    </span>
+  );
+}
+
+/** "Read Google Trends" for a keyword checked without it, or when Google refused. */
+export function ReadTrendsButton({ id, label = "Read Google Trends now" }: { id: string; label?: string }) {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const router = useRouter();
+  return (
+    <span className="inline-actions">
+      <button className="btn btn-sm" disabled={pending} onClick={() => start(async () => { const r = await readTrendsNow(id); setMsg(r.message ?? null); if (r.ok) { wakeScanner(); router.refresh(); } })}>{pending ? "Reading…" : label}</button>
       {msg && <span className="muted" role="status">{msg}</span>}
     </span>
   );
