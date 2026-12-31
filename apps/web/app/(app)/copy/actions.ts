@@ -13,11 +13,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 
 /** Back to the page with the same picks, plus a message or the new brief. Only our own query keys are passed on. */
-function back(path: "/copy/listing" | "/copy/ad", form: FormData, extra: Record<string, string>, hash = ""): never {
+/** Back to the Copy page. `go` names the section to scroll to (a query value, never a #hash: see ScrollTo). */
+function back(path: "/copy/listing" | "/copy/ad", form: FormData, extra: Record<string, string>, go = ""): never {
   const q = new URLSearchParams();
   for (const k of ["offer", "ad", "mine", "kw"]) { const v = form.get(k); if (typeof v === "string" && v) q.set(k, v.slice(0, 600)); }
   for (const [k, v] of Object.entries(extra)) q.set(k, v);
-  redirect(`${path}?${q.toString()}${hash}`);
+  if (go) q.set("go", go);
+  redirect(`${path}?${q.toString()}`);
 }
 const rethrow = (e: unknown) => { if (e instanceof Error && (e.message === "NEXT_REDIRECT" || (e as { digest?: string }).digest?.startsWith("NEXT_REDIRECT"))) throw e; };
 
@@ -83,7 +85,7 @@ export async function analyseListing(form: FormData) {
     rethrow(e);
     back("/copy/listing", form, { error: e instanceof Error && !("kind" in e) ? e.message.slice(0, 200) : friendlyAiError(e) });
   }
-  back("/copy/listing", form, { read: id }, "#cp-analysis");
+  back("/copy/listing", form, { read: id }, "cp-analysis");
 }
 
 export async function adviseListing(form: FormData) {
@@ -110,7 +112,7 @@ export async function adviseListing(form: FormData) {
     rethrow(e);
     back("/copy/listing", form, { error: e instanceof Error && !("kind" in e) ? e.message.slice(0, 200) : friendlyAiError(e) });
   }
-  back("/copy/listing", form, { brief: id }, "#cp-suggestions");
+  back("/copy/listing", form, { brief: id }, "cp-suggestions");
 }
 
 /** Breaks the ad down and has the AI write your version for one of your products. Saved as a brief; nothing goes to any ad platform. */
@@ -138,5 +140,5 @@ export async function adviseAd(form: FormData) {
     rethrow(e);
     back("/copy/ad", form, { error: e instanceof Error && !("kind" in e) ? e.message.slice(0, 200) : friendlyAiError(e) });
   }
-  back("/copy/ad", form, { brief: id }, "#cp-suggestions");
+  back("/copy/ad", form, { brief: id }, "cp-suggestions");
 }

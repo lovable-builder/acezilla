@@ -1,3 +1,4 @@
+import { ScrollTo } from "@/components/app/scroll-to";
 import Link from "next/link";
 import { AD_SOURCE_NAME, adBreakdown, adRef, type AdAdvice, type AdFacts, type LandingFacts } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
@@ -16,7 +17,7 @@ import { MinePicker } from "../mine-picker";
 export const metadata = { title: "Copy an ad strategy · acezilla" };
 export const dynamic = "force-dynamic";
 
-type SP = { ad?: string; mine?: string; kw?: string; q?: string; p?: string; brief?: string; error?: string };
+type SP = { ad?: string; mine?: string; kw?: string; q?: string; p?: string; brief?: string; error?: string; go?: string };
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function Hidden({ sp, skip = [] }: { sp: SP; skip?: (keyof SP)[] }) {
@@ -189,7 +190,7 @@ export default async function CopyAd({ searchParams }: { searchParams: Promise<S
             <>
               <MinePicker list={mineList} chosen={sp.mine} href={mineHref} verb="Choose" />
               {sp.mine && <form action={adviseAd}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={brief ? "Write a new version" : "Write my version"} pending="Writing your version…" />{brief && <small className="muted"> · last written {when(brief.at)}</small>}</form>}
-              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} /></div>}
+              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} />{sp.go === "cp-suggestions" && <ScrollTo id="cp-suggestions" />}</div>}
             </>
           )}
         </Step>

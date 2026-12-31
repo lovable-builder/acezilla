@@ -1,3 +1,4 @@
+import { ScrollTo } from "@/components/app/scroll-to";
 import Link from "next/link";
 import { LISTING_SOURCE_NAME, compareListings, listingRef, readListingFacts, uniquePhotos, type ListingAdvice, type ListingAnalysis, type ListingComparison, type ListingFacts, type ListingReading } from "@acezilla/models";
 import { Step, StepFlow } from "@/components/app/step-flow";
@@ -16,7 +17,7 @@ import { MinePicker } from "../mine-picker";
 export const metadata = { title: "Copy a best seller · acezilla" };
 export const dynamic = "force-dynamic";
 
-type SP = { offer?: string; mine?: string; kw?: string; q?: string; brief?: string; read?: string; error?: string };
+type SP = { offer?: string; mine?: string; kw?: string; q?: string; brief?: string; read?: string; error?: string; go?: string };
 const money = (v: number | null, c: string | null) => (v === null ? "—" : `${v.toLocaleString("pl-PL", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} ${c ?? "zł"}`);
 
 function Hidden({ sp, skip = [] }: { sp: SP; skip?: (keyof SP)[] }) {
@@ -212,7 +213,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
               <ListingCard l={theirs.data} who={`Best seller · ${LISTING_SOURCE_NAME[ref!.source]}`} />
               {counted && <Counted r={counted} />}
               <form action={analyseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={analysis ? "Analyse again" : "Why does it sell?"} pending="Analysing…" />{analysis && <small className="muted"> · analysed {new Date(analysis.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>
-              {analysis && <div id="cp-analysis" className="cp-anchor"><Analysis a={analysis.ai} /></div>}
+              {analysis && <div id="cp-analysis" className="cp-anchor"><Analysis a={analysis.ai} />{sp.go === "cp-analysis" && <ScrollTo id="cp-analysis" />}</div>}
             </>
           )}
         </Step>
@@ -237,7 +238,7 @@ export default async function CopyListing({ searchParams }: { searchParams: Prom
           {!cmp ? <p className="muted">Available once both listings are read.</p> : (
             <>
               <form action={adviseListing}><Hidden sp={{ ...sp, kw: kw ?? undefined }} /><PendingSubmit label={brief ? "Write new suggestions" : "Write suggestions"} pending="Writing suggestions…" />{brief && <small className="muted"> · last written {new Date(brief.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>}</form>
-              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} /></div>}
+              {brief && <div id="cp-suggestions" className="cp-anchor"><Advice a={brief.ai} />{sp.go === "cp-suggestions" && <ScrollTo id="cp-suggestions" />}</div>}
             </>
           )}
         </Step>
