@@ -2,12 +2,13 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { flash } from "@/lib/flash";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, WS_COOKIE } from "@/lib/workspace";
 import { revokeAtPlatform } from "@/lib/sync";
 
 const MAX_WORKSPACES_PER_ORG = 10;
-const back = (qs: string) => redirect(`/workspace?${qs}`);
+// Saves update the page in place and show a toast (no redirect back here, so the page keeps what you opened).
 
 /** Owners and admins of the active workspace's organization. Throws otherwise. */
 async function requireOrgAdmin() {
@@ -37,7 +38,7 @@ const cleanCountry = (v: FormDataEntryValue | null) => {
   if (!/^[A-Z]{2}$/.test(c)) throw new Error("Choose a country");
   return c;
 };
-const fail = (e: unknown) => back(`error=${encodeURIComponent(e instanceof Error ? e.message : "Something went wrong")}`);
+const fail = (e: unknown) => flash(e instanceof Error ? e.message : "Something went wrong", "error");
 
 /** Renames the active workspace and sets its currency. */
 export async function updateWorkspace(formData: FormData) {
@@ -50,7 +51,7 @@ export async function updateWorkspace(formData: FormData) {
     notice = "Saved.";
   } catch (e) { return fail(e); }
   revalidatePath("/", "layout");
-  back(`notice=${encodeURIComponent(notice)}`);
+  await flash(notice);
 }
 
 /** Sets this market workspace's preparation emails: both (digest + instant), weekly or off. */
@@ -69,7 +70,7 @@ export async function updatePrepAlerts(formData: FormData) {
     notice = v === "off" ? "Preparation emails are off for this market." : "Preparation emails saved.";
   } catch (e) { return fail(e); }
   revalidatePath("/workspace");
-  back(`notice=${encodeURIComponent(notice)}`);
+  await flash(notice);
 }
 
 /** Creates another workspace in the same organization (a second store or a client) and switches to it. */
@@ -134,5 +135,5 @@ export async function deleteWorkspace(formData: FormData) {
     notice = `Deleted "${workspace.name}" and everything in it.`;
   } catch (e) { return fail(e); }
   revalidatePath("/", "layout");
-  back(`notice=${encodeURIComponent(notice)}`);
+  await flash(notice);
 }

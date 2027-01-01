@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { flash } from "@/lib/flash";
 import { buildBuilderPrompt, buildSpec, BUILDER_MAX_TOKENS, BUILDER_SCHEMA, builderSystem, cleanBuilderInput, parseBuilderResponse } from "@acezilla/models";
 import type { JsonSchema } from "@acezilla/llm";
 import { AI_LIMITS, friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
@@ -9,6 +10,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 
 const back = (qs: string) => redirect(`/builder?${qs}`);
+/** Errors stay on the page you are on (no reload: what you typed and opened stays) and show as a toast. */
+const err = (msg: string) => flash(msg, "error");
 
 /** Drafts a campaign plan and saves it as a draft. Suggest-only: nothing is sent to any ad platform. */
 export async function createDraft(formData: FormData) {
@@ -16,10 +19,10 @@ export async function createDraft(formData: FormData) {
   try {
     const { workspace, user } = await requireWriter();
     const parsed = cleanBuilderInput({ ...Object.fromEntries(formData.entries()), items: formData.getAll("items").map(String) });
-    if (!parsed.ok) return back(`error=${encodeURIComponent(parsed.error)}`);
+    if (!parsed.ok) return err(parsed.error);
     // Uploaded files must live in this workspace's own folder. Anything else is dropped.
     const input = { ...parsed.value, assets: parsed.value.assets.filter((x) => x.path.startsWith(`${workspace.id}/`)), cards: parsed.value.cards.filter((c) => !c.path || c.path.startsWith(`${workspace.id}/`)) };
-    if (!(await takeAiQuota(workspace.id, "builder"))) return back(`error=${encodeURIComponent(`You have used today's ${AI_LIMITS.builder} drafts for this workspace. It resets tomorrow.`)}`);
+    if (!(await takeAiQuota(workspace.id, "builder"))) return err(`You have used today's ${AI_LIMITS.builder} drafts for this workspace. It resets tomorrow.`);
     const output = await getLlm().generateJson({
       system: builderSystem(input.platform, input.format), user: buildBuilderPrompt(input), schema: BUILDER_SCHEMA as unknown as JsonSchema,
       maxOutputTokens: BUILDER_MAX_TOKENS, temperature: 0.7, validate: (raw) => parseBuilderResponse(input.platform, raw, input.format),
@@ -30,7 +33,7 @@ export async function createDraft(formData: FormData) {
     id = data.id as string;
   } catch (e) {
     if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
-    return back(`error=${encodeURIComponent(friendlyAiError(e))}`);
+    return err(friendlyAiError(e));
   }
   revalidatePath("/builder");
   back(`draft=${id}`);
@@ -44,9 +47,9 @@ export async function approveDraft(formData: FormData) {
     if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error("Unknown draft");
     const { error } = await createAdminClient().from("campaign_draft").update({ status: "approved", approved_by: user.id, approved_at: new Date().toISOString() }).eq("id", id).eq("workspace_id", workspace.id);
     if (error) throw new Error(error.message);
-  } catch (e) { return back(`error=${encodeURIComponent(e instanceof Error ? e.message : "Could not approve")}`); }
+  } catch (e) { return err(e instanceof Error ? e.message : "Could not approve"); }
   revalidatePath("/builder");
-  back(`draft=${id}`);
+  await flash("Draft approved. Copy it into the ad platform when you are ready.");
 }
 
 export async function deleteDraft(formData: FormData) {
@@ -61,7 +64,7 @@ export async function deleteDraft(formData: FormData) {
     if (paths.length) await admin.storage.from("creatives").remove(paths);
     const { error: delErr } = await admin.from("campaign_draft").delete().eq("id", id).eq("workspace_id", workspace.id);
     if (delErr) throw new Error(delErr.message);
-  } catch (e) { return back(`error=${encodeURIComponent(e instanceof Error ? e.message : "Could not delete")}`); }
+  } catch (e) { return err(e instanceof Error ? e.message : "Could not delete"); }
   revalidatePath("/builder");
   back("notice=Draft+deleted");
 }

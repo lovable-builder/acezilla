@@ -2,6 +2,7 @@
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { flash } from "@/lib/flash";
 import { assertSafeUrl, UnsafeUrlError } from "@acezilla/seo";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createAudit, LIMITS, runAudit } from "@/lib/seo-runner";
@@ -9,7 +10,6 @@ import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { buildSeoEvidence, writeSeoPlan } from "@/lib/seo-brief";
 import { friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
 
-const back = (qs: string) => redirect(`/seo?${qs}`);
 
 /** "example.com", "https://example.com/page" and "www.example.com/" all become a clean origin. */
 function normalizeSiteUrl(input: string): string {
@@ -51,7 +51,7 @@ export async function addSite(formData: FormData) {
     await startAudit(siteId, workspace.id);
   } catch (e) {
     const msg = e instanceof TypeError ? "That doesn't look like a website address." : e instanceof Error ? e.message : "Could not add the website";
-    return back(`error=${encodeURIComponent(msg)}`);
+    return flash(msg, "error");
   }
   revalidatePath("/seo");
   redirect(`/seo/${siteId}`);
@@ -65,10 +65,10 @@ export async function rerunAudit(formData: FormData) {
     if (!site) throw new Error("Website not found");
     await startAudit(siteId, workspace.id);
   } catch (e) {
-    return redirect(`/seo/${siteId}?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not start the audit")}`);
+    return flash(e instanceof Error ? e.message : "Could not start the audit", "error");
   }
   revalidatePath(`/seo/${siteId}`);
-  redirect(`/seo/${siteId}`);
+  await flash("Audit started. The page fills in as it runs.");
 }
 
 export async function setMonitoring(formData: FormData) {
@@ -81,7 +81,7 @@ export async function setMonitoring(formData: FormData) {
 
 export async function deleteSite(formData: FormData) {
   const siteId = String(formData.get("siteId"));
-  if (formData.get("confirm") !== "yes") return redirect(`/seo/${siteId}?error=${encodeURIComponent("Tick the box to confirm")}`);
+  if (formData.get("confirm") !== "yes") return flash("Tick the box to confirm", "error");
   const { supabase, workspace } = await requireWriter();
   const { data: site } = await supabase.from("seo_site").select("id").eq("id", siteId).eq("workspace_id", workspace.id).maybeSingle();
   if (site) await createAdminClient().from("seo_site").delete().eq("id", siteId);         // audits, pages, findings and fixes cascade

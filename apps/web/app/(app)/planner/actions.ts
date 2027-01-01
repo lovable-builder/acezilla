@@ -1,12 +1,12 @@
 "use server";
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { flash } from "@/lib/flash";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 
 const PLATFORMS = ["meta", "google", "tiktok"];
-// Everything done through actions here is about flights, which is step 2 of the page.
-const back = (qs = "") => redirect(`/planner${qs}#planner-2`);
+// Saves update the page in place (it keeps your place) and show a toast.
+const err = (msg: string) => flash(msg, "error");
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** A planned flight is only a plan inside acezilla. Nothing is created in any ad platform. */
@@ -15,10 +15,10 @@ export async function addFlight(formData: FormData) {
   const startsOn = String(formData.get("starts_on") ?? ""), endsOn = String(formData.get("ends_on") ?? "");
   const budget = Number(formData.get("budget"));
   const platforms = formData.getAll("platform").map(String).filter((p) => PLATFORMS.includes(p));
-  if (!name) return back("?error=Give+the+flight+a+name");
-  if (!DATE.test(startsOn) || !DATE.test(endsOn) || endsOn < startsOn) return back("?error=Pick+a+start+date+and+an+end+date+after+it");
-  if (!(budget >= 0) || !Number.isFinite(budget)) return back("?error=Enter+the+flight+budget");
-  if (platforms.length === 0) return back("?error=Pick+at+least+one+platform");
+  if (!name) return err("Give the flight a name");
+  if (!DATE.test(startsOn) || !DATE.test(endsOn) || endsOn < startsOn) return err("Pick a start date and an end date after it");
+  if (!(budget >= 0) || !Number.isFinite(budget)) return err("Enter the flight budget");
+  if (platforms.length === 0) return err("Pick at least one platform");
   try {
     const { workspace } = await requireWriter();
     const admin = createAdminClient();
@@ -32,10 +32,10 @@ export async function addFlight(formData: FormData) {
     const { error } = await admin.from("flight").insert({ plan_id: planId, workspace_id: workspace.id, name, starts_on: startsOn, ends_on: endsOn, platforms, budget });
     if (error) throw new Error(error.message);
   } catch (e) {
-    return back(`?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save the flight")}`);
+    return err(e instanceof Error ? e.message : "Could not save the flight");
   }
   revalidatePath("/planner");
-  back();
+  await flash("Flight saved.");
 }
 
 export async function deleteFlight(formData: FormData) {
@@ -44,8 +44,8 @@ export async function deleteFlight(formData: FormData) {
     const { error } = await createAdminClient().from("flight").delete().eq("id", String(formData.get("id"))).eq("workspace_id", workspace.id);
     if (error) throw new Error(error.message);
   } catch (e) {
-    return back(`?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not delete the flight")}`);
+    return err(e instanceof Error ? e.message : "Could not delete the flight");
   }
   revalidatePath("/planner");
-  back();
+  await flash("Flight deleted.");
 }

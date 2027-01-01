@@ -1,23 +1,24 @@
 "use server";
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { flash } from "@/lib/flash";
 import { ANGLES, AD_SOURCES, groupLibraryAds, pageMatches } from "@acezilla/models";
 import { fetchMetaLibraryAds } from "@acezilla/connectors";
 import { decryptToken } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 
-/** Returns to the page, on the step where the person was working. Steps: 1 best ads, 2 messages, 3 competitors, 4 save an ad. */
-const back = (qs = "", step = 0) => redirect(`/competitors${qs}${step ? `#competitors-${step}` : ""}`);
+/** Saves update the page in place (it keeps your place and what you opened) and show a toast. */
+const done = async (msg: string) => { revalidatePath("/competitors"); await flash(msg); };
+const err = (msg: string) => flash(msg, "error");
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (f: FormData, k: string, max: number) => String(f.get(k) ?? "").trim().slice(0, max);
-const fail = (e: unknown, fallback: string) => back(`?error=${encodeURIComponent(e instanceof Error ? e.message : fallback)}`);
+const fail = (e: unknown, fallback: string) => err(e instanceof Error ? e.message : fallback);
 
 /** Competitors and their ads are notes kept inside acezilla. Nothing is sent to any ad platform or to the competitor. */
 export async function addCompetitor(formData: FormData) {
   const name = text(formData, "name", 80), category = text(formData, "category", 40);
   let website = text(formData, "website", 200);
-  if (!name) return back("?error=Give+the+competitor+a+name");
+  if (!name) return err("Give the competitor a name");
   if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
   try {
     const { workspace } = await requireWriter();
@@ -28,8 +29,7 @@ export async function addCompetitor(formData: FormData) {
     const { error } = await admin.from("competitor").insert({ workspace_id: workspace.id, name, website: website || null, category: same ?? category });
     if (error) throw new Error(error.message);
   } catch (e) { return fail(e, "Could not save the competitor"); }
-  revalidatePath("/competitors");
-  back("", 3);
+  await done("Competitor saved.");
 }
 
 async function removeImages(admin: ReturnType<typeof createAdminClient>, paths: (string | null)[]) {
@@ -46,8 +46,7 @@ export async function deleteCompetitor(formData: FormData) {
     const { error } = await admin.from("competitor").delete().eq("id", id).eq("workspace_id", workspace.id);
     if (error) throw new Error(error.message);
   } catch (e) { return fail(e, "Could not remove the competitor"); }
-  revalidatePath("/competitors");
-  back("", 3);
+  await done("Competitor removed.");
 }
 
 export async function addCompetitorAd(formData: FormData) {
@@ -58,11 +57,11 @@ export async function addCompetitorAd(formData: FormData) {
   const stillRunning = formData.get("still_running") === "on";
   const variants = Math.min(99, Math.max(1, Math.round(Number(formData.get("variants")) || 1)));
   let link = text(formData, "link", 500);
-  if (!competitorId) return back("?error=Pick+the+competitor+this+ad+belongs+to");
+  if (!competitorId) return err("Pick the competitor this ad belongs to");
   if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
-  if (startedOn && !DATE.test(startedOn)) return back("?error=Enter+the+start+date+as+a+date");
-  if (endedOn && !DATE.test(endedOn)) return back("?error=Enter+the+end+date+as+a+date");
-  if (startedOn && endedOn && endedOn < startedOn) return back("?error=The+end+date+is+before+the+start+date");
+  if (startedOn && !DATE.test(startedOn)) return err("Enter the start date as a date");
+  if (endedOn && !DATE.test(endedOn)) return err("Enter the end date as a date");
+  if (startedOn && endedOn && endedOn < startedOn) return err("The end date is before the start date");
   try {
     const { workspace } = await requireWriter();
     const admin = createAdminClient();
@@ -77,8 +76,7 @@ export async function addCompetitorAd(formData: FormData) {
     });
     if (error) throw new Error(error.message);
   } catch (e) { return fail(e, "Could not save the ad"); }
-  revalidatePath("/competitors");
-  back("", 1);
+  await done("Ad saved.");
 }
 
 export async function deleteCompetitorAd(formData: FormData) {
@@ -90,8 +88,7 @@ export async function deleteCompetitorAd(formData: FormData) {
     if (error) throw new Error(error.message);
     await removeImages(admin, [(ad?.image_path as string | null) ?? null]);
   } catch (e) { return fail(e, "Could not remove the ad"); }
-  revalidatePath("/competitors");
-  back("", 1);
+  await done("Ad removed.");
 }
 
 /**
@@ -134,6 +131,5 @@ export async function importMetaAds(formData: FormData) {
       notice = `Imported ${fresh.length} new ${fresh.length === 1 ? "ad" : "ads"} and refreshed ${old.length} from Meta for ${comp.name}. The message on each ad is a guess from its words; change it if it is wrong.`;
     }
   } catch (e) { return fail(e, "Could not read the Meta Ad Library"); }
-  revalidatePath("/competitors");
-  back(`?notice=${encodeURIComponent(notice)}`, 1);
+  await done(notice);
 }

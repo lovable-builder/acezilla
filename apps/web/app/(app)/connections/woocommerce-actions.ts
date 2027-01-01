@@ -1,7 +1,7 @@
 "use server";
 import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { flash } from "@/lib/flash";
 import { newPairingCode } from "@acezilla/connectors";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
@@ -25,7 +25,7 @@ export async function createWooCode(_prev: CodeState, _form: FormData): Promise<
 
 /** Makes the workspace use the store's currency, so revenue and ad spend are compared in the same unit. */
 export async function setWorkspaceCurrency(formData: FormData) {
-  let qs: string;
+  let msg: string, ok = true;
   try {
     const code = String(formData.get("currency") ?? "").toUpperCase();
     if (!/^[A-Z]{3}$/.test(code)) throw new Error("Not a valid currency code");
@@ -35,10 +35,10 @@ export async function setWorkspaceCurrency(formData: FormData) {
     const { error } = await admin.from("workspace").update({ currency: code }).eq("id", workspace.id);
     if (error) throw new Error(error.message);
     await admin.from("connection").update({ last_error: null }).eq("workspace_id", workspace.id).eq("platform", "woocommerce").like("last_error", "Your store sells in%");
-    qs = `notice=${encodeURIComponent(`Workspace currency is now ${code}.`)}`;
+    msg = `Workspace currency is now ${code}.`;
   } catch (e) {
-    qs = `error=${encodeURIComponent(e instanceof Error ? e.message : "Could not change the currency")}`;
+    msg = e instanceof Error ? e.message : "Could not change the currency"; ok = false;
   }
   revalidatePath("/", "layout");
-  redirect(`/connections/woocommerce?${qs}`);
+  await flash(msg, ok ? "ok" : "error");
 }

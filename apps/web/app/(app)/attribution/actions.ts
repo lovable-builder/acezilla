@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { flash } from "@/lib/flash";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext, requireWriter } from "@/lib/workspace";
 import { AI_LIMITS, friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
@@ -16,9 +16,14 @@ const safeQs = (v: FormDataEntryValue | null) => {
   const q = String(v ?? "");
   return /^(days=\d{1,3}|from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2})(&store=(allegro|woocommerce))?$/.test(q) ? q : "days=30";
 };
-const back = (qs: string, msg?: { notice?: string; error?: string }) => {
+/**
+ * Saves update the page in place and show a toast: no redirect, so the page keeps its period, your place in the offer list and
+ * what you opened. (The period stays in the address; qs is still checked so old forms keep working.)
+ */
+const back = async (_qs: string, msg?: { notice?: string; error?: string }) => {
   revalidatePath("/attribution");
-  redirect(`/attribution?${qs}${msg?.notice ? `&notice=${encodeURIComponent(msg.notice)}` : ""}${msg?.error ? `&error=${encodeURIComponent(msg.error)}` : ""}#offers`);
+  if (msg?.error) await flash(msg.error, "error");
+  else await flash(msg?.notice ?? "Saved.");
 };
 
 /** The seller's net cost of one unit of an offer's goods. An empty box removes it. */
@@ -40,7 +45,7 @@ export async function saveOfferCost(formData: FormData) {
       if (error) throw new Error(error.message);
     }
   } catch (e) { return back(qs, { error: e instanceof Error ? e.message : "Could not save" }); }
-  back(qs);
+  await back(qs, { notice: "Cost saved." });
 }
 
 /** Sets whether Allegro amounts are treated as including VAT, and at what rate. */
@@ -53,7 +58,7 @@ export async function saveVatRate(formData: FormData) {
     const { error } = await createAdminClient().from("marketplace_setting").upsert({ workspace_id: workspace.id, vat_rate: rate, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
     if (error) throw new Error(error.message);
   } catch (e) { return back(qs, { error: e instanceof Error ? e.message : "Could not save" }); }
-  back(qs, { notice: "VAT setting saved." });
+  await back(qs, { notice: "VAT setting saved." });
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,7 +104,7 @@ export async function importAdsReport(formData: FormData) {
     const total = parsed.rows.reduce((a, r) => a + r.costGross, 0);
     notice = `Read ${parsed.rowsRead} row${parsed.rowsRead === 1 ? "" : "s"}: imported ad costs for ${parsed.rows.length} offer${parsed.rows.length === 1 ? "" : "s"}, ${total.toFixed(2)} gross in total.${parsed.skipped ? ` ${parsed.skipped} row${parsed.skipped === 1 ? " was" : "s were"} skipped for having no valid offer number${parsed.skippedCost > 0 ? ` (${parsed.skippedCost.toFixed(2)} of cost). Compare this with your report total` : ""}.` : ""}${replaced ? ` Replaced ${replaced} earlier import${replaced === 1 ? "" : "s"} covering the same days.` : ""}`;
   } catch (e) { return back(qs, { error: e instanceof Error ? e.message : "Could not import the report" }); }
-  back(qs, { notice });
+  await back(qs, { notice });
 }
 
 export async function deleteAdsReport(formData: FormData) {
@@ -110,7 +115,7 @@ export async function deleteAdsReport(formData: FormData) {
     if (!/^[0-9a-f-]{36}$/.test(batch)) throw new Error("Unknown import");
     await createAdminClient().from("offer_ad_report").delete().eq("workspace_id", workspace.id).eq("batch_id", batch);
   } catch (e) { return back(qs, { error: e instanceof Error ? e.message : "Could not remove the import" }); }
-  back(qs, { notice: "Import removed. Ad costs go back to being shared equally." });
+  await back(qs, { notice: "Import removed. Ad costs go back to being shared equally." });
 }
 
 /**
