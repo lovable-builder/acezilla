@@ -10,6 +10,7 @@ import { loadCharts } from "@/lib/charts";
 import { loadBoard } from "@/lib/trends";
 import { loadOrders } from "@/lib/data";
 import { loadOpportunities } from "@/lib/opportunities";
+import { timed } from "@/lib/perf";
 
 /**
  * Page cache. Each workspace has a counter (data_version, migration 0057) that database triggers raise whenever
@@ -29,9 +30,9 @@ const dataVersion = cache(async (scope: string): Promise<number | null> => {
 async function cachedRead<T>(name: string, scope: string, args: (string | number)[], read: (db: SupabaseClient) => Promise<T>): Promise<T> {
   const db = createAdminClient();
   const v = await dataVersion(scope);
-  if (v === null) return read(db);
+  if (v === null) return timed(name, read(db));
   // Kept at most a day even when nothing changes, so windows like "last 30 days" still move on.
-  return unstable_cache(() => read(db), ["read", name, scope, String(v), ...args.map(String)], { revalidate: 86400 })();
+  return timed(name, unstable_cache(() => read(db), ["read", name, scope, String(v), ...args.map(String)], { revalidate: 86400 })());
 }
 
 export const cachedBestSellers = (ws: string, days: number) => cachedRead("best-sellers", ws, [days], (db) => loadBestSellers(db, ws, days));
@@ -43,6 +44,6 @@ export const cachedOrders = (ws: string, since: string, end?: string) => cachedR
 export async function cachedOpportunities(ws: string) {
   const db = createAdminClient();
   const [a, b] = await Promise.all([dataVersion(ws), dataVersion("*")]);
-  if (a === null || b === null) return loadOpportunities(db, ws);
-  return unstable_cache(() => loadOpportunities(db, ws), ["read", "opportunities-v3", ws, String(a), String(b)], { revalidate: 86400 })();
+  if (a === null || b === null) return timed("opportunities", loadOpportunities(db, ws));
+  return timed("opportunities", unstable_cache(() => loadOpportunities(db, ws), ["read", "opportunities-v3", ws, String(a), String(b)], { revalidate: 86400 })());
 }

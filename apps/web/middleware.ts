@@ -1,5 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
 // Public: legal pages (platform reviews need them) and the cron endpoint (it checks its own secret).
@@ -41,9 +41,15 @@ async function guard(req: NextRequest) {
   return res;
 }
 
-// Clerk is the front door (Google, e-mail codes, password reset). It runs first so the sign-in pages and /auth/clerk can read the
-// Clerk session; the app itself is still guarded by the Supabase session that /auth/clerk issues.
-export default clerkMiddleware(async (_auth, req) => guard(req));
+// Clerk is the front door (Google, e-mail codes, password reset). It runs only where a Clerk session is read: the sign-in pages,
+// /auth/clerk and sign-out. The app itself is guarded by the Supabase session that /auth/clerk issues, so every other click
+// (pages, prefetches, server actions) skips Clerk and its handshake redirects.
+const CLERK_PATHS = ["/login", "/auth/clerk", "/auth/signout", "/forgot-password", "/reset-password", "/sso-callback"];
+const withClerk = clerkMiddleware(async (_auth, req) => guard(req));
+export default function middleware(req: NextRequest, ev: NextFetchEvent) {
+  const path = req.nextUrl.pathname;
+  return CLERK_PATHS.some((p) => path === p || path.startsWith(`${p}/`)) ? withClerk(req, ev) : guard(req);
+}
 
 // Static assets and the browser-tab icons never need a session.
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png).*)"] };

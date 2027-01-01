@@ -46,7 +46,7 @@ export async function collectCandidates(db: SupabaseClient, ws: string): Promise
     db.from("radar_term").select("term,en,level,best_growth,breakout,days_seen,fits").eq("workspace_id", ws).eq("product", true).neq("status", "ignored")
       .in("level", ["breaking_out", "spike", "rising"]).gte("last_seen", since.slice(0, 10)).order("rank", { ascending: false }).limit(60),
     db.from("keyword_check").select("keyword,demand,tracked,checked_at").eq("workspace_id", ws).gte("checked_at", new Date(Date.now() - 180 * 86400000).toISOString()).limit(300),
-    db.from("market_snapshot").select("keyword,marketplace,offer_total,median_price,offers,scanned_at").eq("workspace_id", ws).is("competitor", null).gte("scanned_at", since).order("scanned_at", { ascending: false }).limit(1500),
+    db.from("market_snapshot").select("keyword,marketplace,offer_total,median_price,scanned_at").eq("workspace_id", ws).is("competitor", null).gte("scanned_at", since).order("scanned_at", { ascending: false }).limit(1500),
     loadBestSellers(db, ws, 30),
     db.from("categories").select("name,keywords").eq("workspace_id", ws),
     Promise.all((CHARTS[market.code] ?? CHARTS.PL!).map(async (s) => [s, await loadCharts(db, s)] as const)),
@@ -168,12 +168,12 @@ export type SupplierRow = { key: string; query: string; en: string | null; statu
 export type SourcingRow = Sourcing & { key: string; name: string; url: string | null; updated_at: string; landed: Landed | null };
 
 export async function loadOpportunities(db: SupabaseClient, ws: string): Promise<OppView> {
-  const [{ candidates, market, currency }, keys, { data: fb }, { data: src }] = await Promise.all([
+  const [{ candidates, market, currency }, keys, { data: fb }, { data: src }, { data: sup }] = await Promise.all([
     collectCandidates(db, ws), loadKeys(db, ws),
     db.from("opportunity_feedback").select("key,name,status,signals,updated_at").eq("workspace_id", ws).order("updated_at", { ascending: false }),
     db.from("product_sourcing").select("*").eq("workspace_id", ws),
+    db.from("supplier_match").select("key,query,en,status,error,offers,requested_at").eq("workspace_id", ws),
   ]);
-  const { data: sup } = await db.from("supplier_match").select("key,query,en,status,error,offers,requested_at").eq("workspace_id", ws);
   const suppliers: Record<string, SupplierRow> = Object.fromEntries((sup ?? []).map((r) => [String(r.key), {
     key: String(r.key), query: String(r.query), en: r.en ? String(r.en) : null, status: r.status as SupplierRow["status"], error: r.error ? String(r.error) : null,
     offers: (r.offers as SupplierOffer[] | null) ?? null, requested_at: String(r.requested_at),

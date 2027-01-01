@@ -3,13 +3,13 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 
 /** market_of: the shop workspace this one researches another market for (null for a shop workspace). */
-export interface Workspace { id: string; name: string; currency: string; country: string; market_of: string | null }
+export interface Workspace { id: string; name: string; currency: string; country: string; market_of: string | null; org_id: string }
 export const WS_COOKIE = "az_ws";
 
 /** Workspaces visible to the signed-in user (RLS does the filtering) and the active one. Cached per request so the layout and page share one set of queries. */
 export const getWorkspaceContext = cache(async () => {
   const supabase = await createClient();
-  const { data } = await supabase.from("workspace").select("id,name,currency,country,market_of").order("created_at");
+  const { data } = await supabase.from("workspace").select("id,name,currency,country,market_of,org_id").order("created_at");
   const workspaces = (data ?? []) as Workspace[];
   const saved = (await cookies()).get(WS_COOKIE)?.value;
   const current = workspaces.find((w) => w.id === saved) ?? workspaces[0] ?? null;
@@ -35,10 +35,12 @@ export async function getSyncLabel(workspaceId: string, ago: (iso: string) => st
 export async function requireWriter() {
   const { supabase, current } = await getWorkspaceContext();
   if (!current) throw new Error("No workspace");
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error("Not signed in");
-  const { data: ws } = await supabase.from("workspace").select("org_id").eq("id", current.id).single();
-  const { data: m } = await supabase.from("org_member").select("role").eq("org_id", ws?.org_id).eq("user_id", auth.user.id).maybeSingle();
+  // getClaims checks the signed token locally (ES256 keys), so a button press no longer waits on the auth server;
+  // org_id comes with the workspace list, so the role is one query.
+  const { data: auth } = await supabase.auth.getClaims();
+  const id = auth?.claims?.sub;
+  if (!id) throw new Error("Not signed in");
+  const { data: m } = await supabase.from("org_member").select("role").eq("org_id", current.org_id).eq("user_id", id).maybeSingle();
   if (!m || !["owner", "admin", "buyer"].includes(m.role as string)) throw new Error("You don't have permission to connect accounts");
-  return { supabase, workspace: current, user: auth.user };
+  return { supabase, workspace: current, user: { id, email: (auth.claims.email as string | undefined) ?? null } };
 }

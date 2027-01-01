@@ -8,7 +8,7 @@ export function PendingSubmit({ label, pending, className = "btn", hint = "this 
   return (
     <>
       <button className={className} type="submit" disabled={busy} aria-busy={busy}>{busy ? pending : label}</button>
-      {busy && <small className="muted" role="status"> · {hint}</small>}
+      {busy && hint && <small className="muted" role="status"> · {hint}</small>}
     </>
   );
 }

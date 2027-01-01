@@ -30,5 +30,6 @@ async function handle(req: Request): Promise<Response> {
 }
 
 export const POST = handle;
-export const GET = handle;
+// Stateless server: no server-to-client stream. A GET used to hold a function open for 300 s doing nothing; the spec allows 405.
+export const GET = () => new Response(JSON.stringify({ error: "method_not_allowed", error_description: "This MCP server is stateless: use POST." }), { status: 405, headers: { "Content-Type": "application/json", Allow: "POST, DELETE" } });
 export const DELETE = handle;

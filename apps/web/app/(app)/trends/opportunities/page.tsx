@@ -72,7 +72,7 @@ function Sourcing({ it, v, currency, src }: { it: Item; v: View; currency: strin
         {num("other", `Other, whole order (${currency})`, src?.other, "Clearance, certificates, labels and other one-off costs of the order.")}
         {num("delivery", `Packing + delivery a piece (${currency})`, src?.delivery, "What you pay to pack and send one piece to the customer.")}
         {num("sell", `Your selling price (${currency})`, src?.sell, "Optional. Empty = the market price of matching offers at home.")}
-        <div className="op-src-wide rd-actions"><button className="btn btn-sm" type="submit">Save</button></div>
+        <div className="op-src-wide rd-actions"><PendingSubmit className="btn btn-sm" label="Save" pending="Saving…" hint="" /></div>
       </form>
       {src && (
         <form action={saveSourcing}>
@@ -115,7 +115,7 @@ function Suppliers({ it, v, currency, src, sup, fx }: { it: Item; v: View; curre
                   <input type="hidden" name="key" value={it.key} /><input type="hidden" name="name" value={it.name} /><input type="hidden" name="v" value={v} />
                   <input type="hidden" name="price" value={o.price} /><input type="hidden" name="currency" value="CNY" /><input type="hidden" name="url" value={url} /><input type="hidden" name="qty" value={qty} />
                   {([["agent_pct", src?.agentPct], ["shipping", src?.shipping], ["duty_pct", src?.dutyPct], ["other", src?.other], ["delivery", src?.delivery], ["sell", src?.sell]] as const).map(([k, val]) => val != null && <input key={k} type="hidden" name={k} value={val} />)}
-                  <button className="btn btn-sm btn-ghost" type="submit" title="Use this price and link in your sourcing (your freight, duty and fees are kept)">Use this</button>
+                  <span title="Use this price and link in your sourcing (your freight, duty and fees are kept)"><PendingSubmit className="btn btn-sm btn-ghost" label="Use this" pending="Saving…" hint="" /></span>
                 </form>
               )}
             </li>
