@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { after } from "next/server";
 import { NEXT_STEP_LABEL, OPP_SOURCES, OPP_SOURCE_LABEL, type NextStep, type OppSource } from "@acezilla/models";
 import { ViewSwitch } from "@/components/app/view-switch";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { cachedOpportunities } from "@/lib/cached";
-import { latestBrief, matchPrices, matchProducts, matchSuppliers, type OppView, type SourcingRow, type SupplierRow } from "@/lib/opportunities";
+import { latestBrief, type OppView, type SourcingRow, type SupplierRow } from "@/lib/opportunities";
 import { FindOn1688, WaitFor1688 } from "@/components/trends/find-1688";
 import { ScrollTo } from "@/components/app/scroll-to";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,7 +24,7 @@ const pctText = (v: number) => `${Math.round(v * 100)}%`;
 /** Where each next step happens in acezilla. */
 const stepHref = (step: NextStep, it: Item | undefined) => {
   const q = encodeURIComponent(it?.phrases[0] ?? it?.name ?? "");
-  return step === "research" ? `/trends/explore?q=${q}` : step === "copy" ? "/copy/listing" : step === "prepare_ads" ? "/plan" : `#${anchor(it?.key ?? "")}`;
+  return step === "research" ? `/trends/explore?q=${q}` : step === "copy" ? "/copy/listing" : step === "prepare_ads" ? "/plan" : `/trends/opportunities?all=1#${anchor(it?.key ?? "")}`;
 };
 
 function Feedback({ it, v }: { it: Item; v: View }) {
@@ -183,14 +182,18 @@ function Row({ it, v, currency, src, sup, fx, go }: { it: Item; v: View; currenc
   );
 }
 
-export default async function Opportunities({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; src?: string; min?: string; sort?: string; note?: string; error?: string; go?: string }> }) {
+export default async function Opportunities({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; src?: string; min?: string; sort?: string; note?: string; error?: string; go?: string; all?: string }> }) {
+  const t0 = Date.now();
   const sp = await searchParams;
   const { current } = await getWorkspaceContext();
   if (!current) return null;
+  const t1 = Date.now();
   const [o, brief] = await Promise.all([cachedOpportunities(current.id), latestBrief(createAdminClient(), current.id)]);
-  // Names not grouped yet are matched after the page is sent (two AI calls at most), so the next visit shows them joined.
-  // Same for like-for-like prices of newly researched keywords (one AI call per 3 keywords, only when a list was read again).
-  after(async () => { try { const admin = createAdminClient(); if (o.unmatched > 0) await matchProducts(admin, current.id, 2); await matchPrices(admin, current.id, 2); await matchSuppliers(admin, current.id, 2); } catch { /* next visit tries again */ } });
+  // Timing of every open, so a slow page shows in the Vercel logs with where the time went.
+  const t2 = Date.now();
+  console.log(`[perf] opportunities workspace ${t1 - t0} ms, data ${t2 - t1} ms`);
+  // Opening the page never starts AI work: matching names, prices and the brief run only when you press their buttons
+  // (AI writes used to mark the data as changed, so the next visit had to rebuild everything).
 
   const view: View = (["all", "new", "tried", "learned"] as const).includes(sp.v as View) ? (sp.v as View) : "all";
   const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
@@ -201,7 +204,10 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
     .filter((it) => (!q || [it.name, ...it.phrases].some((t) => t.toLowerCase().includes(q))) && (!src || it.signals.some((s) => s.source === src)) && it.signals.length >= min);
   if (sort === "margin") rows = [...rows].sort((a, b) => (b.margin?.pct ?? -9) - (a.margin?.pct ?? -9));
   if (sort === "sources") rows = [...rows].sort((a, b) => b.signals.length - a.signals.length || b.score - a.score);
-  const shown = rows.slice(0, 80);
+  // The top 20 first; the rest only when asked (long pages are slow to draw).
+  // A card you just saved (go=) may be below the top 20: then show them all so it can scroll to it.
+  const all = sp.all === "1" || (!!sp.go && rows.findIndex((it) => anchor(it.key) === sp.go) >= 20);
+  const shown = rows.slice(0, all ? 200 : 20);
   const filtering = !!(q || src || min > 1 || sort !== "score");
   const multi = o.list.filter((it) => it.signals.length >= 2).length;
   const byKey = new Map(o.list.map((it) => [it.key, it]));
@@ -239,7 +245,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
                   <p className="rd-why">{m.why}</p>
                   <div className="rd-tags">
                     {m.figures.map((f, i) => <span key={i} className="tag tabnum">{f.label}: {f.value}</span>)}
-                    {it && <Link className="link" href={`#${anchor(m.key)}`}>{it.name} · score {it.score}</Link>}
+                    {it && <Link className="link" href={`/trends/opportunities?all=1#${anchor(m.key)}`}>{it.name} · score {it.score}</Link>}
                     <Link className="link" href={stepHref(m.step, it)}>{NEXT_STEP_LABEL[m.step]} →</Link>
                   </div>
                 </li>
@@ -247,7 +253,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
             </ol>
             {brief.brief.unverified.length > 0 && <p className="muted" style={{ fontSize: 13 }}>Check these figures, they were not found in the data: {brief.brief.unverified.join(", ")}.</p>}
           </>
-        ) : <p className="muted" style={{ margin: 0 }}>Press “Write this week&apos;s brief”. It is also written every Monday morning. Suggest-only: nothing is ordered, listed or advertised for you.</p>}
+        ) : <p className="muted" style={{ margin: 0 }}>Press “Write this week&apos;s brief” when you want one (AI runs only when you press it). Suggest-only: nothing is ordered, listed or advertised for you.</p>}
       </section>
 
       <ViewSwitch label="Opportunities view" items={[
@@ -295,6 +301,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
             </div>
             <div className="bs-foot">
               <small className="muted">Showing {shown.length} of {rows.length}{filtering ? ` (filtered from ${o.list.length})` : ""}</small>
+              {!all && rows.length > shown.length && <Link className="btn btn-sm btn-ghost" href={`/trends/opportunities?${new URLSearchParams({ ...Object.fromEntries(Object.entries(sp).filter(([k, x]) => x && !["note", "error", "go"].includes(k))) as Record<string, string>, all: "1" })}`}>Show all {rows.length}</Link>}
               <div className="inline-actions">
                 {filtering && <Link href={href(view)} className="btn btn-sm btn-ghost">Clear</Link>}
                 <button className="btn btn-sm" type="submit">Apply</button>
@@ -303,12 +310,14 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
           </form>
           {o.unmatched > 0 && (
             <form action={matchNow} className="card az-callout">
-              <span><b className="tabnum">{o.unmatched}</b> names from different shops are not matched to products yet, so the same product may show as two cards. They are matched in the background; or</span>
+              <span><b className="tabnum">{o.unmatched}</b> names from different shops are not matched to products yet, so the same product may show as two cards. Press Match now to join them (AI runs only when you press it).</span>
               <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 15 seconds per 40 names" />
             </form>
           )}
           {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing?.[it.key]} sup={o.suppliers?.[it.key]} fx={o.fx?.CNY} go={sp.go} />)}</section>
-            : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
+            : null}
+          {!all && rows.length > shown.length && <p className="muted" style={{ fontSize: 13 }}>{rows.length - shown.length} more below the top 20. <Link className="link" href={`/trends/opportunities?${new URLSearchParams({ ...Object.fromEntries(Object.entries(sp).filter(([k, x]) => x && !["note", "error", "go"].includes(k))) as Record<string, string>, all: "1" })}`}>Show all {rows.length} →</Link></p>}
+          {shown.length ? null : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
         </>
       )}
       <p className="muted" style={{ fontSize: 13 }}>The score adds the strongest source (up to 45 points), each further source (20, 12, 6), room at home (few offers +8, crowded −6), proof that others advertise it (+4), the estimated margin (40%+ gives +10, under 10% gives −8) and fit with your niches (+6). The margin uses your own sourcing only (add it on a card: supplier price, agent fee, freight, duty, other order costs, packing and delivery; foreign prices use today's NBP exchange rate) against your selling price or, if you leave it empty, the median of the offers at home the AI matched as the same product. It is after VAT and a ~11% marketplace fee; import VAT is left out because you get it back. Suggest-only: acezilla never orders, lists or advertises anything for you.</p>
