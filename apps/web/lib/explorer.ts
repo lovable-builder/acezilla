@@ -38,7 +38,7 @@ export async function settleDemand(admin: SupabaseClient, ws: string, keyword: s
   return { ...fresh, trend: prev, ...(prev.length && was?.trendTerm ? { trendTerm: was.trendTerm } : {}), ...(!prev.length && opts.trends === false ? { trendsSkipped: true } : {}) };
 }
 
-type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
+type Offer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; origPrice?: number | null; origCurrency?: string | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null };
 const SHOPS: Market[] = ["allegro", "amazon", "aliexpress", "ceneo"];
 
 /** One ad found for a keyword on Meta, TikTok or Bing: who runs it, what it says, since when, and the link to open it. */
@@ -55,7 +55,7 @@ export async function loadKeywordMarket(supabase: SupabaseClient, ws: string, ke
     const offers = ((s.offers as Offer[] | null) ?? []);
     const units = offers.map((o) => o.sold).filter((x): x is number => typeof x === "number").sort((a, b) => b - a);
     shops.push({ market: m, products: offers.length, topPieces: units.length ? units.slice(0, 5).reduce((a, b) => a + b, 0) : null, medianPrice: s.median_price === null ? null : Number(s.median_price), sponsoredShare: s.sponsored_share === null ? null : Number(s.sponsored_share), offerTotal: s.offer_total === null ? null : Number(s.offer_total) });
-    for (const o of offers) products.push({ market: m, keyword, categoryId: null, id: o.id, name: o.name ?? o.id, url: o.url ?? null, image: o.image ?? null, price: o.price ?? null, units: o.sold ?? null, unitsKind: o.kind ?? null, rating: o.rating ?? null, reviews: o.reviews ?? null, sponsored: !!o.sponsored, started: o.started ?? null, views: null, scannedAt: s.scanned_at as string, gain: null });
+    for (const o of offers) products.push({ market: m, keyword, categoryId: null, id: o.id, name: o.name ?? o.id, url: o.url ?? null, image: o.image ?? null, price: o.price ?? null, origPrice: typeof o.origPrice === "number" ? o.origPrice : null, origCurrency: typeof o.origCurrency === "string" ? o.origCurrency : null, units: o.sold ?? null, unitsKind: o.kind ?? null, rating: o.rating ?? null, reviews: o.reviews ?? null, sponsored: !!o.sponsored, started: o.started ?? null, views: null, scannedAt: s.scanned_at as string, gain: null });
   }
   const meta = latest.get("meta_ads");
   const tt = latest.get("tiktok_ads");

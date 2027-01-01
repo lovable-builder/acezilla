@@ -396,6 +396,7 @@ function readAmazon(host = 'www.amazon.pl') {
   const totalM = text.match(/z\s+(?:ponad\s+)?([\d\s\u00a0]+)\s+wynik/i) || text.match(/von\s+(?:über\s+)?([\d.]+)\s+Ergebnis/i) || text.match(/of\s+(?:over\s+)?([\d,]+)\s+results/i)
   const offerTotal = totalM ? parseInt(totalM[1].replace(/[\s\u00a0,.]/g, ''), 10) : null
   const offers = []
+  const seenCur = {}
   for (const card of document.querySelectorAll('div[data-component-type="s-search-result"][data-asin]')) {
     const id = card.getAttribute('data-asin')
     if (!id) continue
@@ -403,6 +404,10 @@ function readAmazon(host = 'www.amazon.pl') {
     const frac = card.querySelector('.a-price .a-price-fraction')
     let price = null
     if (whole) { const w = whole.textContent.replace(/[^\d]/g, ''); const f = frac ? frac.textContent.replace(/[^\d]/g, '') : '00'; price = parseFloat(w + '.' + (f || '00')) }
+    // Amazon shows prices in your browser's currency (Amazon.de in złoty for a Polish browser): note what it showed.
+    const sym = ((card.querySelector('.a-price .a-price-symbol') || {}).textContent || (card.querySelector('.a-price .a-offscreen') || {}).textContent || '').trim()
+    const cur = /zł|PLN/i.test(sym) ? 'PLN' : /€|EUR/.test(sym) ? 'EUR' : /US\s?\$|USD|^\$/.test(sym) ? 'USD' : /£|GBP/.test(sym) ? 'GBP' : null
+    if (price !== null && cur) seenCur[cur] = (seenCur[cur] || 0) + 1
     const revEl = card.querySelector('a[aria-label$="ocen(y)"], a[aria-label$="ocena"], a[aria-label$="ocen"], a[aria-label$="ratings"], a[aria-label$="Bewertungen"], a[aria-label$="Bewertung"]')
     const revNum = revEl ? parseInt((revEl.getAttribute('aria-label') || '').replace(/[^\d]/g, ''), 10) : null
     const t = (card.innerText || '').replace(/\s+/g, ' ')
@@ -418,7 +423,8 @@ function readAmazon(host = 'www.amazon.pl') {
     })
     if (offers.length >= 48) break
   }
-  return { blocked: false, offers, offerTotal: Number.isFinite(offerTotal) ? offerTotal : null }
+  const currency = Object.keys(seenCur).sort((a, b) => seenCur[b] - seenCur[a])[0] || null
+  return { blocked: false, offers, offerTotal: Number.isFinite(offerTotal) ? offerTotal : null, currency }
 }
 
 // Runs inside the AliExpress page. Self-contained. Each card is one link to /item/<id>.html and shows "N sprzedano" / "N sold",
@@ -438,6 +444,7 @@ function readAliExpress(host = 'pl.aliexpress.com') {
       const offers = list.filter((it) => it && /^\d{6,}$/.test(String(it.productId))).slice(0, 48).map((it) => {
         const sp = it.prices && it.prices.salePrice
         if (sp && sp.currencyCode) currency = sp.currencyCode
+        else if (sp && typeof sp.formattedPrice === 'string' && !currency) currency = /zł|PLN/i.test(sp.formattedPrice) ? 'PLN' : /€|EUR/.test(sp.formattedPrice) ? 'EUR' : /\$|USD/.test(sp.formattedPrice) ? 'USD' : null
         const sold = it.trade ? parseInt(String(it.trade.realTradeCount || '').replace(/\D/g, ''), 10) : NaN
         const img = it.image && it.image.imgUrl ? (it.image.imgUrl.startsWith('//') ? 'https:' + it.image.imgUrl : it.image.imgUrl) : ''
         const ev = it.evaluation || {}

@@ -4,7 +4,7 @@ import "server-only";
  * Exchange rates to the workspace currency from the Polish central bank (NBP table A, public, no key; nothing about you is
  * sent). Cached for a day. EUR workspaces convert through PLN. Returns null for a currency when NBP cannot be reached.
  */
-const CODES = ["CNY", "USD", "EUR"] as const;
+const CODES = ["CNY", "USD", "EUR", "GBP"] as const;
 
 async function plnRates(): Promise<Record<string, number> | null> {
   try {

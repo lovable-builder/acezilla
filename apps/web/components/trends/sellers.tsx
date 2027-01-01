@@ -38,7 +38,7 @@ export function SellerList({ rows, currency, showKeyword = true, country }: { ro
             {r.units !== null ? <><b className="tabnum">{int(r.units)}</b><small className="muted">{unitsLabel(r)}{r.gain ? ` · +${int(r.gain)} since last scan` : ""}</small></> : <small className="muted">no sales figure</small>}
           </div>
           <div className="seller-num">
-            {r.price !== null ? <><b className="tabnum">{money(r.price, currency)}</b>{r.units !== null && r.market !== "amazon" ? <small className="muted tabnum">≈ {money(r.price * r.units, currency)} revenue</small> : null}</> : null}
+            {r.price !== null ? <><b className="tabnum">{money(r.price, currency)}</b>{r.origPrice !== null && r.origCurrency && r.origCurrency !== currency ? <small className="muted tabnum" title="The price as the shop showed it, converted at today's ECB rate">shown as {money(r.origPrice, r.origCurrency)}</small> : null}{r.units !== null && r.market !== "amazon" ? <small className="muted tabnum">≈ {money(r.price * r.units, currency)} revenue</small> : null}</> : null}
           </div>
         </li>
       ))}

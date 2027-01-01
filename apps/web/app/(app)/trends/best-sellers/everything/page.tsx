@@ -7,6 +7,7 @@ import { BestSellerTabs } from "@/components/trends/sellers";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { ago, int, money } from "@/lib/format";
 import { readChartsNow } from "./actions";
+import { ratesTo } from "@/lib/fx";
 
 export const metadata = { title: "Best sellers · Everything · acezilla" };
 export const dynamic = "force-dynamic";
@@ -23,6 +24,8 @@ export default async function Everything({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const { supabase, current } = await getWorkspaceContext();
   if (!current) return null;
+  // Prices stay in the shop's own currency (US$ for Amazon US, € for Germany) with your currency underneath, at NBP's daily rate.
+  const fx = await ratesTo(current.currency);
   const home: ChartSource = current.country === "DE" ? "amazon_de" : "aliexpress_pl";
   const source = CHART_SOURCES.includes(sp.s as ChartSource) ? (sp.s as ChartSource) : home;
   const view = await cachedCharts(source);
@@ -137,7 +140,7 @@ export default async function Everything({ searchParams }: { searchParams: Promi
                     : r.monthly ? <><b className="tabnum">{int(r.monthly)}+</b><small className="muted">bought last month{r.reviews !== null ? ` · ${int(r.reviews)} reviews` : ""}</small></>
                     : (r.reviews !== null ? <><b className="tabnum">{int(r.reviews)}</b><small className="muted">reviews</small></> : <small className="muted">no reviews yet</small>)}
                 </div>
-                <div className="seller-num">{r.price !== null ? <b className="tabnum">{money(r.price, r.currency ?? current.currency)}</b> : null}</div>
+                <div className="seller-num">{r.price !== null ? <><b className="tabnum">{money(r.price, r.currency ?? current.currency)}</b>{r.currency && r.currency !== current.currency && fx[r.currency] ? <small className="muted tabnum" title="At the NBP daily rate">≈ {money(r.price * fx[r.currency]!, current.currency)}</small> : null}</> : null}</div>
               </li>
             ))}
           </ol>

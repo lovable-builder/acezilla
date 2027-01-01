@@ -14,19 +14,19 @@ const LINK_HOSTS = /(^|\.)(allegro\.pl|allegroimg\.com|amazon\.pl|media-amazon\.
 const link = (v: unknown) => { if (typeof v !== "string" || v.length > 600) return null; try { const u = new URL(v); return u.protocol === "https:" && LINK_HOSTS.test(u.hostname) ? u.toString() : null; } catch { return null; } };
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : null);
 
-/** Daily ECB rate to PLN, cached for 12 hours per server instance. null when it cannot be fetched: then prices are left out rather than stored in the wrong currency. */
+/** Daily ECB rate from one currency to another, cached for 12 hours per server instance. null when it cannot be fetched: then prices are left out rather than stored in the wrong currency. */
 const rates = new Map<string, { rate: number; at: number }>();
-async function toPln(currency: string): Promise<number | null> {
-  if (currency === "PLN") return 1;
-  if (!/^[A-Z]{3}$/.test(currency)) return null;
-  const hit = rates.get(currency);
+async function fxRate(from: string, to: string): Promise<number | null> {
+  if (from === to) return 1;
+  if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return null;
+  const key = `${from}>${to}`, hit = rates.get(key);
   if (hit && Date.now() - hit.at < 12 * 3600e3) return hit.rate;
   try {
-    const res = await fetch(`https://api.frankfurter.app/latest?from=${currency}&to=PLN`, { signal: AbortSignal.timeout(5000) });
-    const j = (await res.json()) as { rates?: { PLN?: number } };
-    const rate = j.rates?.PLN;
+    const res = await fetch(`https://api.frankfurter.app/latest?from=${from}&to=${to}`, { signal: AbortSignal.timeout(5000) });
+    const j = (await res.json()) as { rates?: Record<string, number> };
+    const rate = j.rates?.[to];
     if (typeof rate !== "number" || !(rate > 0)) return null;
-    rates.set(currency, { rate, at: Date.now() });
+    rates.set(key, { rate, at: Date.now() });
     return rate;
   } catch { return null; }
 }
@@ -173,11 +173,23 @@ export async function POST(req: Request) {
     : isMetaProduct ? all.filter((o) => adMentions(searched, `${o.name} ${"text" in o ? o.text : ""}`))
     : isMetaCompetitor ? all.filter(ownAd)
     : all;
-  // AliExpress may show dollars or euros depending on the browser; everything is stored in złoty.
-  const currency = typeof body.currency === "string" ? body.currency.toUpperCase() : "PLN";
-  if (currency !== "PLN") {
-    const rate = await toPln(currency);
-    for (const o of offers) o.price = rate && o.price !== null ? Math.round(o.price * rate * 100) / 100 : null;
+  // Shops show prices in the currency your browser or account is set to (AliExpress in US$, Amazon.de in złoty for a Polish
+  // browser). Prices are stored in the workspace's own currency (złoty for Poland, euro for Germany), and the price as the page
+  // showed it is kept on each product (origPrice/origCurrency) so the page can show "US$7.99 ≈ 28.83 zł".
+  // 1688 stays in yuan: the supplier matching converts it itself.
+  if (request.marketplace !== "china_1688") {
+    const { data: wsRow } = await admin.from("workspace").select("currency,country").eq("id", ws).maybeSingle();
+    const target = String(wsRow?.currency ?? "PLN").toUpperCase();
+    const homeDefault = request.marketplace === "allegro" || request.marketplace === "ceneo" ? "PLN" : target;
+    const shown = typeof body.currency === "string" && /^[A-Za-z]{3}$/.test(body.currency) ? body.currency.toUpperCase() : homeDefault;
+    if (shown !== target) {
+      const rate = await fxRate(shown, target);
+      for (const o of offers as { price: number | null; origPrice?: number | null; origCurrency?: string }[]) {
+        if (o.price === null) continue;
+        o.origPrice = o.price; o.origCurrency = shown;
+        o.price = rate ? Math.round(o.price * rate * 100) / 100 : null;
+      }
+    }
   }
   // Ad pages can honestly show zero ads; a count alone is still a reading.
   // Meta's own "~N results" counts the loose matches too: scale it by the share of read ads that were really about the keyword.

@@ -12,12 +12,15 @@ export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon:
 
 export interface SellerRow {
   market: Market; keyword: string; categoryId: string | null; id: string; name: string; url: string | null; image: string | null;
-  price: number | null; units: number | null; unitsKind: "recent" | "total" | null; rating: number | null; reviews: number | null;
+  price: number | null;
+  /** The price as the shop showed it when that was another currency (AliExpress in US$, Amazon.de in złoty), before conversion. */
+  origPrice: number | null; origCurrency: string | null;
+  units: number | null; unitsKind: "recent" | "total" | null; rating: number | null; reviews: number | null;
   sponsored: boolean; started: string | null; views: number | null; scannedAt: string;
   /** Units added since the previous scan of the same keyword, for running totals (AliExpress, Amazon reviews). */ gain: number | null;
 }
 
-type RawOffer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null; views?: number | null };
+type RawOffer = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; origPrice?: number | null; origCurrency?: string | null; sold?: number | null; kind?: "recent" | "total" | null; rating?: number | null; reviews?: number | null; sponsored?: boolean; started?: string | null; views?: number | null };
 
 /** A link even for rows saved before the scanner sent links. Allegro ids that are not real offer numbers get a search link instead. */
 function fallbackUrl(market: Market, o: RawOffer): string | null {
@@ -51,7 +54,8 @@ export async function loadBestSellers(supabase: SupabaseClient, workspaceId: str
       const gain = prev && prev.unitsKind === "total" && o.kind === "total" && units !== null && prev.units !== null && units >= prev.units ? units - prev.units : prev?.gain ?? null;
       latest.set(key, {
         market, keyword: s.keyword as string, categoryId: (s.category_id as string | null) ?? null, id: o.id, name: o.name ?? o.id,
-        url: fallbackUrl(market, o), image: o.image ?? null, price: o.price ?? null, units, unitsKind: o.kind ?? null,
+        url: fallbackUrl(market, o), image: o.image ?? null, price: o.price ?? null,
+        origPrice: typeof o.origPrice === "number" ? o.origPrice : null, origCurrency: typeof o.origCurrency === "string" ? o.origCurrency : null, units, unitsKind: o.kind ?? null,
         rating: o.rating ?? null, reviews: o.reviews ?? null, sponsored: !!o.sponsored, started: o.started ?? null, views: o.views ?? null,
         scannedAt: s.scanned_at as string, gain,
       });
