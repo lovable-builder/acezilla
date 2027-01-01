@@ -232,7 +232,7 @@ const offerOf = (o: SnapOffer): PriceOffer | null => {
  * Poland, Amazon in Germany), the AI picks the offers on each side that are the product a shopper searching it wants; buy
  * and sell are the medians of those. 3 keywords per call, cached per keyword until either list is read again.
  */
-export async function matchPrices(admin: SupabaseClient, ws: string, maxCalls = 4): Promise<{ priced: number; calls: number; left: number }> {
+export async function matchPrices(admin: SupabaseClient, ws: string, maxCalls = 4, onlyKeyword?: string): Promise<{ priced: number; calls: number; left: number }> {
   const { data: w } = await admin.from("workspace").select("country").eq("id", ws).maybeSingle();
   const market = marketOf(w?.country as string | undefined);
   const sellAt = market.code === "PL" ? "allegro" : "amazon";
@@ -252,12 +252,15 @@ export async function matchPrices(admin: SupabaseClient, ws: string, maxCalls = 
   const have = new Map((done ?? []).map((d) => [norm(String(d.keyword)), String(d.snap)]));
   const todo: (PriceGroup & { snap: string })[] = [];
   for (const e of latest.values()) {
-    if (!e.ali || !e.home) continue;
-    const snap = `${e.ali.scanned_at}|${e.home.scanned_at}`;
+    // Only the home list is needed: the selling price. AliExpress is no longer a buying price (your own sourcing is),
+    // so research without an AliExpress read must still get its price.
+    if (!e.home) continue;
+    if (onlyKeyword && norm(e.keyword) !== norm(onlyKeyword)) continue;
+    const snap = `${e.ali?.scanned_at ?? "-"}|${e.home.scanned_at}`;
     if (have.get(norm(e.keyword)) === snap) continue;
-    const buy = (e.ali.offers ?? []).map(offerOf).filter((o): o is PriceOffer => !!o).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 20);
+    const buy = (e.ali?.offers ?? []).map(offerOf).filter((o): o is PriceOffer => !!o).sort((a, b) => (b.sold ?? 0) - (a.sold ?? 0)).slice(0, 20);
     const sell = (e.home.offers ?? []).map(offerOf).filter((o): o is PriceOffer => !!o).slice(0, 20);
-    if (buy.length && sell.length) todo.push({ keyword: e.keyword, buy, sell, snap });
+    if (sell.length) todo.push({ keyword: e.keyword, buy, sell, snap });
   }
   let priced = 0, calls = 0;
   for (let i = 0; i < todo.length && calls < maxCalls; i += 3) {

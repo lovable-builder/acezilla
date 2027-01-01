@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { adMentions, adRef, adSearchTerm, cleanAd, cleanLanding, cleanListing, listingRef, marketOf, parseTrendsWeekly, tiktokAdvertiserMatches, trendsFallbacks, weekStart } from "@acezilla/models";
 import { likeExact } from "@/lib/explorer";
-import { matchSuppliers } from "@/lib/opportunities";
+import { matchPrices, matchSuppliers } from "@/lib/opportunities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scannerFamily, workspaceForToken } from "@/lib/scanner";
 import { asDomain, brandOf } from "@/lib/domain";
@@ -203,6 +203,11 @@ export async function POST(req: Request) {
   }
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
   // A 1688 search for Opportunities: the AI picks the offers that are the same product right after the result is saved.
+  // Research you asked for: its like-for-like selling price (Opportunities) is worked out as soon as the Allegro/Amazon list arrives.
+  if (competitor === null && (request.marketplace === "allegro" || request.marketplace === "amazon") && offers.length) {
+    const keyword = String(request.keyword);
+    after(async () => { try { await matchPrices(admin, ws, 1, keyword); } catch { /* Match now on Opportunities tries again */ } });
+  }
   if (request.marketplace === "china_1688") after(async () => { try { await matchSuppliers(admin, ws, 2); } catch { /* the Opportunities page tries again */ } });
   // A long keyword that found no ads on Meta or TikTok is searched once more with a simpler phrase ("wentylator sufitowy z
   // oświetleniem" -> "wentylator z oświetleniem"); those ads are stored under the same keyword.
