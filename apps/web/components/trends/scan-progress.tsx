@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { checkCompetitor, rescanKeyword } from "@/app/(app)/trends/explore/actions";
+import { checkCompetitor, readTrendsNow, rescanKeyword } from "@/app/(app)/trends/explore/actions";
 import { navBusy } from "@/components/shell/nav-progress";
 import { useRouter } from "next/navigation";
 import { MotionPlayer } from "@/components/motion/player";
@@ -30,7 +30,8 @@ const AD_SOURCES = new Set(["meta_ads", "tiktok_ads", "google_ads", "google_sear
 const unitOf = (m: string) => (AD_SOURCES.has(m) ? "ads" : m === "forums" ? "threads" : m === "google_trends" ? "weeks" : "products");
 
 /** `competitor` switches the card to Competitor research: it follows the lookups of one company or website instead of a keyword. */
-export function ScanProgress({ rows, keyword, competitor, country }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[]; }; country?: string }) {
+/** trends: this check's id and whether a 5-year Google Trends line is already saved (the chip reads it when it is not). */
+export function ScanProgress({ rows, keyword, competitor, country, trends }: { rows: ScanRow[]; keyword: string; competitor?: { site: boolean; terms: string[]; }; country?: string; trends?: { id: string; has: boolean } }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [note, setNote] = useState<string | null>(null);
@@ -83,6 +84,14 @@ export function ScanProgress({ rows, keyword, competitor, country }: { rows: Sca
 
   const all = competitor ? LIBRARIES.filter((x) => competitor.site || x.id !== "google_ads") : SITES.map((x) => (x.id === "amazon" && country === "DE" ? { ...x, label: "Amazon.de" } : x));
   const missing2 = all.filter((x) => !rows.some((r) => r.marketplace === x.id));
+  // Google Trends is a checkbox, not a site, so it was never offered here: offer it when no 5-year line is saved and none is being read.
+  const trendsOpen = rows.some((r) => r.marketplace === "google_trends" && (r.status === "pending" || r.status === "claimed"));
+  const offerTrends = !!trends && !trends.has && !trendsOpen;
+  const readTrends = () => start(async () => {
+    const r = await readTrendsNow(trends!.id);
+    setNote(r.ok ? null : r.message ?? "Google Trends could not be read.");
+    if (r.ok) { wakeScanner(); router.refresh(); }
+  });
   const mine = new Set([keyword, ...(competitor?.terms ?? [])].map((t) => t.toLowerCase()));
   const what = competitor ? "ad libraries" : "sites";
   if (!rows.length) return (
@@ -144,7 +153,7 @@ export function ScanProgress({ rows, keyword, competitor, country }: { rows: Sca
           );
         })}
       </ul>
-      {missing2.length > 0 && <div className="sp-add"><span className="muted">Also scan:</span>{missing2.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>+ {x.label}</button>)}</div>}
+      {(missing2.length > 0 || offerTrends) && <div className="sp-add"><span className="muted">Also scan:</span>{offerTrends && <button className="btn btn-sm btn-ghost" disabled={busy} onClick={readTrends}>+ Google Trends (5 years)</button>}{missing2.map((x) => <button key={x.id} className="btn btn-sm btn-ghost" disabled={busy} onClick={() => queue([x.id])}>+ {x.label}</button>)}</div>}
       {note && <p className="muted">{note}</p>}
       {open > 0 && (
         <p className="sp-foot muted">

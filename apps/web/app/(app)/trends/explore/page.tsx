@@ -91,7 +91,7 @@ export default async function Explorer({ searchParams }: { searchParams: Promise
     const best = [...market.shops].filter((x) => x.market !== "amazon").sort((a, b) => (b.topPieces ?? -1) - (a.topPieces ?? -1))[0];
     // A scan that is still running (or was never started) leads the page; a finished one moves to the bottom as "where the data comes from".
     const scanBusy = scanRows.length === 0 || scanRows.some((r) => r.status === "pending" || r.status === "claimed");
-    const scanCard = <ScanProgress rows={scanRows} keyword={keyword} country={current.country} />;
+    const scanCard = <ScanProgress rows={scanRows} keyword={keyword} country={current.country} trends={{ id: sel.id as string, has: (demand?.trend?.length ?? 0) > 0 }} />;
     const noAds = market.metaAds === null && (market.tiktokAds ?? null) === null && (market.bingAds ?? null) === null;
     const adRows = ads.slice(0, 40);
     const FIRST_ADS = 10;
