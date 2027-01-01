@@ -79,6 +79,8 @@ export async function GET(req: Request) {
   if (version < 10000) q = q.not("marketplace", "in", "(listing,ad_detail,landing)");
   // Coming from abroad: Google Trends for a lead market (Germany, the US) and its rising searches need 0.11.0.
   if (version < 11000) q = q.is("geo", null);
+  // 1688 supplier searches need scanner 0.11.7.
+  if (version < 11007) q = q.neq("marketplace", "china_1688");
   // The UK needs 0.11.3: older scanners do not know it and would read Poland instead.
   else if (version < 11003) q = q.or("geo.is.null,geo.neq.GB");
   const { data: queue } = await q.order("created_at").limit(300);

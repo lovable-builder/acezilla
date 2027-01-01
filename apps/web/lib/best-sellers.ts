@@ -5,6 +5,7 @@ export type Market = "allegro" | "amazon" | "aliexpress" | "meta_ads" | "google_
 /** A shop's name in the workspace's market: Amazon is Amazon.de in Germany, Amazon.pl in Poland. */
 export function marketName(m: string, country?: string | null): string {
   if (m === "amazon") return country === "DE" ? "Amazon.de" : "Amazon.pl";
+  if (m === "china_1688") return "1688";
   return MARKET_NAME[m as Market] ?? m;
 }
 export const MARKET_NAME: Record<Market, string> = { allegro: "Allegro", amazon: "Amazon.pl", aliexpress: "AliExpress", meta_ads: "Meta ads", google_ads: "Google ads", google_search: "Google search ads", tiktok: "TikTok", tiktok_ads: "TikTok ads", bing_ads: "Bing ads", ceneo: "Ceneo", forums: "Forums", google_trends: "Google Trends" };

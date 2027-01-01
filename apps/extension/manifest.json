@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "acezilla market scanner",
-  "version": "0.11.6",
+  "version": "0.11.7",
   "description": "acezilla's market scanner: reads public shop listings and ad libraries for your niches in Poland and Germany, slowly, in your own browser, and sends them to your acezilla workspace.",
   "permissions": [
     "storage",
@@ -27,6 +27,9 @@
     "https://amazon.de/*",
     "https://de.aliexpress.com/*",
     "https://www.google.de/*",
+    "https://s.1688.com/*",
+    "https://detail.1688.com/*",
+    "https://login.1688.com/*",
     "https://acezilla.vercel.app/*",
     "https://acezilla.pl/*",
     "https://www.acezilla.pl/*"

@@ -24,7 +24,7 @@ function copyUrlProblem(raw, marketplace) {
   if (marketplace === 'landing' && /(^|\.)(localhost|local|internal)$|^\d+\.\d+\.\d+\.\d+$/.test(h)) return 'That address is not a public shop page'
   return null
 }
-const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends', listing: 'Listing page', ad_detail: 'Ad details', landing: 'Landing page' }
+const NAMES = { allegro: 'Allegro', amazon: 'Amazon', aliexpress: 'AliExpress', meta_ads: 'Meta Ad Library', google_ads: 'Google Ads Transparency', google_search: 'Google search ads', tiktok: 'TikTok Creative Center', tiktok_ads: 'TikTok Ad Library', forums: 'Forums', ceneo: 'Ceneo', google_trends: 'Google Trends', china_1688: '1688', listing: 'Listing page', ad_detail: 'Ad details', landing: 'Landing page' }
 
 const rand = ([a, b]) => a + Math.random() * (b - a)
 // Chrome stops an idle extension worker after ~30 s, which killed batches during the pause between searches.
@@ -174,6 +174,8 @@ async function scan(keyword, marketplace, competitor = false, country = 'PL', re
     tiktok_ads: [`https://library.tiktok.com/ads?region=${M}&adv_name=${encodeURIComponent(ttTerm)}&query_type=1&sort_type=last_shown_date,desc&ad_type=0&ad_status=1`, readTikTokAds],
     // Google Trends blocks acezilla's server often; from your own browser it answers. The page is only the place to ask from.
     google_trends: [`https://trends.google.com/trends/?geo=${M}`, readTrends],
+    // 1688 (Chinese wholesale): a search in your own logged-in Chrome. A login or slider check is handed to you, never solved.
+    china_1688: [`https://s.1688.com/selloffer/offer_search.htm?keywords=${q}&charset=utf8`, read1688],
     // Copy tab: the job's "keyword" is the address of the one page to read (checked below).
     listing: [keyword, readListingPage],
     ad_detail: [keyword, readAdDetail],
@@ -617,6 +619,43 @@ function readGoogleSearchAds() {
       offers.push({ id: host, name: host, url: land ? land.href.slice(0, 500) : null, text: text || null, site: host.slice(0, 40), price: null, sold: null, soldKind: null, reviews: null, sponsored: true, views: shopping ? 1 : 0 })
       if (offers.length >= 30) break
     }
+  }
+  return { blocked: false, offers, offerTotal: offers.length }
+}
+
+// 1688 search results: offer id, title, price in CNY (the lowest tier shown), pieces sold, minimum order and the photo.
+// A login page or slider check returns needsYou: you solve it in the open tab and press Continue; the scanner never does.
+function read1688() {
+  const text = (document.body && document.body.innerText) || ''
+  const head = text.slice(0, 3000)
+  if (/login\.(1688|taobao)\.com/.test(location.hostname) || /punish|_____tmd_____|x5secdata|captcha/i.test(location.href) || document.querySelector('#nc_1_n1z, .nc_iconfont, #baxia-dialog-content, iframe[src*="punish"]') || /滑动验证|请按住滑块|拖动到最右边|亲，请登录|请登录后|验证码/.test(head)) {
+    return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: '1688 wants you: log in or slide the check in the open tab, then press Continue' }
+  }
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+  const num = (s) => { const v = parseFloat(String(s).replace(/,/g, '')); return Number.isFinite(v) && v > 0 ? v : null }
+  const wan = (s, unit) => { const v = num(s); return v === null ? null : Math.round(unit === '万' ? v * 10000 : v) }
+  const offers = []
+  const seen = new Set()
+  for (const a of document.querySelectorAll('a[href*="detail.1688.com/offer/"], a[href*="/offer/"][href*=".html"]')) {
+    const m = (a.getAttribute('href') || '').match(/offer\/(\d{6,})\.html/)
+    if (!m || seen.has(m[1])) continue
+    // The card: the nearest block around the link that holds a price.
+    let card = a
+    for (let i = 0; i < 8 && card.parentElement; i++) { card = card.parentElement; if (/[¥￥]\s*\d/.test(card.innerText || '')) break }
+    const t = card.innerText || ''
+    const priceM = t.match(/[¥￥]\s*([\d.,]+)/)
+    const img = card.querySelector('img')
+    const lines = t.split('\n').map(clean).filter((l) => l.length >= 6 && !/[¥￥]/.test(l))
+    const name = clean((img && img.getAttribute('alt')) || a.getAttribute('title') || lines.sort((x, y) => y.length - x.length)[0] || '').slice(0, 120)
+    if (!name || !priceM) continue
+    seen.add(m[1])
+    const soldM = t.match(/(?:成交|已售|销量)\s*([\d.]+)\s*(万)?\+?/) || t.match(/([\d.]+)\s*(万)?\+?\s*(?:件|个|套|只|台|条|张)?\s*(?:成交|已售)/)
+    const moqM = t.match(/(\d+)\s*(?:件|个|套|只|台|条|张|pcs)?\s*起批/) || t.match(/≥\s*(\d+)\s*(?:件|个|套|只|台|条|张)/)
+    const shop = clean((card.querySelector('[class*="company"], [class*="shop"]') || {}).innerText || '').slice(0, 40)
+    let image = img ? (img.getAttribute('src') || img.getAttribute('data-src') || '') : ''
+    if (image.startsWith('//')) image = 'https:' + image
+    offers.push({ id: m[1], name, url: `https://detail.1688.com/offer/${m[1]}.html`, image: /^https?:/.test(image) ? image : null, price: num(priceM[1]), sold: soldM ? wan(soldM[1], soldM[2]) : null, soldKind: soldM ? 'total' : null, reviews: null, sponsored: false, views: null, text: moqM ? `MOQ ${moqM[1]}` : null, site: shop || null })
+    if (offers.length >= 40) break
   }
   return { blocked: false, offers, offerTotal: offers.length }
 }
