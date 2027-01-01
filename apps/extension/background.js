@@ -625,15 +625,20 @@ function readGoogleSearchAds() {
 
 // 1688 search results: offer id, title, price in CNY (the lowest tier shown), pieces sold, minimum order and the photo.
 // A login page or slider check returns needsYou: you solve it in the open tab and press Continue; the scanner never does.
-function read1688() {
-  const text = (document.body && document.body.innerText) || ''
+async function read1688() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  let text = (document.body && document.body.innerText) || ''
   const head = text.slice(0, 3000)
   if (/login\.(1688|taobao)\.com/.test(location.hostname) || /punish|_____tmd_____|x5secdata|captcha/i.test(location.href) || document.querySelector('#nc_1_n1z, .nc_iconfont, #baxia-dialog-content, iframe[src*="punish"]') || /滑动验证|请按住滑块|拖动到最右边|亲，请登录|请登录后|验证码/.test(head)) {
     return { blocked: false, needsYou: true, offers: [], offerTotal: null, error: '1688 wants you: log in or slide the check in the open tab, then press Continue' }
   }
+  // 1688 loads more offers as you scroll: scroll down in steps (about 8 s), then back to the top.
+  for (let i = 0; i < 10; i++) { window.scrollBy(0, Math.max(600, window.innerHeight)); await wait(800) }
+  window.scrollTo(0, 0)
+  text = (document.body && document.body.innerText) || ''
   const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim()
   const num = (s) => { const v = parseFloat(String(s).replace(/,/g, '')); return Number.isFinite(v) && v > 0 ? v : null }
-  const wan = (s, unit) => { const v = num(s); return v === null ? null : Math.round(unit === '万' ? v * 10000 : v) }
+  const wan = (s, unit) => { const v = num(s); return v === null ? null : Math.round(unit === '万' ? v * 10000 : /^k$/i.test(unit || '') ? v * 1000 : v) }
   const offers = []
   const seen = new Set()
   for (const a of document.querySelectorAll('a[href*="detail.1688.com/offer/"], a[href*="/offer/"][href*=".html"]')) {
@@ -649,8 +654,9 @@ function read1688() {
     const name = clean((img && img.getAttribute('alt')) || a.getAttribute('title') || lines.sort((x, y) => y.length - x.length)[0] || '').slice(0, 120)
     if (!name || !priceM) continue
     seen.add(m[1])
-    const soldM = t.match(/(?:成交|已售|销量)\s*([\d.]+)\s*(万)?\+?/) || t.match(/([\d.]+)\s*(万)?\+?\s*(?:件|个|套|只|台|条|张)?\s*(?:成交|已售)/)
-    const moqM = t.match(/(\d+)\s*(?:件|个|套|只|台|条|张|pcs)?\s*起批/) || t.match(/≥\s*(\d+)\s*(?:件|个|套|只|台|条|张)/)
+    // Chinese, or English when Chrome translated the page ("1,000+ sold", "MOQ 2 pieces", "≥2 pieces", "2 pieces min. order").
+    const soldM = t.match(/(?:成交|已售|销量)\s*([\d.]+)\s*(万)?\+?/) || t.match(/([\d.]+)\s*(万)?\+?\s*(?:件|个|套|只|台|条|张)?\s*(?:成交|已售)/) || t.match(/([\d.,]+)\s*(万|[kK])?\+?\s*(?:pieces?|pcs|items?|units?)?\s*(?:sold|transactions?|deals?)/i) || t.match(/(?:sold|transactions?)\s*:?\s*([\d.,]+)\s*(万|[kK])?/i)
+    const moqM = t.match(/(\d+)\s*(?:件|个|套|只|台|条|张|pcs)?\s*起批/) || t.match(/≥\s*(\d+)\s*(?:件|个|套|只|台|条|张|pieces?|pcs|sets?|units?)/i) || t.match(/(?:MOQ|min(?:imum)?\.?\s*order(?:\s*quantity)?)\s*:?\s*(\d+)/i) || t.match(/(\d+)\s*(?:pieces?|pcs|sets?|units?)\s*(?:min(?:imum)?\.?\s*order|MOQ|\(MOQ\))/i)
     const shop = clean((card.querySelector('[class*="company"], [class*="shop"]') || {}).innerText || '').slice(0, 40)
     let image = img ? (img.getAttribute('src') || img.getAttribute('data-src') || '') : ''
     if (image.startsWith('//')) image = 'https:' + image

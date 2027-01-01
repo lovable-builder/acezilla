@@ -4,7 +4,9 @@ import { NEXT_STEP_LABEL, OPP_SOURCES, OPP_SOURCE_LABEL, type NextStep, type Opp
 import { ViewSwitch } from "@/components/app/view-switch";
 import { PendingSubmit } from "@/components/app/pending-submit";
 import { cachedOpportunities } from "@/lib/cached";
-import { latestBrief, matchPrices, matchProducts, type OppView, type SourcingRow } from "@/lib/opportunities";
+import { latestBrief, matchPrices, matchProducts, matchSuppliers, type OppView, type SourcingRow, type SupplierRow } from "@/lib/opportunities";
+import { FindOn1688, WaitFor1688 } from "@/components/trends/find-1688";
+import { ScrollTo } from "@/components/app/scroll-to";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getWorkspaceContext } from "@/lib/workspace";
 import { ago, int } from "@/lib/format";
@@ -82,10 +84,54 @@ function Sourcing({ it, v, currency, src }: { it: Item; v: View; currency: strin
   );
 }
 
-function Row({ it, v, currency, src }: { it: Item; v: View; currency: string; src: SourcingRow | undefined }) {
+/** 1688 suppliers for one product: the search your Chrome scanner ran and the offers the AI judged to be the same product. */
+function Suppliers({ it, v, currency, src, sup, fx }: { it: Item; v: View; currency: string; src: SourcingRow | undefined; sup: SupplierRow | undefined; fx: number | undefined }) {
+  const examples = [...it.phrases, ...(it.market?.examples.map((e) => e.name) ?? [])].slice(0, 5);
+  const find = (label?: string) => <FindOn1688 itemKey={it.key} name={it.name} examples={examples} label={label} ghost={!!label} />;
+  if (!sup) return <div className="op-1688">{find()} <small className="muted">Reads 1688 in your own Chrome (logged in) and keeps only the same product.</small></div>;
+  if (sup.status === "searching") return (
+    <div className="op-1688"><WaitFor1688 />
+      <small className="muted">Searching 1688 for “{sup.query}”{sup.en ? ` (${sup.en})` : ""} {ago(sup.requested_at)}: keep Chrome open and logged in to 1688. If 1688 shows a check, your scanner asks you to solve it.</small> {find("Search again")}
+    </div>
+  );
+  if (sup.status === "failed") return <div className="op-1688"><small className="neg">1688 search failed: {sup.error ?? "no reason given"}</small> {find("Try again")}</div>;
+  if (!sup.offers?.length) return <div className="op-1688"><small className="muted">No 1688 offer for “{sup.query}” was the same product.</small> {find("Search again")}</div>;
+  return (
+    <details className="ab-edit op-1688" open={!src}>
+      <summary>1688 suppliers: {sup.offers.length} matching offer{sup.offers.length === 1 ? "" : "s"} for “{sup.query}”</summary>
+      <ul className="op-sup">
+        {sup.offers.map((o) => {
+          const qty = Math.max(src?.qty ?? 100, o.moq ?? 1);
+          const url = o.url ?? `https://detail.1688.com/offer/${o.id}.html`;
+          return (
+            <li key={o.id}>
+              {o.image ? <img src={o.image} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span />}
+              <div>
+                <a className="link" href={url} target="_blank" rel="noreferrer">{o.name.slice(0, 70)} ↗</a>
+                <small className="muted tabnum">{o.price !== null ? <b>¥{money(o.price)}</b> : "no price"}{o.price !== null && fx && currency !== "CNY" ? ` ≈ ${money(o.price * fx)} ${currency}` : ""}{o.moq ? ` · min. ${int(o.moq)} pcs` : ""}{o.sold ? ` · ${int(o.sold)} sold` : ""}{o.shop ? ` · ${o.shop.slice(0, 40)}` : ""}</small>
+              </div>
+              {o.price !== null && (
+                <form action={saveSourcing}>
+                  <input type="hidden" name="key" value={it.key} /><input type="hidden" name="name" value={it.name} /><input type="hidden" name="v" value={v} />
+                  <input type="hidden" name="price" value={o.price} /><input type="hidden" name="currency" value="CNY" /><input type="hidden" name="url" value={url} /><input type="hidden" name="qty" value={qty} />
+                  {([["agent_pct", src?.agentPct], ["shipping", src?.shipping], ["duty_pct", src?.dutyPct], ["other", src?.other], ["delivery", src?.delivery], ["sell", src?.sell]] as const).map(([k, val]) => val != null && <input key={k} type="hidden" name={k} value={val} />)}
+                  <button className="btn btn-sm btn-ghost" type="submit" title="Use this price and link in your sourcing (your freight, duty and fees are kept)">Use this</button>
+                </form>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <small className="muted">Prices are 1688 list prices for one piece before agent fee and freight. {find("Search again")}</small>
+    </details>
+  );
+}
+
+function Row({ it, v, currency, src, sup, fx, go }: { it: Item; v: View; currency: string; src: SourcingRow | undefined; sup: SupplierRow | undefined; fx: number | undefined; go?: string }) {
   const sellName = currency === "EUR" ? "Amazon" : "Allegro";
   return (
     <article className="rd-row op-row" id={anchor(it.key)}>
+      {go === anchor(it.key) && <ScrollTo id={go} />}
       <div className="rd-main">
         <div className="rd-title"><span className="rd-term">{it.name}</span>{it.phrases.length > 1 && <span className="muted"> · also “{it.phrases.filter((p) => p.toLowerCase() !== it.name.toLowerCase()).slice(0, 2).join("”, “")}”</span>}</div>
         <div className="rd-tags">
@@ -102,6 +148,7 @@ function Row({ it, v, currency, src }: { it: Item; v: View; currency: string; sr
           <summary>Why this score</summary>
           <p className="muted op-parts">{it.parts.map((p, i) => <span key={i}>{i ? " · " : ""}{p.label} <b className={`tabnum ${p.points < 0 ? "neg" : ""}`}>{p.points >= 0 ? "+" : "−"}{Math.abs(p.points)}</b></span>)}</p>
         </details>
+        <Suppliers it={it} v={v} currency={currency} src={src} sup={sup} fx={fx} />
         <Sourcing it={it} v={v} currency={currency} src={src} />
       </div>
       <div className="rd-chart op-room">
@@ -136,14 +183,14 @@ function Row({ it, v, currency, src }: { it: Item; v: View; currency: string; sr
   );
 }
 
-export default async function Opportunities({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; src?: string; min?: string; sort?: string; note?: string; error?: string }> }) {
+export default async function Opportunities({ searchParams }: { searchParams: Promise<{ v?: string; q?: string; src?: string; min?: string; sort?: string; note?: string; error?: string; go?: string }> }) {
   const sp = await searchParams;
   const { current } = await getWorkspaceContext();
   if (!current) return null;
   const [o, brief] = await Promise.all([cachedOpportunities(current.id), latestBrief(createAdminClient(), current.id)]);
   // Names not grouped yet are matched after the page is sent (two AI calls at most), so the next visit shows them joined.
   // Same for like-for-like prices of newly researched keywords (one AI call per 3 keywords, only when a list was read again).
-  after(async () => { try { const admin = createAdminClient(); if (o.unmatched > 0) await matchProducts(admin, current.id, 2); await matchPrices(admin, current.id, 2); } catch { /* next visit tries again */ } });
+  after(async () => { try { const admin = createAdminClient(); if (o.unmatched > 0) await matchProducts(admin, current.id, 2); await matchPrices(admin, current.id, 2); await matchSuppliers(admin, current.id, 2); } catch { /* next visit tries again */ } });
 
   const view: View = (["all", "new", "tried", "learned"] as const).includes(sp.v as View) ? (sp.v as View) : "all";
   const q = (sp.q ?? "").trim().toLowerCase().slice(0, 80);
@@ -260,7 +307,7 @@ export default async function Opportunities({ searchParams }: { searchParams: Pr
               <PendingSubmit label="Match now" pending="Matching…" className="btn btn-sm" hint="about 15 seconds per 40 names" />
             </form>
           )}
-          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing?.[it.key]} />)}</section>
+          {shown.length ? <section className="card rd-list">{shown.map((it) => <Row key={it.key} it={it} v={view} currency={o.currency} src={o.sourcing?.[it.key]} sup={o.suppliers?.[it.key]} fx={o.fx?.CNY} go={sp.go} />)}</section>
             : <section className="card"><p className="muted" style={{ margin: 0 }}>{filtering ? "Nothing matches these filters." : view === "tried" ? "Nothing marked yet." : "No opportunities yet: research keywords in Market research, read Coming from abroad or Best sellers → Everything first."}</p></section>}
         </>
       )}

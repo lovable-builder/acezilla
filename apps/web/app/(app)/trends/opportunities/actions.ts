@@ -5,10 +5,11 @@ import { OPP_SOURCES } from "@acezilla/models";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireWriter } from "@/lib/workspace";
 import { AI_LIMITS, friendlyAiError, takeAiQuota } from "@/lib/ai-guard";
-import { generateBrief, matchPrices, matchProducts } from "@/lib/opportunities";
+import { generateBrief, matchPrices, matchProducts, matchSuppliers, requestSupplierSearch } from "@/lib/opportunities";
 
 const rethrow = (e: unknown) => { if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e; };
-function back(q: Record<string, string>, hash = ""): never { return redirect(`/trends/opportunities?${new URLSearchParams(q)}${hash}`); }
+/** No #hash in the redirect (Next.js leaves the page blank until a refresh): the card id goes in go= and the page scrolls to it. */
+function back(q: Record<string, string>, hash = ""): never { return redirect(`/trends/opportunities?${new URLSearchParams(hash ? { ...q, go: hash.replace(/^#/, "") } : q)}`); }
 const STATUSES = ["tried", "sold", "flop", "skip"] as const;
 
 /** Tried / Sold well / Didn't sell / Skip on one product. "clear" removes the mark. Read-only for acezilla: nothing leaves the app. */
@@ -100,4 +101,28 @@ export async function saveSourcing(form: FormData) {
   revalidatePath("/trends/opportunities");
   revalidatePath("/dashboard");
   back(v ? { v, note: "Sourcing saved." } : { note: "Sourcing saved." }, hash);
+}
+
+/**
+ * Find on 1688: the AI writes the Chinese search for this product and your Chrome scanner reads 1688 with it (logged in,
+ * in your own browser). When the result arrives the AI keeps only the offers that are the same product. Nothing is bought.
+ */
+export async function findOn1688(key: string, name: string, examples: string[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { workspace } = await requireWriter();
+    const k = String(key).slice(0, 120), n = String(name).slice(0, 120);
+    if (!k || !n) return { ok: false, message: "Pick a product." };
+    const ex = (Array.isArray(examples) ? examples : []).map((e) => String(e).slice(0, 160)).slice(0, 5);
+    const r = await requestSupplierSearch(createAdminClient(), workspace.id, k, n, ex);
+    revalidatePath("/trends/opportunities");
+    return r.ok ? { ok: true, message: `Searching 1688 for “${r.query}”.` } : { ok: false, message: r.message };
+  } catch (e) { return { ok: false, message: e instanceof Error ? e.message.slice(0, 200) : "Could not start the 1688 search" }; }
+}
+
+/** Checks finished 1688 searches now (the page also does this on its own). */
+export async function checkSuppliers(): Promise<number> {
+  const { workspace } = await requireWriter();
+  const n = await matchSuppliers(createAdminClient(), workspace.id, 3);
+  if (n) revalidatePath("/trends/opportunities");
+  return n;
 }

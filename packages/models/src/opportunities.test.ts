@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateMargin, fallbackKey, landedCost, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, parsePriceResponse, pricePair, rankOpportunities, type OppCandidate, type PriceGroup } from "./opportunities";
+import { estimateMargin, fallbackKey, landedCost, learnedWeights, oppHitRate, parseBriefResponse, parseMatchResponse, parsePriceResponse, parseSupplierMatch, parseSupplierQuery, pricePair, rankOpportunities, type OppCandidate, type PriceGroup } from "./opportunities";
 
 const sig = (source: OppCandidate["signal"]["source"], strength: number, place = "x") => ({ source, strength, place, detail: "d" });
 const px = (buy: number, sell: number, keyword = "k") => ({ price: { keyword, product: "p", buy, sell, buyN: 3, sellN: 3, examples: { buy: [], sell: [] } } });
@@ -137,4 +137,13 @@ test("price picks keep only valid offers and need two on each side", () => {
   assert.equal(p.sell, 284.5);
   assert.equal(pricePair(g, { product: "x", buy: [0], sell: [0, 1] }).buy, null);
   assert.equal(parsePriceResponse({ nope: 1 }, [g]), null);
+});
+
+test("1688 search needs Chinese, and supplier picks keep only valid offers", () => {
+  assert.deepEqual(parseSupplierQuery({ zh: " 吊扇灯 ", en: "ceiling fan light" }), { zh: "吊扇灯", en: "ceiling fan light" });
+  assert.equal(parseSupplierQuery({ zh: "wentylator sufitowy", en: "x" }), null);
+  assert.equal(parseSupplierQuery({ en: "x" }), null);
+  assert.deepEqual(parseSupplierMatch({ picks: [2, 2, 0, 9, -1, 1.5, 1, 3, 4] }, 5), [2, 0, 1, 3, 4]);
+  assert.deepEqual(parseSupplierMatch({ picks: [] }, 5), []);
+  assert.equal(parseSupplierMatch({ nope: 1 }, 5), null);
 });

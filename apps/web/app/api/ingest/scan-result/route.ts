@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { adMentions, adRef, adSearchTerm, cleanAd, cleanLanding, cleanListing, listingRef, marketOf, parseTrendsWeekly, tiktokAdvertiserMatches, trendsFallbacks, weekStart } from "@acezilla/models";
 import { likeExact } from "@/lib/explorer";
+import { matchSuppliers } from "@/lib/opportunities";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { scannerFamily, workspaceForToken } from "@/lib/scanner";
 import { asDomain, brandOf } from "@/lib/domain";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 const int = (v: unknown, max = 1e9) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : null);
 /** Only https links to the sites the scanner reads, so a stored link can never point somewhere unexpected. */
-const LINK_HOSTS = /(^|\.)(allegro\.pl|allegroimg\.com|amazon\.pl|media-amazon\.com|ssl-images-amazon\.com|aliexpress\.com|aliexpress-media\.com|alicdn\.com|facebook\.com|fbcdn\.net|google\.com|googlesyndication\.com|ytimg\.com|tiktok\.com|tiktokcdn\.com|ceneo\.pl|ceneostatic\.pl|elektroda\.pl|wykop\.pl|reddit\.com)$/;
+const LINK_HOSTS = /(^|\.)(allegro\.pl|allegroimg\.com|amazon\.pl|media-amazon\.com|ssl-images-amazon\.com|aliexpress\.com|aliexpress-media\.com|alicdn\.com|1688\.com|facebook\.com|fbcdn\.net|google\.com|googlesyndication\.com|ytimg\.com|tiktok\.com|tiktokcdn\.com|ceneo\.pl|ceneostatic\.pl|elektroda\.pl|wykop\.pl|reddit\.com)$/;
 const link = (v: unknown) => { if (typeof v !== "string" || v.length > 600) return null; try { const u = new URL(v); return u.protocol === "https:" && LINK_HOSTS.test(u.hostname) ? u.toString() : null; } catch { return null; } };
 const num = (v: unknown, max = 1e7) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 100) / 100 : null);
 
@@ -201,6 +202,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Could not save" });
   }
   await admin.from("scan_request").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", request.id);
+  // A 1688 search for Opportunities: the AI picks the offers that are the same product right after the result is saved.
+  if (request.marketplace === "china_1688") after(async () => { try { await matchSuppliers(admin, ws, 2); } catch { /* the Opportunities page tries again */ } });
   // A long keyword that found no ads on Meta or TikTok is searched once more with a simpler phrase ("wentylator sufitowy z
   // oświetleniem" -> "wentylator z oświetleniem"); those ads are stored under the same keyword.
   if (competitor === null && !request.search_term && (request.marketplace === "meta_ads" || request.marketplace === "tiktok_ads") && offers.length === 0) {

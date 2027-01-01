@@ -332,3 +332,50 @@ export function parseBriefResponse(raw: unknown, keys: Set<string>, dataNumbers:
   const text = [headline, ...moves.flatMap((m) => [m.title, m.why, ...m.figures.map((f) => f.value)])].join(" ");
   return { headline, moves, unverified: unverifiedNumbers(text, dataNumbers) };
 }
+
+// ---------------- 1688 suppliers ----------------
+
+/** One 1688 offer as the scanner read it (price in CNY, the lowest tier shown). */
+export interface SupplierOffer { id: string; name: string; url: string | null; image: string | null; price: number | null; moq: number | null; sold: number | null; shop: string | null }
+
+export const SUPPLIER_QUERY_SYSTEM = `You help a seller in Poland or Germany find a product on 1688.com, the Chinese wholesale site where factories sell.
+
+${DATA_RULES}
+- "zh": the Simplified Chinese search phrase a Chinese buyer types on 1688 to find that exact product from factories. 2 to 12 Chinese characters, optionally with a common Latin term (LED, RGB, USB, HDMI). No brand names, no Polish or German words, no quantity words.
+- "en": the same product in 2 to 6 English words.
+
+Respond with JSON only.`;
+export const SUPPLIER_QUERY_SCHEMA = { type: "object", properties: { zh: { type: "string" }, en: { type: "string" } }, required: ["zh", "en"] } as const;
+export function buildSupplierQueryPrompt(name: string, examples: string[]): string {
+  return `${dataBlock("product", { name, offers_at_home: examples.slice(0, 5) })}\nWrite the 1688 search for this product.`;
+}
+/** The Chinese phrase, or null when the answer has no Chinese in it (then nothing is searched). */
+export function parseSupplierQuery(raw: unknown): { zh: string; en: string } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { zh, en } = raw as Record<string, unknown>;
+  if (typeof zh !== "string") return null;
+  const q = zh.replace(/[\r\n"“”]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!/[\u4e00-\u9fff]/.test(q) || q.length < 2) return null;
+  return { zh: q, en: typeof en === "string" ? cleanLine(en, 60) : "" };
+}
+
+export const SUPPLIER_MATCH_SYSTEM = `You compare 1688 factory offers with a product a seller wants to sell in Poland or Germany.
+
+${DATA_RULES}
+- "picks": indices of the 1688 offers that ARE that product: same product type, similar size and main features, one unit. Best matches first.
+- Leave out spare parts, accessories, remotes, lamps shades only, different products that only share a word (a bathroom extractor fan is not a ceiling fan with light; a plain LED strip is not an HDMI ambilight kit), and bundles of different items.
+- Up to 5 indices. If none is truly the product, return an empty list: never fill it with near misses.
+
+Respond with JSON only.`;
+export const SUPPLIER_MATCH_SCHEMA = { type: "object", properties: { picks: { type: "array", items: { type: "integer" } } }, required: ["picks"] } as const;
+export function buildSupplierMatchPrompt(name: string, examples: string[], offers: SupplierOffer[]): string {
+  return dataBlock("match", {
+    product: name, offers_at_home: examples.slice(0, 5),
+    offers_1688: offers.map((o, i) => ({ i, title: o.name, price_cny: o.price, min_order: o.moq })),
+  }) + "\nPick the 1688 offers that are this product.";
+}
+/** Valid, unique offer indices (max 5); null when the answer is not usable at all. */
+export function parseSupplierMatch(raw: unknown, n: number): number[] | null {
+  if (!raw || typeof raw !== "object" || !Array.isArray((raw as { picks?: unknown }).picks)) return null;
+  return [...new Set(((raw as { picks: unknown[] }).picks).filter((x): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n))].slice(0, 5);
+}

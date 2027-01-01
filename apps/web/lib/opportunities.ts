@@ -5,6 +5,7 @@ import type { JsonSchema } from "@acezilla/llm";
 import {
   BRIEF_SCHEMA, BRIEF_SYSTEM, MATCH_SCHEMA, MATCH_SYSTEM, PRICE_SCHEMA, PRICE_SYSTEM, buildBriefPrompt, buildMatchPrompt, buildPricePrompt, parsePriceResponse, pricePair, collectNumbers, demandStats, fallbackKey, learnedWeights,
   landedCost, marketOf, oppHitRate, parseBriefResponse, parseMatchResponse, rankOpportunities,
+  SUPPLIER_MATCH_SCHEMA, SUPPLIER_MATCH_SYSTEM, SUPPLIER_QUERY_SCHEMA, SUPPLIER_QUERY_SYSTEM, buildSupplierMatchPrompt, buildSupplierQueryPrompt, parseSupplierMatch, parseSupplierQuery, type SupplierOffer,
   type Feedback, type FeedbackStatus, type Market, type OppCandidate, type Opportunity, type OpportunityBrief, type Landed, type PriceGroup, type PriceOffer, type PricePair, type Sourcing,
 } from "@acezilla/models";
 import { loadAbroad, GEO_NAME } from "@/lib/abroad";
@@ -158,7 +159,11 @@ export interface OppView {
   sourcing: Record<string, SourcingRow>;
   fx: Record<string, number>;
   marketName: string;
+  /** 1688 suppliers per product key: the search, its state and the offers the AI matched. */
+  suppliers: Record<string, SupplierRow>;
 }
+
+export type SupplierRow = { key: string; query: string; en: string | null; status: "searching" | "matched" | "failed"; error: string | null; offers: SupplierOffer[] | null; requested_at: string };
 
 export type SourcingRow = Sourcing & { key: string; name: string; url: string | null; updated_at: string; landed: Landed | null };
 
@@ -168,6 +173,11 @@ export async function loadOpportunities(db: SupabaseClient, ws: string): Promise
     db.from("opportunity_feedback").select("key,name,status,signals,updated_at").eq("workspace_id", ws).order("updated_at", { ascending: false }),
     db.from("product_sourcing").select("*").eq("workspace_id", ws),
   ]);
+  const { data: sup } = await db.from("supplier_match").select("key,query,en,status,error,offers,requested_at").eq("workspace_id", ws);
+  const suppliers: Record<string, SupplierRow> = Object.fromEntries((sup ?? []).map((r) => [String(r.key), {
+    key: String(r.key), query: String(r.query), en: r.en ? String(r.en) : null, status: r.status as SupplierRow["status"], error: r.error ? String(r.error) : null,
+    offers: (r.offers as SupplierOffer[] | null) ?? null, requested_at: String(r.requested_at),
+  }] as [string, SupplierRow]));
   const fx = await ratesTo(currency);
   const sourcing: Record<string, SourcingRow> = Object.fromEntries((src ?? []).map((r) => {
     const s: Sourcing = { price: Number(r.price), currency: String(r.currency), qty: Number(r.qty), agentPct: Number(r.agent_pct), shipping: Number(r.shipping),
@@ -181,7 +191,7 @@ export async function loadOpportunities(db: SupabaseClient, ws: string): Promise
   const ranked = rankOpportunities(candidates, keyOf, { learned, costs, skipped: new Set(feedback.filter((f) => f.status === "skip").map((f) => f.key)), vat: market.code === "DE" ? 0.19 : 0.23 });
   const status = new Map(feedback.map((f) => [f.key, f.status]));
   const unmatched = new Set(candidates.map((c) => norm(c.phrase)).filter((p) => !keys.has(p))).size;
-  return { list: ranked.map((o) => ({ ...o, status: status.get(o.key) ?? null })), hit: oppHitRate(feedback), learned, feedback, unmatched, currency, marketName: market.name, sourcing, fx };
+  return { list: ranked.map((o) => ({ ...o, status: status.get(o.key) ?? null })), hit: oppHitRate(feedback), learned, feedback, unmatched, currency, marketName: market.name, sourcing, fx, suppliers };
 }
 
 /**
@@ -305,4 +315,66 @@ export async function generateBrief(admin: SupabaseClient, ws: string): Promise<
 export async function latestBrief(db: SupabaseClient, ws: string): Promise<{ week: string; created_at: string; brief: OpportunityBrief } | null> {
   const { data } = await db.from("opportunity_brief").select("week,created_at,brief").eq("workspace_id", ws).order("week", { ascending: false }).limit(1).maybeSingle();
   return data ? { week: String(data.week), created_at: String(data.created_at), brief: data.brief as OpportunityBrief } : null;
+}
+
+// ---------------- 1688 suppliers ----------------
+
+/**
+ * Starts a 1688 search for one product: the AI writes the Chinese search phrase, and the Chrome scanner is asked to read
+ * 1688 with it (in your own logged-in browser). The result is matched by matchSuppliers when it arrives.
+ */
+export async function requestSupplierSearch(admin: SupabaseClient, ws: string, key: string, name: string, examples: string[]): Promise<{ ok: true; query: string } | { ok: false; message: string }> {
+  const { data: w } = await admin.from("workspace").select("country").eq("id", ws).maybeSingle();
+  if (!(await takeAiQuota(ws, "match"))) return { ok: false, message: "Today's AI limit for matching is used up. Try again tomorrow." };
+  let q: { zh: string; en: string };
+  try {
+    q = await getLlm(marketOf(w?.country as string | undefined)).generateJson({ system: SUPPLIER_QUERY_SYSTEM, user: buildSupplierQueryPrompt(name, examples), schema: SUPPLIER_QUERY_SCHEMA as unknown as JsonSchema, maxOutputTokens: 200, temperature: 0, validate: parseSupplierQuery });
+  } catch { return { ok: false, message: "The AI could not write a 1688 search for this product. Try again." }; }
+  await admin.from("supplier_match").upsert({ workspace_id: ws, key, name: name.slice(0, 120), query: q.zh, en: q.en || null, examples: examples.slice(0, 5), status: "searching", error: null, snap: null, offers: null, requested_at: new Date().toISOString(), matched_at: null }, { onConflict: "workspace_id,key" });
+  const { data: busy } = await admin.from("scan_request").select("id").eq("workspace_id", ws).eq("marketplace", "china_1688").eq("keyword", q.zh).in("status", ["pending", "claimed"]).limit(1);
+  if (!busy?.length) await admin.from("scan_request").insert({ workspace_id: ws, category_id: null, keyword: q.zh, marketplace: "china_1688" });
+  return { ok: true, query: q.zh };
+}
+
+type SnapOffer1688 = { id: string; name?: string; url?: string | null; image?: string | null; price?: number | null; sold?: number | null; text?: string; site?: string | null };
+const toSupplier = (o: SnapOffer1688): SupplierOffer => {
+  const moq = /MOQ\s*(\d+)/.exec(o.text ?? "");
+  return { id: o.id, name: o.name ?? o.id, url: o.url ?? `https://detail.1688.com/offer/${o.id}.html`, image: o.image ?? null, price: o.price ?? null, moq: moq ? Number(moq[1]) : null, sold: o.sold ?? null, shop: o.site ?? null };
+};
+
+/**
+ * Matches finished 1688 searches to their products: the AI keeps only the offers that are the same product (up to 5).
+ * A failed scan, or one the scanner never picked up within 2 days, is marked failed with the reason.
+ */
+export async function matchSuppliers(admin: SupabaseClient, ws: string, maxCalls = 3): Promise<number> {
+  const { data: rows } = await admin.from("supplier_match").select("key,name,query,en,examples,requested_at").eq("workspace_id", ws).eq("status", "searching").limit(20);
+  if (!rows?.length) return 0;
+  const { data: w } = await admin.from("workspace").select("country").eq("id", ws).maybeSingle();
+  const llm = getLlm(marketOf(w?.country as string | undefined));
+  let calls = 0, done = 0;
+  for (const r of rows) {
+    const since = new Date(new Date(String(r.requested_at)).getTime() - 60e3).toISOString();
+    const { data: snap } = await admin.from("market_snapshot").select("scanned_at,offers").eq("workspace_id", ws).eq("marketplace", "china_1688").eq("keyword", r.query).gte("scanned_at", since).order("scanned_at", { ascending: false }).limit(1).maybeSingle();
+    if (!snap) {
+      const { data: req } = await admin.from("scan_request").select("status,error,created_at").eq("workspace_id", ws).eq("marketplace", "china_1688").eq("keyword", r.query).gte("created_at", since).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const stale = Date.now() - new Date(String(r.requested_at)).getTime() > 2 * 86400e3 && req?.status !== "claimed";
+      if (req?.status === "failed" || stale) {
+        await admin.from("supplier_match").update({ status: "failed", error: (req?.status === "failed" ? req.error : null) ?? "Your Chrome scanner did not read 1688. Keep Chrome open and logged in to 1688, then search again." }).eq("workspace_id", ws).eq("key", r.key);
+        done++;
+      }
+      continue;
+    }
+    const offers = ((snap.offers as SnapOffer1688[] | null) ?? []).slice(0, 30).map(toSupplier);
+    let picks: number[] = [];
+    if (offers.length) {
+      if (calls >= maxCalls || !(await takeAiQuota(ws, "match"))) break;
+      calls++;
+      try {
+        picks = await llm.generateJson({ system: SUPPLIER_MATCH_SYSTEM, user: buildSupplierMatchPrompt(r.en ? `${r.name} (${r.en})` : String(r.name), (r.examples as string[] | null) ?? [], offers), schema: SUPPLIER_MATCH_SCHEMA as unknown as JsonSchema, maxOutputTokens: 300, temperature: 0, validate: (raw) => parseSupplierMatch(raw, offers.length) });
+      } catch { continue; }
+    }
+    await admin.from("supplier_match").update({ status: "matched", error: null, snap: String(snap.scanned_at), offers: picks.map((i) => offers[i]!), matched_at: new Date().toISOString() }).eq("workspace_id", ws).eq("key", r.key);
+    done++;
+  }
+  return done;
 }

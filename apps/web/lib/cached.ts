@@ -44,5 +44,5 @@ export async function cachedOpportunities(ws: string) {
   const db = createAdminClient();
   const [a, b] = await Promise.all([dataVersion(ws), dataVersion("*")]);
   if (a === null || b === null) return loadOpportunities(db, ws);
-  return unstable_cache(() => loadOpportunities(db, ws), ["read", "opportunities-v2", ws, String(a), String(b)], { revalidate: 86400 })();
+  return unstable_cache(() => loadOpportunities(db, ws), ["read", "opportunities-v3", ws, String(a), String(b)], { revalidate: 86400 })();
 }
